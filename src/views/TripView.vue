@@ -264,6 +264,7 @@ async function showOfflineMap() {
   }
 }
 function handleOfflineConnectivity() {
+  if (navigator.onLine) void syncStopTravelModes()
   if (!navigator.onLine && offlineReady.value) void showOfflineMap()
   else if (navigator.onLine && offlineVisible.value) hideOfflineMap()
 }
@@ -711,9 +712,39 @@ function stopTravelMode(stopId: string): StopTravelMode {
   const mode = stopTravelModes.value[stopId]
   return mode === 'walk' || mode === 'transit' || mode === 'car' ? mode : 'auto'
 }
-function setStopTravelMode(stopId: string, mode: StopTravelMode) {
+let stopModeLoadVersion = 0
+let stopModeWrites = 0
+async function syncStopTravelModes() {
+  const id = trips.currentTrip?.id
+  if (!id || !navigator.onLine || stopModeWrites) return
+  const version = ++stopModeLoadVersion
+  const results = await Promise.all(['trip_places', 'trip_activities'].map(table => supabase.from(table).select('id,travel_mode').eq('trip_id', id)))
+  if (version !== stopModeLoadVersion || trips.currentTrip?.id !== id || stopModeWrites) return
+  if (results.some(result => result.error)) return
+  const next = { ...stopTravelModes.value }
+  results.forEach((result, index) => {
+    for (const row of result.data || []) {
+      const mode = row.travel_mode
+      if (mode === 'auto' || mode === 'walk' || mode === 'transit' || mode === 'car') next[(index === 0 ? 'place:' : 'activity:') + row.id] = mode
+    }
+  })
+  if (JSON.stringify(next) === JSON.stringify(stopTravelModes.value)) return
+  stopTravelModes.value = next
+  try { localStorage.setItem(stopModeStorageKey(id), JSON.stringify(next)) } catch { /* remote data remains available */ }
+  clearRouteCache()
+  if (routeVisible.value && !offlineVisible.value) void showWalkingRoute()
+}
+async function setStopTravelMode(stopId: string, mode: StopTravelMode) {
   const id = trips.currentTrip?.id
   if (!id || !trips.canEditContent) return
+  if (!navigator.onLine) { dayPlanError.value = 'Verkehrsmittel können nur online geändert werden.'; return }
+  ++stopModeLoadVersion
+  stopModeWrites++
+  const table = stopId.startsWith('activity:') ? 'trip_activities' : 'trip_places'
+  const { error } = await supabase.from(table).update({ travel_mode: mode }).eq('trip_id', id).eq('id', stopId.slice(stopId.indexOf(':') + 1)).select('id').single()
+  stopModeWrites--
+  if (trips.currentTrip?.id !== id) return
+  if (error) { dayPlanError.value = 'Verkehrsmittel konnte nicht synchronisiert werden: ' + error.message; return }
   stopTravelModes.value = { ...stopTravelModes.value, [stopId]: mode }
   clearRouteCache()
   if (routeVisible.value && navigator.onLine && !offlineVisible.value) void showWalkingRoute()
@@ -3068,6 +3099,7 @@ async function refreshRemotePlaces() {
   try {
     const fresh = await listTripPlaces(trip.id)
     await loadActivities()
+    await syncStopTravelModes()
     const byId = new Map(fresh.map(place => [place.id, place]))
     places.value = fresh
     if (activePlace.value) {
@@ -3364,6 +3396,7 @@ onMounted(async () => {
     await restoreTrip()
     if (!trips.currentTrip) { await router.replace('/trips'); return }
     ;[places.value, tripDays.value] = await Promise.all([listTripPlaces(trips.currentTrip.id), listTripDays(trips.currentTrip.id)])
+    await syncStopTravelModes()
     await loadActivities()
     await loadTryItems()
     await nextTick()
