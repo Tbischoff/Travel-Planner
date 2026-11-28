@@ -36,6 +36,11 @@ const sortedTrips = computed(() => {
   const positions = new Map(manualIds.value.map((id,index) => [id,index]))
   return rows.sort((a,b) => (positions.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.start_date.localeCompare(b.start_date) || a.name.localeCompare(b.name,'de'))
 })
+const tripFilter = ref<'active' | 'past' | 'all'>('active')
+const today = computed(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` })
+function tripStatus(t: Trip): string { return t.end_date < today.value ? 'Vergangen' : t.start_date > today.value ? 'Bevorstehend' : 'Aktuell' }
+const pastCount = computed(() => sortedTrips.value.filter(t => t.end_date < today.value).length)
+const visibleTrips = computed(() => sortedTrips.value.filter(t => tripFilter.value === 'all' || (tripFilter.value === 'past' ? t.end_date < today.value : t.end_date >= today.value)))
 function syncManualOrder() {
   manualIds.value = [...trips.trips].sort((a,b) => (a.sort_position ?? Number.MAX_SAFE_INTEGER) - (b.sort_position ?? Number.MAX_SAFE_INTEGER) || a.start_date.localeCompare(b.start_date)).map(t => t.id)
 }
@@ -117,9 +122,14 @@ function moveTripDrag(event: PointerEvent) {
   const ids = [...manualIds.value]
   const old = ids.indexOf(drag.id), next = ids.indexOf(target.dataset.tripId)
   if (old < 0 || next < 0 || old === next) return
-  ids.splice(old,1)
-  ids.splice(next,0,drag.id)
-  manualIds.value = ids
+  const visibleIds = new Set(visibleTrips.value.map(t => t.id))
+  const reordered = ids.filter(id => visibleIds.has(id))
+  const from = reordered.indexOf(drag.id), to = reordered.indexOf(target.dataset.tripId)
+  if (from < 0 || to < 0) return
+  reordered.splice(from,1)
+  reordered.splice(to,0,drag.id)
+  let index = 0
+  manualIds.value = ids.map(id => visibleIds.has(id) ? reordered[index++]! : id)
 }
 function endTripDrag(event: PointerEvent) {
   if (!tripDrag || tripDrag.pointerId !== event.pointerId) return
@@ -187,6 +197,7 @@ async function saveTrip(): Promise<void> {
     if (editing.value) await trips.update(editing.value.id, input, auth.user.id)
     else await trips.create(input, auth.user.id)
     editorOpen.value = false
+    if (tripFilter.value !== 'all') tripFilter.value = form.endDate < today.value ? 'past' : 'active'
     message.value = editing.value ? 'Reise wurde aktualisiert.' : 'Reise wurde angelegt.'
   } catch(e) { message.value = `Speichern fehlgeschlagen: ${errorMessage(e)}` } finally { busy.value = false }
 }
@@ -244,13 +255,17 @@ onUnmounted(clearTripDrag)
 <header class="trips-header"><div><p class="auth-card__eyebrow">Travel Planner v3</p><h1>Meine Reisen</h1><p v-if="auth.user?.email">{{ auth.user.email }}</p></div>
 <div class="header-actions"><button @click="router.push('/account')" class="secondary-button">Konto</button><button @click="logout" class="secondary-button">Abmelden</button></div></header>
 <div class="trips-toolbar trip-toolbar-v3"><button class="trip-new-button" @click="openEditor()">＋ Neue Reise</button><div class="trip-sort-section"><span class="trip-sort-label">Sortierung</span><div class="trip-sort-controls"><button type="button" :aria-pressed="sortMode === 'date'" :class="{ 'trip-sort-active': sortMode === 'date' }" @click="setSortMode('date')">Datum</button><button type="button" :aria-pressed="sortMode === 'manual'" :class="{ 'trip-sort-active': sortMode === 'manual' }" @click="setSortMode('manual')">Manuell</button></div></div></div><p v-if="message" class="trip-sort-message" role="status">{{ message }}</p>
+<div class="trip-sort-controls" role="group" aria-label="Reisen filtern">
+<button v-for="filter in (['active','past','all'] as const)" :key="filter" type="button" :disabled="!!draggingTripId" :aria-pressed="tripFilter === filter" :class="{ 'trip-sort-active': tripFilter === filter }" @click="tripFilter=filter">{{ filter === 'active' ? 'Aktuell & geplant (' + (sortedTrips.length - pastCount) + ')' : filter === 'past' ? 'Vergangen (' + pastCount + ')' : 'Alle (' + sortedTrips.length + ')' }}</button>
+</div>
 <p v-if="sortMode === 'manual'" class="trip-sort-hint">Reihenfolge über ⋮⋮ ändern · wird automatisch gespeichert.</p>
 <section v-if="trips.loading" class="empty-card">Reisen werden geladen …</section>
 <section v-else-if="!sortedTrips.length && !loadFailed" class="empty-card">Noch keine Reisen vorhanden.</section>
+<section v-else-if="!visibleTrips.length && !loadFailed" class="empty-card">Keine Reisen in dieser Ansicht.</section>
 <section v-else class="trip-grid">
-<article v-for="trip in sortedTrips" :key="trip.id" class="trip-card" :data-trip-id="trip.id" :class="{ 'trip-card--dragging': draggingTripId === trip.id }">
+<article v-for="trip in visibleTrips" :key="trip.id" class="trip-card" :data-trip-id="trip.id" :class="{ 'trip-card--dragging': draggingTripId === trip.id }">
 <button v-if="sortMode === 'manual'" type="button" class="trip-sort-handle" aria-label="Reise verschieben" :disabled="sortingBusy" @pointerdown="startTripDrag($event,trip.id)">⠿</button>
-<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span></button>
+<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }} · {{ tripStatus(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span></button>
 <div class="trip-card-actions"><button class="secondary-button" @click="openMembers(trip)">Mitglieder</button><button v-if="trip.current_user_role === 'owner'" class="secondary-button" @click="openEditor(trip)">Bearbeiten</button><button v-if="trip.current_user_role === 'owner'" class="danger-button" @click="deleteTrip(trip)">Löschen</button><button v-else class="danger-button" @click="leave(trip)">Reise verlassen</button></div>
 </article></section>
 </section>
