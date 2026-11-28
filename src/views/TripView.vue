@@ -829,6 +829,7 @@ const transitConnections = ref<TransitConnection[]>([])
 type RouteLegMetric = { distanceMeters: number; durationMillis: number; mode: 'walking' | 'transit' | 'driving' }
 const transitMetrics = ref<RouteLegMetric[]>([])
 const independentLegMetrics = ref<Record<string, RouteLegMetric>>({})
+const independentLegRoutes = new Map<string, ComputedRoute>()
 const independentLegAlternatives = ref<Record<string, { walk: number | null; transit: number | null }>>({})
 const independentLegBusy = ref(false)
 function independentLegComparison(id: string): string {
@@ -845,6 +846,7 @@ function independentLeg(stopId: string): RouteLegMetric | undefined { return ind
 async function calculateIndependentLegs() {
   const requestId = ++independentLegRequest
   const stops = dayStops.value
+  independentLegRoutes.clear()
   independentLegMetrics.value = {}
   independentLegAlternatives.value = {}
   independentLegErrors.value = {}
@@ -861,7 +863,7 @@ async function calculateIndependentLegs() {
       if (!from || !to) { independentLegErrors.value = { ...independentLegErrors.value, [target.id]: 'Koordinaten fehlen' }; continue }
       const selected = stopTravelMode(target.id)
       const compute = async (mode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
-        const query: Record<string, unknown> = { origin: from, destination: to, travelMode: mode, fields: ['distanceMeters', 'durationMillis'] }
+        const query: Record<string, unknown> = { origin: from, destination: to, travelMode: mode, fields: mode === 'TRANSIT' ? ['path', 'distanceMeters', 'durationMillis', 'legs'] : ['path', 'distanceMeters', 'durationMillis'] }
         if (mode === 'TRANSIT') {
           const arrival = plannedTransitTime(target.start_time)
           const departure = plannedTransitTime(stops[i - 1]!.end_time)
@@ -898,6 +900,7 @@ async function calculateIndependentLegs() {
       const useTransit = selected === 'transit' || (selected === 'auto' && !!transit && (!walk || (transit.durationMillis ?? Infinity) + 300000 < (walk.durationMillis ?? Infinity)))
       const chosen = selected === 'car' ? car : useTransit ? transit : walk
       if (!chosen || chosen.durationMillis == null) { independentLegErrors.value = { ...independentLegErrors.value, [target.id]: 'Keine Verbindung gefunden' }; continue }
+      independentLegRoutes.set(target.id, chosen)
       independentLegMetrics.value = { ...independentLegMetrics.value, [target.id]: { distanceMeters: chosen.distanceMeters || 0, durationMillis: chosen.durationMillis || 0, mode: selected === 'car' ? 'driving' : useTransit ? 'transit' : 'walking' } }
     }
   } catch {
@@ -951,6 +954,7 @@ function agendaLegMetric(index: number): RouteLegMetric | undefined {
   const from = routeAgendaStops.value[index]?.stop
   const to = routeAgendaStops.value[index + 1]?.stop
   if (from && to) return plannedLegMetric(to.id)
+  if (offlineVisible.value && routeStart.value === 'first' && routeEnd.value === 'last') return forecastLegMetrics.value[index]
   return undefined
 }
 const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
@@ -1555,7 +1559,15 @@ async function showWalkingRoute() {
       const targetIndex = index + (routeStart.value === 'first' ? 1 : 0)
       const override = targetIndex > 0 && targetIndex < dayStops.value.length
         ? stopTravelMode(dayStops.value[targetIndex]!.id) : 'auto'
-      const legMode = override === 'car' ? 'driving' : override === 'walk' ? 'walking' : override === 'transit' ? 'transit' : mode
+      const plannedTarget = targetIndex > 0 && targetIndex < dayStops.value.length ? dayStops.value[targetIndex] : undefined
+      const plannedRoute = plannedTarget ? independentLegRoutes.get(plannedTarget.id) : undefined
+      const plannedMetric = plannedTarget ? independentLegMetrics.value[plannedTarget.id] : undefined
+      if (plannedRoute && plannedMetric && !(plannedMetric.mode === 'transit' && expiredTransitRoute(plannedRoute))) {
+        segments.push(plannedRoute)
+        metrics.push(plannedMetric)
+        continue
+      }
+      const legMode = override === 'car' ? 'driving' : override === 'walk' ? 'walking' : override === 'transit' ? 'transit' : plannedTarget ? 'auto' : mode
       let walking: ComputedRoute | null = null
       let transit: ComputedRoute | null = null
       let driving: ComputedRoute | null = null
