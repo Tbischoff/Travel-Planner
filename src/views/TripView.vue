@@ -284,6 +284,7 @@ function showOfflineToast(message: string) {
   offlineToastTimer = setTimeout(() => { offlineToast.value = ''; offlineToastTimer = null }, 4500)
 }
 const offlineBusy = ref(false)
+let offlinePreparationPaused = false
 const offlineStatus = ref('')
 const offlineError = ref('')
 async function offlineDb() {
@@ -326,7 +327,7 @@ async function removeOfflinePackage() {
 }
 async function prepareOfflinePackage() {
   const trip = trips.currentTrip
-  if (!trip || offlineBusy.value) return
+  if (!trip || offlineBusy.value || offlinePreparationPaused) return
   offlineError.value = ''
   if (!navigator.onLine) { offlineError.value = 'Internetverbindung erforderlich.'; return }
   const coords = [...places.value, ...activities.value]
@@ -351,7 +352,7 @@ async function prepareOfflinePackage() {
     if (!data?.job_id) throw new Error(data?.error || 'Kein Kartenauftrag zurückgegeben.')
     let mapPath = ''
     const started = Date.now()
-    while (Date.now() - started < 25 * 60 * 1000) {
+    while (!offlinePreparationPaused && Date.now() - started < 25 * 60 * 1000) {
       const result = await supabase.from('offline_map_jobs').select('status,map_url,error_message').eq('id', data.job_id).single()
       if (result.error) throw result.error
       if (result.data?.status === 'failed') throw new Error(result.data.error_message || 'Kartenerstellung fehlgeschlagen.')
@@ -359,11 +360,14 @@ async function prepareOfflinePackage() {
       offlineStatus.value = result.data?.status === 'processing' ? 'Offline-Karte wird erstellt …' : 'Kartenauftrag wartet …'
       await new Promise(resolve => window.setTimeout(resolve, 1500))
     }
+    if (offlinePreparationPaused) return
     if (!mapPath) throw new Error('Kein Kartenpaket verfügbar oder Zeitlimit überschritten.')
     offlineStatus.value = 'Kartenpaket wird heruntergeladen …'
     const result = await supabase.storage.from('offline-maps').download(mapPath)
     if (result.error || !result.data) throw result.error || new Error('Download fehlgeschlagen.')
+    if (offlinePreparationPaused) return
     await offlinePackage(trip.id, result.data)
+    if (offlinePreparationPaused) return
     offlineReady.value = true
     offlineStatus.value = 'Kartenpaket gespeichert (' + (result.data.size / 1048576).toFixed(1) + ' MB). Kartenschriften werden zwischengespeichert …'
     const glyphs = await cacheOfflineMapGlyphs()
@@ -376,9 +380,12 @@ async function prepareOfflinePackage() {
 async function updateOfflineData() {
   if (offlineBusy.value || offlineRoutesBusy.value || !navigator.onLine) return
   await prepareOfflinePackage()
+  if (offlinePreparationPaused) return
   saveTripSnapshot()
   await prepareDestinationCrest()
+  if (offlinePreparationPaused) return
   await prepareOfflineDayRoutes(true)
+  if (offlinePreparationPaused) return
   offlineStatus.value = offlineRoutesProgress.value
   const count = offlineRouteModeCounts.value
   if (offlineReady.value) showOfflineToast('Offline-Daten verfügbar · Fuß ' + count.walking + ', Kombi ' + count.auto + ', ÖPNV ' + count.transit + ' Routen gespeichert')
@@ -1320,7 +1327,7 @@ const offlineRouteDayStatus = computed(() => {
 })
 async function prepareOfflineDayRoutes(onlyMissing = false) {
   const tripId = trips.currentTrip?.id
-  if (!tripId || offlineRoutesBusy.value) return
+  if (!tripId || offlineRoutesBusy.value || offlinePreparationPaused) return
   if (!navigator.onLine) { offlineRoutesProgress.value = 'Für die Routenvorbereitung ist eine Internetverbindung erforderlich.'; return }
   offlineRoutesBusy.value = true
   let savedCount = 0, skipped = 0, failed = 0
@@ -1329,6 +1336,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
     const library = await getGoogleMaps().importLibrary('routes') as { Route?: RoutesClass }
     if (!library.Route) throw new Error('Google Routes ist nicht verfügbar.')
     for (const day of tripDays.value) {
+      if (offlinePreparationPaused) return
       const stops = [
         ...places.value.filter(place => place.category !== 'hotel' && place.planned_day === day.day_date)
           .map(place => ({ id: 'place:' + place.id, name: place.name, lat: Number(place.latitude), lng: Number(place.longitude), order: place.planned_order || 999999, start: place.start_time, end: place.end_time })),
@@ -1349,8 +1357,10 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
           const metrics: RouteLegMetric[] = []
           const connections: TransitConnection[] = []
           for (let index = 0; index < stops.length - 1; index++) {
+            if (offlinePreparationPaused) return
             const from = stops[index]!, to = stops[index + 1]!
             const compute = async (travelMode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
+              if (offlinePreparationPaused) return null
               const request: Record<string, unknown> = {
                 origin: { lat: from.lat, lng: from.lng },
                 destination: { lat: to.lat, lng: to.lng },
@@ -1396,6 +1406,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
             if (useTransit) connections.push(...extractOfflineTransitConnections([chosen], [from.name, to.name]).map(connection => ({ ...connection, section: index + 1 })))
             metrics.push({ mode: legMode === 'driving' ? 'driving' : useTransit ? 'transit' : 'walking', distanceMeters: chosen.distanceMeters || 0, durationMillis: chosen.durationMillis || 0 })
           }
+          if (offlinePreparationPaused) return
           if (trips.currentTrip?.id !== tripId || signature !== offlinePlanSignature(day.day_date)) throw new Error('Tagesplan wurde während der Berechnung geändert.')
           const rows = loadOfflineRoutes(tripId).filter(row => row.day !== day.day_date)
           for (const mode of modes) rows.push({ day: day.day_date, mode, savedAt: new Date().toISOString(), planSignature: signature, segments, metrics, connections })
@@ -1403,6 +1414,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
           offlineRoutesRevision.value++
           savedCount++
         } catch (error) {
+          if (offlinePreparationPaused) return
           failed++
           offlineDayErrors.value = { ...offlineDayErrors.value, [day.day_date]: error instanceof Error ? error.message : String(error) }
           console.warn('Offline-Route ' + day.day_date, error)
@@ -3429,7 +3441,7 @@ const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
 const tripSwitchError = ref('')
 const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
-const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || offlineBusy.value || offlineRoutesBusy.value || backupImporting.value || backupExporting.value || !!stopDrag)
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || backupImporting.value || backupExporting.value || !!stopDrag)
 function hasTripSnapshot(id: string): boolean {
   try {
     const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
@@ -3468,15 +3480,17 @@ async function openTripSwitch() {
 }
 function switchWorkspaceTrip(trip: Trip) {
   if (trip.id === trips.currentTrip?.id) { tripSwitchOpen.value = false; return }
-  if (tripSwitchBlocked.value) { tripSwitchError.value = 'Bitte laufende Speicher- oder Offline-Vorgänge abwarten.'; return }
+  if (tripSwitchBlocked.value) { tripSwitchError.value = 'Bitte laufende Speichervorgänge abwarten.'; return }
   if (!navigator.onLine && !hasTripSnapshot(trip.id)) { tripSwitchError.value = 'Diese Reise ist offline nicht verfügbar.'; return }
   // Restart the workspace rather than reusing map, subscriptions or trip-specific state.
   localStorage.setItem('travelPlannerLastTripId', trip.id)
+  offlinePreparationPaused = true
   window.location.reload()
 }
 function manageWorkspaceTrips() {
   if (tripSwitchBlocked.value) { tripSwitchError.value = 'Bitte laufende Vorgänge abwarten.'; return }
-  void router.push('/trips')
+  offlinePreparationPaused = true
+  void router.push('/trips').then(failure => { if (failure) offlinePreparationPaused = false }).catch(() => { offlinePreparationPaused = false })
 }
 
 function getMarkerLibrarySync() {
@@ -3611,7 +3625,7 @@ onMounted(async () => {
     void refreshDestinationCrest()
     handleOfflineConnectivity()
     // Prepare a package once per device/trip; manual refresh remains in Werkzeuge.
-    if (navigator.onLine && !offlineReady.value) {
+    if (navigator.onLine && !offlinePreparationPaused) {
       const currentTripId = trips.currentTrip?.id
       if (currentTripId) {
         try {
@@ -3636,6 +3650,7 @@ onMounted(async () => {
   } finally { loading.value = false }
 })
 onUnmounted(() => {
+  offlinePreparationPaused = true
   crestRequestId++
   if (crestObjectUrl) URL.revokeObjectURL(crestObjectUrl)
   window.removeEventListener('online', handleOfflineConnectivity)
