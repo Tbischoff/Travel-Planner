@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { openingStatus } from '../utils/openingStatus'
+import { openingStatus, openingDetail } from '../utils/openingStatus'
 import { cacheOfflineMapGlyphs } from '../utils/offlineMapGlyphs'
 import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } from '../utils/destinationCrest'
 import { supabase } from '../services/supabase/client'
@@ -779,7 +779,7 @@ const todayRecommendation = computed(() => {
     const start = parse(stop.start_time), end = parse(stop.end_time)
     return start !== null && start - minutes <= 45 && (end === null || end >= minutes - 10)
   }) : null
-  const stop = urgent || candidates[0] || null
+  const stop = urgent || (!todayPreview.value ? candidates.find(item => item.activity || (item.place && openingDetail(item.place.opening_hours, trips.currentTrip?.destination).status !== 'closed')) : null) || candidates[0] || null
   if (!stop) return { stop: null as DayStop | null, status: '', tone: 'info' }
   const start = parse(stop.start_time), end = parse(stop.end_time)
   if (todayPreview.value) return { stop, status: stop.start_time ? 'Geplant für ' + stop.start_time.slice(0, 5) + ' Uhr' : 'Erster Programmpunkt', tone: 'info' }
@@ -793,6 +793,32 @@ const todayRecommendation = computed(() => {
   return { stop, status: stop.activity ? 'Nächster Termin' : 'Nächster offener Stopp', tone: 'info' }
 })
 const todayNextStop = computed(() => todayRecommendation.value.stop)
+const todayOpeningLabel = computed(() => {
+  void openingClockTick.value
+  const place = todayNextStop.value?.place
+  return place ? openingDetail(place.opening_hours, trips.currentTrip?.destination, todayPreview.value ? selectedDay.value : undefined, todayPreview.value ? place.start_time || '12:00' : undefined).label : ''
+})
+const todayTravelHint = computed(() => {
+  const stop = todayNextStop.value
+  if (!stop || todayPreview.value || !userLocation.value) return ''
+  if (navigationTarget.value?.id === stop.id && navigationState.value === 'active' && navigationRemainingDuration.value !== null) return 'Aktuelle Route: ' + legDuration(navigationRemainingDuration.value)
+  const point = stopCoordinates(stop)
+  if (!point) return ''
+  const meters = distanceBetween(userLocation.value, point)
+  const mode = stopTravelMode(stop.id)
+  if (mode === 'car') return 'Autoroute ab Standort beim Navigationsstart berechnen'
+  if (mode === 'transit' || meters > 2000) return 'Aktuelle ÖPNV-Verbindung beim Navigationsstart prüfen'
+  return 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(meters / 65)) + ' Min. (Luftlinie)'
+})
+const todayAdvice = computed(() => {
+  const stop = todayNextStop.value
+  if (!stop) return ''
+  const forecast = todayScheduleForecast.value
+  const late = dayStops.value.find(item => (forecast[item.id]?.deltaMinutes ?? 0) > 2 && !item.place?.visited)
+  if (late) return 'Planprognose: ' + late.name + ' voraussichtlich ' + forecast[late.id].deltaMinutes + ' Min. später. Aufenthaltsdauer oder Reihenfolge im Tagesplan prüfen.'
+  if (todayOpeningLabel.value.startsWith('Geschlossen') || todayOpeningLabel.value === 'Heute geschlossen') return 'Öffnungszeiten prüfen oder einen geöffneten Ort unter „In der Nähe“ auswählen.'
+  return ''
+})
 const todayProgressPercent = computed(() => {
   const total = dayStops.value.filter(stop => stop.place).length
   return total ? Math.round(todayCompletedCount.value / total * 100) : 0
@@ -806,8 +832,9 @@ function todayStopDistance(stop: DayStop): string | null {
   return meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km'
 }
 const todayIsTripDay = computed(() => tripDays.value.some(day => day.day_date === selectedDay.value))
-type NearbySuggestion = { place: TripPlace; distanceKm: number; status: 'open' | 'closed' | 'unknown'; rank: number }
+type NearbySuggestion = { place: TripPlace; distanceKm: number; status: string; openingLabel: string; rank: number }
 const nearbySuggestions = computed<NearbySuggestion[]>(() => {
+  void openingClockTick.value
   const origin = userLocation.value
   if (!origin || !todayIsTripDay.value) return []
   const radius = Math.PI / 180
@@ -820,8 +847,8 @@ const nearbySuggestions = computed<NearbySuggestion[]>(() => {
       const deltaLng = longitude - origin.lng * radius
       const a = Math.sin(deltaLat / 2) ** 2 + Math.cos(origin.lat * radius) * Math.cos(latitude) * Math.sin(deltaLng / 2) ** 2
       const distanceKm = 12742 * Math.asin(Math.min(1, Math.sqrt(a)))
-      const status = openingStatus(place.opening_hours, trips.currentTrip?.destination)
-      return { place, distanceKm, status, rank: status === 'open' ? 0 : status === 'unknown' ? 1 : 2 }
+      const detail = openingDetail(place.opening_hours, trips.currentTrip?.destination, todayPreview.value ? selectedDay.value : undefined, todayPreview.value ? place.start_time || '12:00' : undefined)
+      return { place, distanceKm, status: detail.status, openingLabel: detail.label, rank: detail.rank }
     })
     .filter(item => Number.isFinite(item.distanceKm))
     .sort((a, b) => a.rank - b.rank || a.distanceKm - b.distanceKm)
@@ -1122,13 +1149,13 @@ const todayConflictDetails = computed<TodayConflictDetail[]>(() => {
 const todayScheduleForecast = computed(() => {
   const forecast: Record<string, { arrival: string; deltaMinutes: number }> = {}
   let previousDeparture: number | null = null
-  for (let index = 0; index < routeAgendaStops.value.length; index++) {
-    const stop = routeAgendaStops.value[index].stop
+  for (let index = 0; index < dayStops.value.length; index++) {
+    const stop = dayStops.value[index]
     if (!stop) { previousDeparture = null; continue }
     const plannedStart = dayScheduleTimestamp(stop.start_time) ?? undefined
     const plannedEnd = dayScheduleTimestamp(stop.end_time) ?? undefined
     if (previousDeparture !== null && plannedStart !== undefined && index > 0) {
-      const leg = agendaLegMetric(index - 1)
+      const leg = plannedLegMetric(stop.id)
       if (leg) {
         const arrival: number = previousDeparture + leg.durationMillis
         const deltaMinutes = Math.round((arrival - plannedStart) / 60000)
@@ -2491,9 +2518,9 @@ function startNavigationTracking() {
   )
   return true
 }
-function startDayNavigationV3() {
+function startDayNavigationV3(targetId?: string) {
   if (!dayStops.value.length) { navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
-  navigationTargetIndex.value = Math.max(0, dayStops.value.findIndex(stop => !stop.place?.visited))
+  navigationTargetIndex.value = Math.max(0, dayStops.value.findIndex(stop => targetId ? stop.id === targetId : !stop.place?.visited))
   navigationArrived.value = false
   navigationArrivalSamples = 0
   if (!startNavigationTracking()) return
@@ -3499,8 +3526,8 @@ onUnmounted(() => {
             </template>
             <template v-else-if="nearbySuggestions.length">
               <button v-for="item in nearbySuggestions" :key="item.place.id" type="button" class="today-nearby__item" @click="openNearbySuggestion(item.place)">
-                <span><strong>{{ item.place.name }}</strong><small>{{ item.status === 'open' ? '🟢 Geöffnet' : item.status === 'closed' ? '🔴 Geschlossen' : '⚪ Öffnungszeiten unbekannt' }} · {{ item.place.planned_day ? 'Heute geplant' : 'Spontane Option' }}</small></span>
-                <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>ca. {{ Math.max(1, Math.round(item.distanceKm * 1000 / 80)) }} Min. zu Fuß</small></span>
+                <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Heute geplant' : 'Spontane Option' }}</small></span>
+                <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
               </button>
             </template>
             <p v-else class="muted">Keine unbesuchten Orte in der Nähe für diesen Reisetag verfügbar.</p>
@@ -3513,7 +3540,7 @@ onUnmounted(() => {
           </select>
         </div>
         <div v-if="activeTab === 'today' && todayIsTripDay" class="today-day-navigation" aria-label="Reisetag wechseln"><button type="button" aria-label="Vorheriger Reisetag" title="Vorheriger Reisetag" :disabled="todayDayIndex <= 0" @click="moveTodayDay(-1)">‹</button><div><strong>Tag {{ todayDayIndex + 1 }} von {{ orderedTripDays.length }}</strong><span>{{ new Date(selectedDay + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) }}</span></div><button type="button" aria-label="Nächster Reisetag" title="Nächster Reisetag" :disabled="todayDayIndex < 0 || todayDayIndex >= orderedTripDays.length - 1" @click="moveTodayDay(1)">›</button></div>
-        <section v-if="activeTab === 'today' && todayIsTripDay" class="today-navigation-v3" aria-label="Tagesnavigation">
+        <section v-if="activeTab === 'today' && todayIsTripDay && navigationState !== 'idle'" class="today-navigation-v3" aria-label="Tagesnavigation">
           <strong>🧭 Tagesnavigation</strong>
           <p v-if="navigationState === 'idle'" class="muted">GPS-Begleitung für die geplanten Stopps. Die Abbiegeführung folgt in einem nächsten Schritt.</p>
           <template v-else>
@@ -3521,7 +3548,7 @@ onUnmounted(() => {
             <p v-if="navigationTarget">Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ dayStops.length }})</p><p v-if="navigationDistance !== null && navigationDuration !== null">🧭 {{ navigationManeuverDistance === null ? '' : legDistance(navigationManeuverDistance) + ' bis zum Manöver · ' }}{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} verbleibend · {{ legDuration(navigationRemainingDuration ?? navigationDuration) }} · Ankunft ca. {{ new Date(Date.now() + (navigationRemainingDuration ?? navigationDuration)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</p><p v-if="navigationRouting" class="muted">Route zum nächsten Ziel wird berechnet …</p><div v-if="navigationArrived" class="today-navigation-v3__arrival" role="status"><strong>📍 Ziel erreicht!</strong><p>{{ navigationTarget?.name }} ist erreicht.</p><button type="button" @click="confirmNavigationArrivalV3">{{ navigationTargetIndex >= dayStops.length - 1 ? 'Navigation abschließen' : 'Weiter zum nächsten Stopp →' }}</button></div>
           </template>
           <div class="today-navigation-v3__actions">
-            <button v-if="navigationState === 'idle'" type="button" @click="startDayNavigationV3">▶ Navigation starten</button>
+            <button v-if="navigationState === 'idle'" type="button" @click="startDayNavigationV3()">▶ Navigation starten</button>
             <button v-if="navigationState === 'active'" type="button" @click="pauseDayNavigationV3">⏸ Pausieren</button>
             <button v-if="navigationState === 'paused'" type="button" @click="resumeDayNavigationV3">▶ Fortsetzen</button>
             <button v-if="navigationState !== 'idle'" type="button" :disabled="navigationTargetIndex >= dayStops.length - 1" @click="nextNavigationStopV3">Nächster Stopp →</button>
@@ -3538,7 +3565,7 @@ onUnmounted(() => {
                 <span class="today-companion__next-icon">{{ todayNextStop.activity ? '🎟️' : '📍' }}</span>
                 <span class="today-companion__next-info"><strong>{{ todayNextStop.name }}</strong><small>{{ todayNextStop.place ? label(todayNextStop.place.category || 'other') : 'Aktivität' }}<template v-if="todayStopDistance(todayNextStop)"> · 📍 {{ todayStopDistance(todayNextStop) }} entfernt</template></small><small v-if="stopWeather(todayNextStop)">{{ stopWeather(todayNextStop)?.icon }} {{ stopWeather(todayNextStop)?.temp }} °C · Regen {{ stopWeather(todayNextStop)?.rain ?? '–' }} %</small></span><span aria-hidden="true">›</span>
               </button>
-              <div class="today-companion__actions"><button type="button" class="today-companion__navigate" @click="navigationState === 'idle' ? startDayNavigationV3() : stopDayNavigationV3()">{{ navigationState === 'idle' ? '🧭 Navigation starten' : '■ Navigation beenden' }}</button><button type="button" @click="focusTodayStop(todayNextStop)">🗺️ Auf Karte</button></div>
+              <div v-if="todayNextStop.place" class="today-what-now-status">{{ todayOpeningLabel }}</div><div v-if="todayTravelHint" class="muted">{{ todayTravelHint }}</div><div v-if="todayAdvice" class="today-day-check__item">{{ todayAdvice }}</div><div class="today-companion__actions"><button type="button" class="today-companion__navigate" v-if="navigationState === 'idle'" @click="startDayNavigationV3(todayNextStop.id)">🧭 Navigation starten</button><button type="button" @click="focusTodayStop(todayNextStop)">🗺️ Auf Karte</button></div>
               <button v-if="todayNextStop.place" type="button" class="today-companion__complete" :disabled="visitedUpdating.includes(todayNextStop.place.id)" @click="toggleTodayVisited(todayNextStop.place)">✓ Als besucht markieren</button>
               <small v-if="!userLocation" class="today-companion__location-hint">📍 Standort aktivieren, um die Entfernung zum nächsten Ziel zu sehen.</small>
             </template>
