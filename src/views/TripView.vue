@@ -1964,8 +1964,14 @@ function refreshNavigationConnection() {
   void updateNavigationRouteV3(true)
 }
 const navigationMapMode = ref<'follow' | 'overview' | 'free'>('follow')
-const navigationTravelMode = ref<'walking' | 'transit' | 'auto'>('walking')
-function setNavigationTravelMode(mode: 'walking' | 'transit' | 'auto') {
+const navigationTravelMode = ref<'walking' | 'transit' | 'auto' | 'driving'>('walking')
+function plannedNavigationMode(): 'walking' | 'transit' | 'auto' | 'driving' {
+  const target = navigationTarget.value
+  if (!target || navigationTargetIndex.value === 0) return routeMode.value
+  const mode = stopTravelMode(target.id)
+  return mode === 'car' ? 'driving' : mode === 'walk' ? 'walking' : mode === 'transit' ? 'transit' : 'auto'
+}
+function setNavigationTravelMode(mode: 'walking' | 'transit' | 'auto' | 'driving') {
   if (navigationTravelMode.value === mode) return
   navigationTravelMode.value = mode
   navigationLastRouteAt = 0
@@ -2290,10 +2296,9 @@ async function updateNavigationRouteV3(force = false) {
     await loadGoogleMaps()
     const library = await getGoogleMaps().importLibrary('routes') as { Route?: RoutesClass }
     if (!library.Route) throw new Error('Google Routes Library nicht verfügbar.')
-    const fetchMode = async (mode: 'WALKING' | 'TRANSIT'): Promise<ComputedRoute | null> => {
+    const fetchMode = async (mode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
       const request: Record<string, unknown> = { origin, destination, travelMode: mode, fields: ['path', 'distanceMeters', 'durationMillis', 'legs'] }
       if (mode === 'TRANSIT') {
-        const plannedArrival = plannedTransitTime(navigationTarget.value?.start_time)
         // Live navigation starts at the current position: prefer the next reachable departure.
         request.departureTime = new Date(Date.now() + 60000)
       }
@@ -2308,7 +2313,7 @@ async function updateNavigationRouteV3(force = false) {
       const publicTransport = transit.status === 'fulfilled' ? transit.value : null
       chosenTransit = Boolean(publicTransport && (!walk || (publicTransport.durationMillis ?? Infinity) + 300000 < (walk.durationMillis ?? Infinity)))
       route = chosenTransit ? publicTransport : walk || publicTransport
-    } else route = await fetchMode(navigationTravelMode.value === 'transit' ? 'TRANSIT' : 'WALKING')
+    } else route = await fetchMode(navigationTravelMode.value === 'driving' ? 'DRIVING' : navigationTravelMode.value === 'transit' ? 'TRANSIT' : 'WALKING')
     if (requestId !== navigationRouteRequest || navigationState.value !== 'active' || !map) return
     if (!route) throw new Error('Keine Verbindung zum nächsten Stopp für diese Verkehrsart gefunden.')
     navigationLines.forEach(line => line.setMap(null))
@@ -2456,7 +2461,7 @@ function startDayNavigationV3() {
   navigationMapMode.value = 'follow'
   navigationInitialZoomPending = true
   if (userLocation.value) { showNavigationMapMode('follow'); navigationInitialZoomPending = false }
-  navigationTravelMode.value = routeMode.value
+  navigationTravelMode.value = plannedNavigationMode()
   navigationHeadingUp.value = true
   navigationPreviousPosition = null
   navigationDetailsOpen.value = false
@@ -2494,7 +2499,7 @@ function stopDayNavigationV3() {
   navigationMessage.value = ''
 }
 function nextNavigationStopV3() {
-  if (navigationTargetIndex.value < dayStops.value.length - 1) { navigationTargetIndex.value++; navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0; clearNavigationRouteV3(); if (navigationState.value === 'active') void updateNavigationRouteV3(true) }
+  if (navigationTargetIndex.value < dayStops.value.length - 1) { navigationTargetIndex.value++; navigationTravelMode.value = plannedNavigationMode(); navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0; clearNavigationRouteV3(); if (navigationState.value === 'active') void updateNavigationRouteV3(true) }
 }
 watch(selectedDay, () => { if (navigationState.value !== 'idle') stopDayNavigationV3() })
 
@@ -3668,7 +3673,7 @@ onUnmounted(() => {
             </div>
             <div v-else-if="navigationTransitSteps.length" class="navigation-transit-cards"><article v-for="(step, index) in navigationTransitSteps" :key="index"><strong>🚉 {{ step.line }} {{ step.direction ? 'Richtung ' + step.direction : '' }}</strong><small>{{ step.time }}</small><span>{{ step.from }} → {{ step.to }}</span></article></div>
           </div>
-          <div class="navigation-map-overlay__mode" role="group" aria-label="Verkehrsmittel für Navigation"><button type="button" :aria-pressed="navigationTravelMode === 'walking'" :class="{ selected: navigationTravelMode === 'walking' }" @click="setNavigationTravelMode('walking')">🚶 Fuß</button><button type="button" :aria-pressed="navigationTravelMode === 'transit'" :class="{ selected: navigationTravelMode === 'transit' }" @click="setNavigationTravelMode('transit')">🚇 ÖPNV</button><button type="button" :aria-pressed="navigationTravelMode === 'auto'" :class="{ selected: navigationTravelMode === 'auto' }" @click="setNavigationTravelMode('auto')">✨ Kombi</button></div>
+          <div class="navigation-map-overlay__mode" role="group" aria-label="Verkehrsmittel für Navigation"><button type="button" :aria-pressed="navigationTravelMode === 'walking'" :class="{ selected: navigationTravelMode === 'walking' }" @click="setNavigationTravelMode('walking')">🚶 Fuß</button><button type="button" :aria-pressed="navigationTravelMode === 'transit'" :class="{ selected: navigationTravelMode === 'transit' }" @click="setNavigationTravelMode('transit')">🚇 ÖPNV</button><button type="button" :aria-pressed="navigationTravelMode === 'auto'" :class="{ selected: navigationTravelMode === 'auto' }" @click="setNavigationTravelMode('auto')">✨ Kombi</button><button type="button" :aria-pressed="navigationTravelMode === 'driving'" :class="{ selected: navigationTravelMode === 'driving' }" @click="setNavigationTravelMode('driving')">🚗 Auto</button></div>
           <div class="navigation-map-overlay__footer">
             <span class="navigation-map-overlay__gps">GPS {{ navigationAccuracy === null ? '…' : '±' + navigationAccuracy + ' m' }}</span>
             <button type="button" @click="toggleNavigationHeading">{{ navigationHeadingUp ? '🧭 Richtung' : 'N Norden' }}</button>
