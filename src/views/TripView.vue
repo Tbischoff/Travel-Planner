@@ -1197,7 +1197,7 @@ function transitIcon(type?: string): string {
 }
 
 
-type OfflineRouteSegment = { mode: 'walking' | 'transit' | 'driving'; coordinates: [number, number][] }
+type OfflineRouteSegment = { mode: 'walking' | 'transit' | 'driving'; coordinates: [number, number][]; instructions?: { text: string; distance: number }[] }
 type OfflineRouteEntry = { day: string; mode: string; savedAt: string; segments: OfflineRouteSegment[]; metrics?: RouteLegMetric[]; connections?: TransitConnection[]; planSignature?: string }
 function offlineRouteStorageKey(tripId: string) { return 'travel-planner-v3-offline-routes:' + tripId }
 function loadOfflineRoutes(tripId: string): OfflineRouteEntry[] {
@@ -1334,7 +1334,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
       const signature = offlinePlanSignature(day.day_date)
       const modes = ['walking', 'auto', 'transit'] as const
       const cached = loadOfflineRoutes(tripId)
-      if (onlyMissing && modes.every(mode => cached.some(row => row.day === day.day_date && row.mode === mode && row.planSignature === signature && row.metrics?.length === stops.length - 1))) continue
+      if (onlyMissing && modes.every(mode => cached.some(row => row.day === day.day_date && row.mode === mode && row.planSignature === signature && row.metrics?.length === stops.length - 1 && row.segments.every(segment => Array.isArray(segment.instructions))))) continue
       {
         offlineRoutesProgress.value = 'Geplante Route für ' + day.day_date + ' wird vorbereitet …'
         try {
@@ -1348,7 +1348,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
                 origin: { lat: from.lat, lng: from.lng },
                 destination: { lat: to.lat, lng: to.lng },
                 travelMode,
-                fields: travelMode === 'TRANSIT' ? ['path', 'distanceMeters', 'durationMillis', 'legs'] : ['path', 'distanceMeters', 'durationMillis']
+                fields: ['path', 'distanceMeters', 'durationMillis', 'legs']
               }
               if (travelMode === 'TRANSIT') {
                 request.transitPreference = { allowedTransitModes: ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'], routingPreference: 'FEWER_TRANSFERS' }
@@ -1382,7 +1382,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
               return [Number(typeof p.lng === 'function' ? p.lng() : p.lng), Number(typeof p.lat === 'function' ? p.lat() : p.lat)] as [number, number]
             }).filter(point => point.every(Number.isFinite))
             if (coordinates.length < 2) throw new Error('Keine Routengeometrie für Abschnitt ' + (index + 1))
-            segments.push({ mode: legMode === 'driving' ? 'driving' : useTransit ? 'transit' : 'walking', coordinates })
+            segments.push({ mode: legMode === 'driving' ? 'driving' : useTransit ? 'transit' : 'walking', coordinates, instructions: (chosen.legs || []).flatMap(leg => (leg.steps || []).map(step => ({ text: (step.navigationInstruction?.instructions || step.instructions || '').replace(/<[^>]*>/g, ' ').trim(), distance: step.distanceMeters || 0 }))) })
             if (useTransit) connections.push(...extractOfflineTransitConnections([chosen], [from.name, to.name]).map(connection => ({ ...connection, section: index + 1 })))
             metrics.push({ mode: legMode === 'driving' ? 'driving' : useTransit ? 'transit' : 'walking', distanceMeters: chosen.distanceMeters || 0, durationMillis: chosen.durationMillis || 0 })
           }
@@ -2004,6 +2004,7 @@ let navigationLines: RoutesPolyline[] = []
 const navigationDistance = ref<number | null>(null)
 const navigationDuration = ref<number | null>(null)
 const navigationRouting = ref(false)
+const navigationOffline = ref(false)
 const navigationConnectionWarning = ref('')
 let navigationLastConnectionCheckAt = 0
 function checkNavigationConnection() {
@@ -2133,7 +2134,7 @@ function navigationDynamicZoom() {
   }
 }
 function checkNavigationDeviation(position: RoutePoint, accuracy: number) {
-  if (navigationRouteUsesTransit || navigationRouting.value || navigationState.value !== 'active' || navigationPath.length < 2 || accuracy > 40) return
+  if (navigationOffline.value || navigationRouteUsesTransit || navigationRouting.value || navigationState.value !== 'active' || navigationPath.length < 2 || accuracy > 40) return
   const metersPerDegree = 111195
   let nearest = Infinity
   for (let i = 1; i < navigationPath.length; i++) {
@@ -2172,7 +2173,7 @@ function updateNavigationProgress(position: RoutePoint, accuracy: number) {
       closestProgress = navigationPathDistances[i - 1] + fraction * (navigationPathDistances[i] - navigationPathDistances[i - 1])
     }
   }
-  if (closestDistance > Math.max(35, accuracy * 1.5) || closestProgress + 25 < navigationMaxProgress) return
+  if (closestDistance > Math.max(35, accuracy * 1.5) || closestProgress + 25 < navigationMaxProgress) { if (navigationOffline.value) { navigationMessage.value = 'Offline: Außerhalb der gespeicherten Route oder GPS-Fortschritt nicht eindeutig. Keine neue Wegweisung verfügbar.'; navigationRemainingDistance.value = null; navigationRemainingDuration.value = null; navigationManeuverDistance.value = null }; return }
   navigationMaxProgress = Math.max(navigationMaxProgress, closestProgress)
   navigationProgressMeters.value = navigationMaxProgress
   const fraction = Math.min(1, navigationMaxProgress / Math.max(1, navigationTotalPathDistance))
@@ -2331,6 +2332,7 @@ function distanceBetween(a: RoutePoint, b: RoutePoint): number {
   return 6371000 * 2 * Math.atan2(Math.sqrt(v), Math.sqrt(1 - v))
 }
 function clearNavigationRouteV3() {
+  navigationOffline.value = false
   navigationRouteRequest++
   navigationLines.forEach(line => line.setMap(null))
   navigationLines = []
@@ -2358,7 +2360,42 @@ function clearNavigationRouteV3() {
   navigationRouting.value = false
 }
 async function updateNavigationRouteV3(force = false) {
-  if (navigationState.value !== 'active' || !userLocation.value || !navigationTarget.value || !map) return
+  if (navigationState.value !== 'active' || !userLocation.value || !navigationTarget.value) return
+  if (!navigator.onLine) {
+    if (!navigationOffline.value || force) {
+      clearNavigationRouteV3()
+      navigationOffline.value = true
+      const id = trips.currentTrip?.id
+      const index = navigationTargetIndex.value - 1
+      const row = id ? loadOfflineRoutes(id).find(item => item.day === selectedDay.value && item.mode === 'auto' && item.planSignature === offlinePlanSignature(selectedDay.value)) : undefined
+      const segment = index >= 0 && row?.segments.length === dayStops.value.length - 1 ? row.segments[index] : undefined
+      const metric = plannedLegMetric(navigationTarget.value.id)
+      if (!segment || !metric || segment.coordinates.length < 2) { navigationMessage.value = 'Offline: Keine passende gespeicherte Strecke. GPS-Zielerkennung bleibt aktiv.'; return }
+      navigationPath = segment.coordinates.map(([lng, lat]) => ({ lat, lng }))
+      navigationPathDistances = [0]
+      for (let i = 1; i < navigationPath.length; i++) navigationPathDistances.push(navigationPathDistances[i-1] + distanceBetween(navigationPath[i-1], navigationPath[i]))
+      navigationTotalPathDistance = navigationPathDistances[navigationPathDistances.length-1]
+      navigationOriginalDistance = metric.distanceMeters
+      navigationOriginalDuration = metric.durationMillis
+      navigationRouteUsesTransit = false
+      navigationDistance.value = metric.distanceMeters
+      navigationDuration.value = metric.durationMillis
+      const steps = segment.instructions || []
+      const total = steps.reduce((sum, step) => sum + step.distance, 0)
+      let distance = 0
+      navigationInstructions.value = segment.mode === 'transit' ? [] : steps.flatMap(step => {
+        distance += step.distance
+        return step.text && total > 0 ? [{ ...step, endMeters: distance / total * navigationTotalPathDistance }] : []
+      })
+      routeVisible.value = true
+      if (offlineMapInstance) renderOfflineRoute(offlineMapInstance)
+    }
+    navigationMessage.value = navigationPath.length < 2 ? 'Offline: Keine passende gespeicherte Strecke. GPS-Zielerkennung bleibt aktiv.' : 'Offline: Gespeicherte Planroute · keine Live-Verbindung oder Neuberechnung.'
+    updateNavigationProgress(userLocation.value, navigationAccuracy.value ?? 75)
+    return
+  }
+  if (navigationOffline.value) { clearNavigationRouteV3(); force = true }
+  if (!map) return
   const origin = { ...userLocation.value }
   const destination = stopCoordinates(navigationTarget.value)
   if (!destination) { navigationMessage.value = 'Für diesen Stopp fehlen die Kartenkoordinaten.'; return }
@@ -2506,7 +2543,8 @@ function startNavigationTracking() {
       void updateNavigationPositionMarker(userLocation.value)
       if (!navigationArrived.value) navigationMessage.value = ''
       if (navigationState.value === 'active') {
-        if (map && navigationMapMode.value === 'follow') {
+        if (offlineVisible.value && offlineMapInstance && navigationMapMode.value === 'follow') (offlineMapInstance as any).setCenter([coords.longitude, coords.latitude])
+        else if (map && navigationMapMode.value === 'follow') {
           if (navigationInitialZoomPending) {
             navigationInitialZoomPending = false
             showNavigationMapMode('follow')
