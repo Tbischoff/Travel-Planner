@@ -760,8 +760,10 @@ const dayStops = computed<DayStop[]>(() => {
   return [...ps,...as].sort((a,b) => (a.planned_order || 999999) - (b.planned_order || 999999) || a.name.localeCompare(b.name,'de'))
 })
 const todayCompletedCount = computed(() => dayStops.value.filter(stop => stop.place?.visited).length)
-const todayPreview = computed(() => selectedDay.value !== new Date().toLocaleDateString('sv-SE'))
+const openingClockTick = ref(0)
+const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE') })
 const todayRecommendation = computed(() => {
+  void openingClockTick.value
   const stops = dayStops.value
   const now = new Date()
   const minutes = now.getHours() * 60 + now.getMinutes()
@@ -778,17 +780,17 @@ const todayRecommendation = computed(() => {
     return start !== null && start - minutes <= 45 && (end === null || end >= minutes - 10)
   }) : null
   const stop = urgent || candidates[0] || null
-  if (!stop) return { stop: null as DayStop | null, status: '' }
+  if (!stop) return { stop: null as DayStop | null, status: '', tone: 'info' }
   const start = parse(stop.start_time), end = parse(stop.end_time)
-  if (todayPreview.value) return { stop, status: stop.start_time ? 'Geplant für ' + stop.start_time.slice(0, 5) + ' Uhr' : 'Erster Programmpunkt' }
-  if (stop.activity && start !== null && start <= minutes && (end === null || end >= minutes)) return { stop, status: 'Jetzt · Termin läuft' }
+  if (todayPreview.value) return { stop, status: stop.start_time ? 'Geplant für ' + stop.start_time.slice(0, 5) + ' Uhr' : 'Erster Programmpunkt', tone: 'info' }
+  if (stop.activity && start !== null && start <= minutes && (end === null || end >= minutes)) return { stop, status: 'Jetzt · Termin läuft', tone: 'urgent' }
   if (start !== null) {
     const delta = start - minutes
-    if (delta > 0 && delta <= 90) return { stop, status: 'In ' + delta + ' Min. geplant' }
-    if (delta > 90) return { stop, status: 'Um ' + stop.start_time?.slice(0, 5) + ' Uhr geplant' }
-    if (delta <= 0 && stop.place) return { stop, status: 'Seit ' + Math.abs(delta) + ' Min. geplant' }
+    if (delta > 0 && delta <= 90) return { stop, status: 'In ' + delta + ' Min. geplant', tone: delta <= 30 ? 'urgent' : 'info' }
+    if (delta > 90) return { stop, status: 'Um ' + stop.start_time?.slice(0, 5) + ' Uhr geplant', tone: 'info' }
+    if (delta <= 0 && stop.place) return { stop, status: 'Seit ' + Math.abs(delta) + ' Min. geplant', tone: delta === 0 ? 'urgent' : 'warning' }
   }
-  return { stop, status: stop.activity ? 'Nächster Termin' : 'Nächster offener Stopp' }
+  return { stop, status: stop.activity ? 'Nächster Termin' : 'Nächster offener Stopp', tone: 'info' }
 })
 const todayNextStop = computed(() => todayRecommendation.value.stop)
 const todayProgressPercent = computed(() => {
@@ -2835,7 +2837,6 @@ function label(category: string) {
   return ({ food:'Essen', cafe:'Café', bar:'Bar', sight:'Sehenswürdigkeit', culture:'Kultur', leisure:'Freizeit', thermal:'Thermalbad', viewpoint:'Aussicht', transport:'Verkehr', area:'Gebiet', hotel:'Unterkunft', other:'Sonstiges' } as Record<string,string>)[category] || category
 }
 
-const openingClockTick = ref(0)
 let openingClockTimer: ReturnType<typeof setInterval> | null = null
 function statusForPlace(place: TripPlace) {
   void openingClockTick.value
@@ -3532,7 +3533,7 @@ onUnmounted(() => {
           <div class="today-what-now-card">
             <div class="today-companion__head"><div><strong>Was jetzt?</strong><small>{{ todayPreview ? 'Vorschau auf den Reisetag' : 'Situative Empfehlung aus deinem Tagesplan' }}</small></div><span v-if="todayNextStop?.start_time">🕒 {{ todayNextStop.start_time.slice(0, 5) }}<template v-if="todayNextStop.end_time">–{{ todayNextStop.end_time.slice(0, 5) }}</template></span></div>
             <template v-if="todayNextStop">
-              <div class="today-what-now-status">{{ todayRecommendation.status }}</div>
+              <div class="today-what-now-status" :class="'today-what-now-status--' + todayRecommendation.tone">{{ todayRecommendation.status }}</div>
               <button type="button" class="today-companion__next" @click="focusTodayStop(todayNextStop)">
                 <span class="today-companion__next-icon">{{ todayNextStop.activity ? '🎟️' : '📍' }}</span>
                 <span class="today-companion__next-info"><strong>{{ todayNextStop.name }}</strong><small>{{ todayNextStop.place ? label(todayNextStop.place.category || 'other') : 'Aktivität' }}<template v-if="todayStopDistance(todayNextStop)"> · 📍 {{ todayStopDistance(todayNextStop) }} entfernt</template></small><small v-if="stopWeather(todayNextStop)">{{ stopWeather(todayNextStop)?.icon }} {{ stopWeather(todayNextStop)?.temp }} °C · Regen {{ stopWeather(todayNextStop)?.rain ?? '–' }} %</small></span><span aria-hidden="true">›</span>
@@ -4228,4 +4229,8 @@ onUnmounted(() => {
 
 <style scoped>
 .day-plan-leg-comparison{display:block;font-size:12px;line-height:1.5;color:#52645e;white-space:normal;overflow-wrap:anywhere}
+
+.today-what-now-status.today-what-now-status--info { color:#1d4ed8; background:#eff6ff; border-left:3px solid #3b82f6; padding:7px 10px; border-radius:6px; }
+.today-what-now-status.today-what-now-status--warning { color:#92400e; background:#fffbeb; border-left:3px solid #d97706; padding:7px 10px; border-radius:6px; }
+.today-what-now-status.today-what-now-status--urgent { color:#b91c1c; background:#fef2f2; border-left:3px solid #dc2626; padding:7px 10px; border-radius:6px; }
 </style>
