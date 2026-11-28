@@ -264,7 +264,7 @@ async function showOfflineMap() {
   }
 }
 function handleOfflineConnectivity() {
-  if (navigator.onLine) { void syncStopTravelModes(); if (staleOfflineRouteCount.value && !offlineRoutesBusy.value && !offlineBusy.value) void prepareOfflineDayRoutes(true) }
+  if (navigator.onLine) { void syncStopTravelModes(); if (offlineReady.value && offlineRouteDayStatus.value.some(day => day.count >= 2 && !day.ready) && !offlineRoutesBusy.value && !offlineBusy.value) void prepareOfflineDayRoutes(true) }
   if (!navigator.onLine && offlineReady.value) void showOfflineMap()
   else if (navigator.onLine && offlineVisible.value) hideOfflineMap()
 }
@@ -375,7 +375,6 @@ async function prepareOfflinePackage() {
 async function updateOfflineData() {
   if (offlineBusy.value || offlineRoutesBusy.value || !navigator.onLine) return
   await prepareOfflinePackage()
-  if (offlineError.value) return
   saveTripSnapshot()
   await prepareDestinationCrest()
   await prepareOfflineDayRoutes(true)
@@ -924,7 +923,7 @@ async function calculateIndependentLegs() {
       if (!from || !to) { independentLegErrors.value = { ...independentLegErrors.value, [target.id]: 'Koordinaten fehlen' }; continue }
       const selected = stopTravelMode(target.id)
       const compute = async (mode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
-        const query: Record<string, unknown> = { origin: from, destination: to, travelMode: mode, fields: mode === 'TRANSIT' ? ['path', 'distanceMeters', 'durationMillis', 'legs'] : ['path', 'distanceMeters', 'durationMillis'] }
+        const query: Record<string, unknown> = { origin: from, destination: to, travelMode: mode, fields: ['path', 'distanceMeters', 'durationMillis', 'legs'] }
         if (mode === 'TRANSIT') {
           const arrival = plannedTransitTime(target.start_time)
           const departure = plannedTransitTime(stops[i - 1]!.end_time)
@@ -967,7 +966,10 @@ async function calculateIndependentLegs() {
   } catch {
     if (requestId === independentLegRequest) independentLegErrors.value = Object.fromEntries(stops.slice(1).map(stop => [stop.id, 'Routenberechnung derzeit nicht verfügbar']))
   } finally {
-    if (requestId === independentLegRequest) independentLegBusy.value = false
+    if (requestId === independentLegRequest) {
+      independentLegBusy.value = false
+      if (offlineReady.value && !offlineBusy.value && !offlineRoutesBusy.value && offlineRouteDayStatus.value.some(day => day.date === selectedDay.value && day.count >= 2 && !day.ready)) void prepareOfflineDayRoutes(true)
+    }
   }
 }
 watch(() => JSON.stringify([selectedDay.value, ...dayStops.value.flatMap(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stop.place?.latitude, stop.place?.longitude, stop.activity?.latitude, stop.activity?.longitude, stopTravelMode(stop.id)]) ]), () => { void calculateIndependentLegs() }, { immediate: true })
@@ -1266,6 +1268,7 @@ const offlineRouteNotice = ref('')
 const offlineRoutesRevision = ref(0)
 const offlineRoutesBusy = ref(false)
 const offlineRoutesProgress = ref('')
+const offlineDayErrors = ref<Record<string, string>>({})
 const staleOfflineRouteCount = computed(() => {
   void offlineRoutesRevision.value
   const id = trips.currentTrip?.id
@@ -1285,7 +1288,8 @@ watch(offlinePlanningState, () => {
     const id = trips.currentTrip?.id
     if (!id || !navigator.onLine || offlineBusy.value || offlineRoutesBusy.value) return
     const rows = loadOfflineRoutes(id)
-    if (!rows.some(row => row.planSignature !== offlinePlanSignature(row.day))) return
+    if (!offlineReady.value && !rows.length) return
+    if (!offlineRouteDayStatus.value.some(day => day.count >= 2 && !day.ready)) return
     await prepareOfflineDayRoutes(true)
   }, 1500)
 })
@@ -1335,8 +1339,9 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
       const signature = offlinePlanSignature(day.day_date)
       const modes = ['walking', 'auto', 'transit'] as const
       const cached = loadOfflineRoutes(tripId)
-      if (onlyMissing && modes.every(mode => cached.some(row => row.day === day.day_date && row.mode === mode && row.planSignature === signature && row.metrics?.length === stops.length - 1 && row.segments.every(segment => Array.isArray(segment.instructions))))) continue
+      if (onlyMissing && modes.every(mode => cached.some(row => row.day === day.day_date && row.mode === mode && row.planSignature === signature && row.metrics?.length === stops.length - 1 && row.segments.length === stops.length - 1 && row.segments.every(segment => Array.isArray(segment.instructions))))) continue
       {
+        offlineDayErrors.value = { ...offlineDayErrors.value, [day.day_date]: '' }
         offlineRoutesProgress.value = 'Geplante Route für ' + day.day_date + ' wird vorbereitet …'
         try {
           const segments: OfflineRouteSegment[] = []
@@ -1354,7 +1359,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
               if (travelMode === 'TRANSIT') {
                 request.transitPreference = { allowedTransitModes: ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'], routingPreference: 'FEWER_TRANSFERS' }
                 const clock = to.start || to.end || from.end || from.start
-                if (clock && /^\\d{1,2}:\\d{2}/.test(clock)) {
+                if (clock && /^\d{1,2}:\d{2}/.test(clock)) {
                   const planned = new Date(day.day_date + 'T' + clock.slice(0, 5) + ':00')
                   if (Number.isFinite(planned.getTime()) && planned.getTime() > Date.now()) {
                     if (to.start || to.end) request.arrivalTime = planned
@@ -1362,6 +1367,9 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
                   } else request.departureTime = new Date()
                 } else request.departureTime = new Date()
               }
+              const key = JSON.stringify([day.day_date, { lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }, travelMode, travelMode === 'TRANSIT' ? [to.start, from.end] : null])
+              const cached = independentRouteCache.get(key)
+              if (cached && cached.expires > Date.now()) { const route = await cached.promise.catch(() => null); if (route?.durationMillis != null && route.path?.length) return route }
               const result = await library.Route!.computeRoutes(request)
               return result.routes?.[0] || null
             }
@@ -1395,6 +1403,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
           savedCount++
         } catch (error) {
           failed++
+          offlineDayErrors.value = { ...offlineDayErrors.value, [day.day_date]: error instanceof Error ? error.message : String(error) }
           console.warn('Offline-Route ' + day.day_date, error)
         }
       }
@@ -3757,12 +3766,12 @@ onUnmounted(() => {
         <template v-if="activeTab === 'tools'">
 
           <section class="backup-export-panel">
-            <strong>🗺️ Offline-Karte</strong><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
+            <strong>🗺️ Offline-Vorbereitung</strong><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
             <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>
             <p class="muted">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}</p>
-            <div v-for="day in offlineRouteDayStatus" :key="day.date" class="muted"><strong>{{ day.ready ? '✓' : '○' }} {{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE') }}</strong> · {{ day.count }} Stopps · {{ day.status }}</div><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
+            <div v-for="day in offlineRouteDayStatus" :key="day.date" class="offline-day-row"><span :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div><strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small v-if="!day.ready && offlineDayErrors[day.date]" class="offline-day-warn">{{ offlineDayErrors[day.date] }}</small></div><small :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? 'Bereit' : day.status }}</small></div><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
             <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="updateOfflineData">{{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}</button>
-            <button v-if="offlineReady" type="button" class="place-sort-button" :disabled="offlineBusy" @click="removeOfflinePackage">Offline-Karte entfernen</button>
+            <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="prepareOfflineDayRoutes(true)">Nur Tagesrouten aktualisieren</button><button v-if="offlineReady" type="button" class="place-sort-button" :disabled="offlineBusy" @click="removeOfflinePackage">Offline-Karte entfernen</button>
             <p v-if="offlineBusy || offlineRoutesBusy" role="status">{{ offlineRoutesBusy ? offlineRoutesProgress : offlineStatus }}</p>
             <p v-if="offlineError" class="trip-error" role="alert">{{ offlineError }}</p>
           </section>
@@ -3979,6 +3988,11 @@ onUnmounted(() => {
 .place-dialog-backdrop{position:fixed;z-index:50;inset:0;display:grid;place-items:center;padding:20px;background:rgba(15,23,42,.45)}.place-dialog{position:relative;width:min(520px,100%);max-height:calc(100dvh - 40px);overflow:auto;box-sizing:border-box;padding:22px;border-radius:18px;background:#fff;box-shadow:0 24px 70px rgba(15,23,42,.3)}.place-dialog h2{margin:4px 0 16px}.place-dialog>label{display:grid;gap:6px;margin:11px 0;font-size:.84rem;font-weight:700}.place-dialog input,.place-dialog select,.place-dialog textarea{box-sizing:border-box;width:100%;padding:9px;border:1px solid #ccd4dc;border-radius:9px;background:#fff;font:inherit}.place-dialog textarea{min-height:72px}.place-dialog__close{position:absolute;right:12px;top:12px;border:0;background:transparent;cursor:pointer}.place-dialog__check{display:flex!important;align-items:center;gap:8px!important}.place-dialog__check input{width:auto}.place-dialog__divider{text-align:center;color:#7a8590;font-size:.76rem;margin:12px 0}.google-place-host{margin-top:6px;min-height:44px;max-width:100%;overflow:visible}.google-place-host gmp-place-autocomplete{display:block;width:100%;max-width:100%;box-sizing:border-box}.place-dialog__actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.place-dialog__actions button{min-height:40px;padding:8px 12px;border:1px solid #cbd3db;border-radius:10px;background:#fff;cursor:pointer}.place-dialog__actions .popup-button--primary{background:#2f625d;color:#fff;border-color:#2f625d}
 @media(max-width:760px){.place-dialog-backdrop{padding:12px}.place-dialog{width:calc(100vw - 24px);max-width:none;padding:18px;overflow-x:visible}.place-dialog>*{min-width:0;max-width:100%;box-sizing:border-box}.google-place-host{display:block;width:100%;max-width:100%;min-width:0;overflow:visible;contain:inline-size}.google-place-host gmp-place-autocomplete{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;overflow:visible!important}.google-place-host gmp-place-autocomplete::part(input){width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trip-workspace{position:fixed;inset:0;padding:0;background:#fff;overflow:hidden;overscroll-behavior:none}.workspace-tabs{position:fixed;z-index:25;bottom:0;left:0;right:0;max-width:none;margin:0;gap:0;padding:7px 5px max(7px,env(safe-area-inset-bottom));background:#fff;box-shadow:0 -3px 14px #0002;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.workspace-tabs button{border:0;border-radius:9px;padding:6px 2px;flex-direction:column;gap:2px;font-size:.73rem!important}.workspace-tabs button span{font-size:1.25rem}.workspace-tabs .workspace-tabs__active{background:#e8f2ef;color:#245b53}.places-panel{bottom:62px!important;top:12px!important;height:auto!important;max-height:none!important}.trip-header{display:none}.trip-map-layout{position:absolute;inset:0;display:block;height:auto;min-height:0;margin:0}.map-panel{position:absolute;inset:0;height:auto;border:0;border-radius:0;overflow:hidden}.trip-map{position:absolute;inset:0;width:100%;height:auto;min-height:0}.map-toolbar{top:12px;left:12px;right:12px;padding-right:90px}.map-toolbar button{font-size:.76rem;padding:7px 8px}.map-mobile-actions{display:flex;position:absolute;left:12px;right:12px;top:12px;z-index:8;gap:8px;pointer-events:none}.map-mobile-trips{margin-left:auto;position:relative;z-index:1;pointer-events:auto;touch-action:manipulation;cursor:pointer;min-height:42px}.map-mobile-actions button{border:1px solid rgba(0,0,0,.1);border-radius:12px;background:rgba(255,255,255,.96);padding:10px 13px;box-shadow:0 5px 18px rgba(0,0,0,.15);color:#172033}.map-mobile-actions span{margin-left:5px;color:#65717d}.places-panel{display:block;position:fixed;z-index:20;inset:12px 0 62px 0;width:100%;height:auto;max-height:none;box-sizing:border-box;border:0;border-radius:20px 20px 0 0;padding:12px 16px max(20px,env(safe-area-inset-bottom));background:#fff;box-shadow:0 -10px 34px rgba(0,0,0,.18);transform:translateY(105%);transition:transform .2s ease;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.places-panel--open{transform:translateY(0)}.mobile-sheet-handle{display:block;width:42px;height:4px;margin:0 auto 12px;border-radius:999px;background:#d2d7dd}.mobile-panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;font-size:1.08rem}.mobile-close{border:0;background:transparent;font-size:1.15rem;padding:6px;color:#34404c}.places-panel__heading h2{font-size:1rem;margin-bottom:10px}.place-row{padding:10px}.place-popup{position:fixed;z-index:15;left:auto;right:12px;top:82px;bottom:auto;width:min(78vw,320px);max-height:min(52dvh,460px);padding:12px;overflow-y:auto;overscroll-behavior:contain;border-radius:14px}.place-popup--editing{width:min(90vw,390px);max-height:calc(100dvh - 170px)}.place-popup h3{font-size:1rem;line-height:1.2;margin-bottom:3px}.place-popup p{font-size:.82rem;line-height:1.3;margin:5px 0}.place-popup label{margin:9px 0 5px}.place-popup input,.place-popup select{min-height:38px;padding:7px 9px}.place-popup__times{gap:8px}.popup-button{min-height:38px;padding:7px 10px;font-size:.8rem}.place-popup__actions{grid-template-columns:1fr;gap:7px}.place-popup__actions .popup-button--primary,.place-popup__actions .popup-button--status,.place-popup__actions .popup-button--edit,.place-popup__actions .popup-button--danger{grid-column:1;width:100%;justify-content:flex-start;text-align:left;white-space:nowrap}.place-popup__actions .popup-button--primary{justify-content:center;text-align:center}.popup-button--status,.popup-button--edit{font-size:.78rem}.trip-error{position:fixed;z-index:30;left:12px;right:12px;top:12px;background:#fff;padding:10px;border-radius:10px}}
+.offline-day-row { display: grid; grid-template-columns: 18px minmax(0,1fr) minmax(0, 44%); gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #dce5e1; }
+.offline-day-row small { display: block; overflow-wrap: anywhere; }
+.offline-day-row > small { text-align: right; }
+.offline-day-ok { color: #28734c; }
+.offline-day-warn { color: #a15c12; }
 </style>
 
 <style scoped>
