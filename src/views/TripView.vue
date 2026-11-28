@@ -566,10 +566,14 @@ async function loadTripWeather() {
   }
 }
 
-type Activity = { id: string; trip_day_id: string; name: string; start_time: string | null; end_time: string | null; meeting_place_name: string | null; note: string | null; planned_order: number | null; address: string | null; google_place_id: string | null; latitude: number | null; longitude: number | null }
+type Activity = { status?: string | null; booking_url?: string | null; id: string; trip_day_id: string; name: string; start_time: string | null; end_time: string | null; meeting_place_name: string | null; note: string | null; planned_order: number | null; address: string | null; google_place_id: string | null; latitude: number | null; longitude: number | null }
 const activities = ref<Activity[]>([])
 const activityName = ref('')
 const activityStart = ref('')
+const activityEnd = ref('')
+const activityStatus = ref<'planned' | 'booked'>('planned')
+const activityNote = ref('')
+const activityBookingUrl = ref('')
 const activityMeeting = ref('')
 const activityDayId = ref('')
 const activityError = ref('')
@@ -599,6 +603,10 @@ async function openActivityDialog(activity?: Activity) {
   editingActivityId.value = activity?.id || null
   activityName.value = activity?.name || ''
   activityStart.value = activity?.start_time?.slice(0,5) || ''
+  activityEnd.value = activity?.end_time?.slice(0,5) || ''
+  activityStatus.value = activity?.status === 'booked' ? 'booked' : 'planned'
+  activityNote.value = activity?.note || ''
+  activityBookingUrl.value = activity?.booking_url || ''
   activityMeeting.value = activity?.meeting_place_name || ''
   activityDayId.value = activity?.trip_day_id || selectedDayRecord.value?.id || tripDays.value[0]?.id || ''
   activityPlaceError.value = ''
@@ -665,8 +673,9 @@ async function createActivity() {
   try {
     const day = tripDays.value.find(d => d.id === activityDayId.value)
     if (!day || !activityName.value.trim() || !activityStart.value || !activityMeeting.value.trim()) throw new Error('Name, Tag, Beginn und Treffpunkt sind erforderlich.')
+    if (activityEnd.value && activityEnd.value < activityStart.value) throw new Error('Das Ende darf nicht vor dem Beginn liegen.')
     const order = Math.max(0, ...places.value.filter(p => p.planned_day === day.day_date).map(p => p.planned_order || 0), ...activities.value.filter(a => a.trip_day_id === day.id).map(a => a.planned_order || 0)) + 1
-    const payload = { trip_id: trip.id, trip_day_id: day.id, name: activityName.value.trim(), start_time: activityStart.value, meeting_place_name: activityMeeting.value.trim(), address: activityAddress.value || null, google_place_id: activityGooglePlaceId.value, latitude: activityLatitude.value, longitude: activityLongitude.value, planned_order: editingActivityId.value ? activities.value.find(a => a.id === editingActivityId.value)?.planned_order || order : order, status: 'planned' }
+    const payload = { trip_id: trip.id, trip_day_id: day.id, name: activityName.value.trim(), start_time: activityStart.value, end_time: activityEnd.value || null, note: activityNote.value.trim() || null, booking_url: activityBookingUrl.value.trim() || null, meeting_place_name: activityMeeting.value.trim(), address: activityAddress.value || null, google_place_id: activityGooglePlaceId.value, latitude: activityLatitude.value, longitude: activityLongitude.value, planned_order: editingActivityId.value ? activities.value.find(a => a.id === editingActivityId.value)?.planned_order || order : order, status: activityStatus.value }
     const request = editingActivityId.value ? supabase.from('trip_activities').update(payload).eq('id',editingActivityId.value).eq('trip_id',trip.id) : supabase.from('trip_activities').insert(payload)
     const { error } = await request
     if (error) throw error
@@ -3444,8 +3453,8 @@ onUnmounted(() => {
             <div class="today-companion__head"><strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span></div>
             <progress class="today-progress-card__bar" :value="todayProgressPercent" max="100"></progress>
             <div class="today-companion__timeline">
-              <div v-for="stop in dayStops.filter(item => item.place)" :key="stop.id" class="today-companion__item" :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }">
-                <button type="button" class="today-companion__check" :disabled="!stop.place || visitedUpdating.includes(stop.place.id)" :aria-label="stop.place?.visited ? stop.name + ' als offen markieren' : stop.name + ' als besucht markieren'" @click="stop.place && toggleTodayVisited(stop.place)">{{ stop.place?.visited ? '✓' : '○' }}</button>
+              <div v-for="stop in dayStops" :key="stop.id" class="today-companion__item" :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }">
+                <button v-if="stop.place" type="button" class="today-companion__check" :disabled="visitedUpdating.includes(stop.place.id)" :aria-label="stop.place?.visited ? stop.name + ' als offen markieren' : stop.name + ' als besucht markieren'" @click="stop.place && toggleTodayVisited(stop.place)">{{ stop.place?.visited ? '✓' : '○' }}</button><span v-else class="today-companion__check" aria-label="Aktivität">🎟️</span>
                 <button type="button" class="today-companion__stop" @click="focusTodayStop(stop)"><span class="today-companion__time">{{ stop.start_time ? stop.start_time.slice(0, 5) : 'offen' }}<template v-if="stop.end_time">–{{ stop.end_time.slice(0, 5) }}</template></span><span class="today-companion__name">{{ stop.name }}</span></button>
               </div>
             </div>
@@ -3691,7 +3700,11 @@ onUnmounted(() => {
         <label>Name<input v-model="activityName" required></label>
         <label>Reisetag<select v-model="activityDayId" required><option v-for="day in tripDays" :key="day.id" :value="day.id">{{ day.day_date }}</option></select></label>
         <label>Beginn<span class="time-combo"><input :value="manualTimeDraft.activityStart" type="text" inputmode="numeric" placeholder="--:--" maxlength="5" required aria-label="Beginn manuell eingeben" @input="manualTimeDraft.activityStart = ($event.target as HTMLInputElement).value" @blur="!suppressManualTimeBlur && commitManualTime('activityStart', ($event.target as HTMLInputElement).value)"><button type="button" aria-label="Beginn über Uhr auswählen" @pointerdown="suppressManualTimeBlur = true" @click="openTimePicker">◷</button><input  :value="activityStart" type="time" step="60" tabindex="-1" aria-hidden="true" @change="commitPickerTime('activityStart', $event)"></span></label>
-                <label>Treffpunkt über Google suchen<div ref="activityPlaceHost" class="google-place-host"></div></label>
+                <label>Ende (optional)<input v-model="activityEnd" type="time" step="60"></label>
+        <label>Status<select v-model="activityStatus"><option value="planned">Geplant</option><option value="booked">Gebucht</option></select></label>
+        <label>Notizen<textarea v-model="activityNote" rows="3" maxlength="800" placeholder="z. B. 15 Minuten vorher da sein"></textarea></label>
+        <label>Buchungs-/Ticket-Link<input v-model="activityBookingUrl" type="url" maxlength="1000" placeholder="https://…"></label>
+        <label>Treffpunkt über Google suchen<div ref="activityPlaceHost" class="google-place-host"></div></label>
         <p v-if="activityPlaceError" class="muted">{{ activityPlaceError }}</p>
         <p v-if="activityMeeting" class="muted">Ausgewählt: {{ activityMeeting }}</p>
         <p v-if="activityAddress" class="muted">{{ activityAddress }}</p>
@@ -4104,4 +4117,8 @@ onUnmounted(() => {
 .today-day-check__item>strong{font-size:13px}
 .today-day-check__item>span{font-size:12px;line-height:1.5}
 .today-day-check__item>small{font-size:12px;color:#52645e}
+</style>
+
+<style scoped>
+.activity-form textarea{width:100%;padding:9px;border:1px solid #ccd4dc;border-radius:8px;box-sizing:border-box;font:inherit;resize:vertical}
 </style>
