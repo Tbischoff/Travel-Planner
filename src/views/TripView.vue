@@ -8,6 +8,7 @@ import { supabase } from '../services/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
+import type { Trip } from '../services/supabase/trips'
 import { addTripPlace, deleteTripPlace, listTripDays, listTripPlaces, updatePlaceDetails, updateTripPlacePlanning, updateTripPlaceStay, type TripDay, type TripPlace } from '../services/supabase/places'
 import { geocodeDestination, getGoogleMaps, getMarkerLibrary, getPlacesLibrary, loadGoogleMaps, type AdvancedMarkerInstance, type InfoWindowInstance, type MapInstance } from '../services/google/maps'
 
@@ -3393,6 +3394,61 @@ async function restoreTrip() {
   if (trip) trips.select(trip)
 }
 
+const tripSwitchOnline = ref(navigator.onLine)
+const tripSwitchOpen = ref(false)
+const tripSwitchLoading = ref(false)
+const tripSwitchError = ref('')
+const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || offlineBusy.value || offlineRoutesBusy.value || backupImporting.value || backupExporting.value || !!stopDrag)
+function hasTripSnapshot(id: string): boolean {
+  try {
+    const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
+    return data?.trip?.id === id && Array.isArray(data.places) && Array.isArray(data.days) && Array.isArray(data.activities) && Array.isArray(data.tryItems)
+  } catch { return false }
+}
+async function openTripSwitch() {
+  if (tripSwitchOpen.value) return
+  tripSwitchOpen.value = true
+  tripSwitchOnline.value = navigator.onLine
+  tripSwitchLoading.value = true
+  tripSwitchError.value = ''
+  tripSwitchRows.value = []
+  try {
+    if (!auth.user) return
+    let rows: Trip[] = []
+    if (navigator.onLine) {
+      await trips.load(auth.user.id)
+      rows = [...trips.trips]
+    } else {
+      const prefix = 'travel-planner-v3-snapshot:' + auth.user.id + ':'
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (!key?.startsWith(prefix)) continue
+        const id = key.slice(prefix.length)
+        if (hasTripSnapshot(id)) rows.push(JSON.parse(localStorage.getItem(key)!).trip)
+      }
+    }
+    tripSwitchRows.value = await Promise.all(rows.sort((a,b) => a.start_date.localeCompare(b.start_date)).map(async trip => {
+      let map = false
+      try { map = !!(await offlinePackage(trip.id)) } catch { /* storage unavailable */ }
+      return { trip, snapshot: hasTripSnapshot(trip.id), map }
+    }))
+  } catch { tripSwitchError.value = 'Reisen konnten nicht geladen werden.' }
+  finally { tripSwitchLoading.value = false }
+}
+function switchWorkspaceTrip(trip: Trip) {
+  if (trip.id === trips.currentTrip?.id) { tripSwitchOpen.value = false; return }
+  if (tripSwitchBlocked.value) { tripSwitchError.value = 'Bitte laufende Speicher- oder Offline-Vorgänge abwarten.'; return }
+  if (!navigator.onLine && !hasTripSnapshot(trip.id)) { tripSwitchError.value = 'Diese Reise ist offline nicht verfügbar.'; return }
+  // Restart the workspace rather than reusing map, subscriptions or trip-specific state.
+  localStorage.setItem('travelPlannerLastTripId', trip.id)
+  window.location.reload()
+}
+function manageWorkspaceTrips() {
+  if (tripSwitchBlocked.value) { tripSwitchError.value = 'Bitte laufende Vorgänge abwarten.'; return }
+  void router.push('/trips')
+}
+
 function getMarkerLibrarySync() {
   const googleWithMarker = window.google as unknown as {
     maps: { marker: { AdvancedMarkerElement: new (options: Record<string, unknown>) => AdvancedMarkerInstance } }
@@ -3571,7 +3627,7 @@ onUnmounted(() => {
     <div v-if="offlineToast" role="status" aria-live="polite" style="position:fixed;top:calc(env(safe-area-inset-top, 0px) + 14px);left:50%;transform:translateX(-50%);z-index:9999;max-width:calc(100vw - 32px);width:max-content;padding:12px 18px;border-radius:12px;background:#163d35;color:#fff;box-shadow:0 6px 22px #0003;text-align:center;font-size:14px;font-weight:600;pointer-events:none">{{ offlineToast }}</div>
     <header class="trip-header" :class="{ 'trip-header--mobile-hidden': mobilePlacesOpen }">
       <div><p class="auth-card__eyebrow">Travel Planner v3 · Orte & Karte</p><h1>{{ trips.currentTrip?.name }}</h1><p>{{ trips.currentTrip?.destination }} · {{ places.length }} Orte</p></div>
-      <button type="button" class="trip-header__trips-button" @click="router.push('/trips')">↔ Reise wechseln</button>
+      <button type="button" class="trip-header__trips-button" @click="openTripSwitch">↔ Reise wechseln</button>
     </header>
     <p v-if="error" class="trip-error">{{ error }}</p>
     <nav class="workspace-tabs" aria-label="Reisebereiche">
@@ -3792,7 +3848,7 @@ onUnmounted(() => {
       </aside>
       <section class="map-panel">
         <div v-if="navigationState === 'idle'" class="map-mobile-actions">
-          <button type="button" class="map-mobile-trips" @click="router.push('/trips')" aria-label="Reise wechseln">Reisen</button>
+          <button type="button" class="map-mobile-trips" @click="openTripSwitch" aria-label="Reise wechseln">Reisen</button>
         </div>
         <div ref="mapHost" class="trip-map" :class="{ 'offline-map-hidden': offlineVisible }" aria-label="Karte der Reise"></div>
         <div v-if="offlineVisible" ref="offlineMapHost" class="trip-map offline-map-layer" aria-label="Gespeicherte Offline-Karte"></div>
@@ -3947,6 +4003,24 @@ onUnmounted(() => {
         <div class="place-dialog__actions"><button type="button" @click="addPlaceOpen = false">Abbrechen</button><button class="popup-button--primary" type="button" :disabled="addPlaceSaving" @click="saveNewPlace">{{ addPlaceSaving ? 'Speichern …' : 'Ort speichern' }}</button></div>
       </section>
     </div>
+    <Teleport to="body">
+      <div v-if="tripSwitchOpen" class="workspace-trip-switch-backdrop" @click.self="tripSwitchOpen=false" @keydown.esc="tripSwitchOpen=false">
+        <section class="workspace-trip-switch" role="dialog" aria-modal="true" aria-label="Reise wechseln">
+          <header><h2>Reise wechseln</h2><button type="button" @click="tripSwitchOpen=false">Schließen</button></header>
+          <p v-if="tripSwitchLoading">Reisen werden geladen …</p>
+          <p v-if="tripSwitchError" role="alert">{{ tripSwitchError }}</p>
+          <p v-if="tripSwitchBlocked">Laufende Vorgänge bitte zuerst abwarten.</p>
+          <div class="workspace-trip-switch-list">
+            <button v-for="row in tripSwitchRows" :key="row.trip.id" type="button" :disabled="tripSwitchBlocked || (!row.snapshot && !tripSwitchOnline)" @click="switchWorkspaceTrip(row.trip)">
+              <strong>{{ row.trip.name }}{{ row.trip.id === trips.currentTrip?.id ? ' · Aktuell geöffnet' : '' }}</strong>
+              <span>{{ row.trip.destination }} · {{ row.trip.start_date }} – {{ row.trip.end_date }}</span>
+              <small>{{ row.snapshot ? 'Reisedaten offline gespeichert' : 'Keine Offline-Reisedaten' }} · {{ row.map ? 'Karte gespeichert' : 'Keine Offline-Karte' }}</small>
+            </button>
+          </div>
+          <button type="button" :disabled="tripSwitchBlocked" @click="manageWorkspaceTrips">Alle Reisen verwalten</button>
+        </section>
+      </div>
+    </Teleport>
   </main>
 </template>
 
@@ -4359,4 +4433,8 @@ onUnmounted(() => {
 .map-all-menu-wrap { position: relative; }
 .map-all-menu-v3 { position: absolute; top: calc(100% + 6px); right: 0; display: grid; gap: 4px; padding: 6px; width: max-content; max-width: 220px; background: white; border: 1px solid #d9e1df; border-radius: 12px; box-shadow: 0 4px 16px #0002; z-index: 20; }
 .map-all-menu-v3 button { text-align: left; width: 100%; }
+</style>
+
+<style scoped>
+.workspace-trip-switch-backdrop{position:fixed;inset:0;z-index:10000;background:#0006;display:grid;place-items:center;padding:16px}.workspace-trip-switch{background:var(--surface,#fff);color:#193d37;width:min(100%,480px);max-height:85dvh;overflow:auto;border-radius:16px;padding:18px;box-sizing:border-box;display:grid;gap:12px;box-shadow:0 12px 40px #0003}.workspace-trip-switch header{display:flex;align-items:center;justify-content:space-between;gap:12px}.workspace-trip-switch h2{margin:0;font-size:1.2rem}.workspace-trip-switch-list{display:grid;gap:8px}.workspace-trip-switch button{font:inherit;cursor:pointer;border:1px solid #cbdad6;border-radius:10px;padding:10px;background:#f4f8f7;color:#193d37}.workspace-trip-switch-list button{display:grid;text-align:left;gap:4px}.workspace-trip-switch-list small{font-size:.8rem}.workspace-trip-switch button:disabled{opacity:.5;cursor:not-allowed}
 </style>
