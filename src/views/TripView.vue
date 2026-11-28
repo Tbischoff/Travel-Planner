@@ -840,6 +840,7 @@ function independentLegComparison(id: string): string {
 }
 const independentLegErrors = ref<Record<string, string>>({})
 let independentLegRequest = 0
+const independentRouteCache = new Map<string, { expires: number; promise: Promise<ComputedRoute | null> }>()
 function independentLeg(stopId: string): RouteLegMetric | undefined { return independentLegMetrics.value[stopId] }
 async function calculateIndependentLegs() {
   const requestId = ++independentLegRequest
@@ -867,8 +868,25 @@ async function calculateIndependentLegs() {
           if (arrival && arrival.getTime() > Date.now() + 60000) query.arrivalTime = arrival
           else query.departureTime = departure && departure.getTime() > Date.now() ? departure : new Date(Date.now() + 60000)
         }
-        const result = await library.Route!.computeRoutes(query)
-        return result.routes?.[0] || null
+        const key = JSON.stringify([selectedDay.value, from, to, mode, mode === 'TRANSIT' ? [target.start_time, stops[i - 1]!.end_time] : null])
+        const cached = independentRouteCache.get(key)
+        if (cached && cached.expires > Date.now()) return cached.promise
+        const promise = library.Route!.computeRoutes(query).then(result => result.routes?.[0] || null)
+        independentRouteCache.set(key, { expires: Date.now() + (mode === 'WALKING' ? 86400000 : 300000), promise })
+        if (independentRouteCache.size > 500) {
+          const oldest = independentRouteCache.keys().next().value
+          if (oldest !== undefined) independentRouteCache.delete(oldest)
+        }
+        try {
+          const route = await promise
+          if (!route || route.durationMillis == null) {
+            if (independentRouteCache.get(key)?.promise === promise) independentRouteCache.delete(key)
+          }
+          return route
+        } catch (error) {
+          if (independentRouteCache.get(key)?.promise === promise) independentRouteCache.delete(key)
+          throw error
+        }
       }
       let walk: ComputedRoute | null = null, transit: ComputedRoute | null = null, car: ComputedRoute | null = null
       if (selected === 'car') { try { car = await compute('DRIVING') } catch { /* show leg error below */ } }
@@ -888,7 +906,7 @@ async function calculateIndependentLegs() {
     if (requestId === independentLegRequest) independentLegBusy.value = false
   }
 }
-watch(() => [selectedDay.value, ...dayStops.value.flatMap(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stop.place?.latitude, stop.place?.longitude, stop.activity?.latitude, stop.activity?.longitude, stopTravelMode(stop.id)])], () => { void calculateIndependentLegs() }, { immediate: true })
+watch(() => JSON.stringify([selectedDay.value, ...dayStops.value.flatMap(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stop.place?.latitude, stop.place?.longitude, stop.activity?.latitude, stop.activity?.longitude, stopTravelMode(stop.id)]) ]), () => { void calculateIndependentLegs() }, { immediate: true })
 
 function legDistance(meters: number): string { return meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km' }
 function legDuration(millis: number): string {
