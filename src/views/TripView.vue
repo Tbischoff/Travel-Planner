@@ -3394,6 +3394,36 @@ async function restoreTrip() {
   if (trip) trips.select(trip)
 }
 
+const appUpdateChecking = ref(false)
+const appUpdateAvailable = ref(false)
+const appUpdateMessage = ref('')
+async function checkWorkspaceUpdate() {
+  if (appUpdateChecking.value) return
+  appUpdateChecking.value = true
+  appUpdateAvailable.value = false
+  appUpdateMessage.value = ''
+  try {
+    if (!navigator.onLine) throw new Error('Für die Update-Suche ist eine Internetverbindung erforderlich.')
+    const url = new URL('/', window.location.origin)
+    url.searchParams.set('_update', String(Date.now()))
+    const response = await fetch(url, { cache: 'no-store' })
+    if (!response.ok) throw new Error('Die aktuelle App-Version konnte nicht abgerufen werden.')
+    const remote = new DOMParser().parseFromString(await response.text(), 'text/html')
+    const assets = (doc: Document) => Array.from(doc.querySelectorAll('script[type="module"][src],link[rel="stylesheet"][href]')).map(el => el.getAttribute('src') || el.getAttribute('href') || '').filter(value => /\/assets\/.*\.(js|css)(\?|$)/.test(value)).map(value => new URL(value, window.location.origin).pathname).sort().join('|')
+    const installed = assets(document), latest = assets(remote)
+    if (!installed || !latest) throw new Error('Build-Kennung konnte nicht ermittelt werden.')
+    appUpdateAvailable.value = installed !== latest
+    appUpdateMessage.value = appUpdateAvailable.value ? 'Eine andere bereitgestellte App-Version ist verfügbar.' : 'Die App ist auf dem aktuellen Stand.'
+  } catch (cause) { appUpdateMessage.value = cause instanceof Error ? cause.message : 'Update-Suche fehlgeschlagen.' }
+  finally { appUpdateChecking.value = false }
+}
+function applyWorkspaceUpdate() {
+  if (tripSwitchBlocked.value || stopModeWrites > 0) { appUpdateMessage.value = 'Bitte laufende Speichervorgänge abwarten.'; return }
+  if (!navigator.onLine) { appUpdateMessage.value = 'Bitte zuerst eine Internetverbindung herstellen.'; return }
+  const url = new URL(window.location.href)
+  url.searchParams.set('_update', String(Date.now()))
+  window.location.replace(url.href)
+}
 const tripSwitchOnline = ref(navigator.onLine)
 const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
@@ -3822,6 +3852,23 @@ onUnmounted(() => {
         </template>
         <template v-if="activeTab === 'tools'">
 
+          <section class="backup-export-panel">
+            <strong>🔄 App aktualisieren</strong>
+            <p class="muted">Installiert: v3.0.0-dev · Vergleicht den geladenen Build mit dem aktuell bereitgestellten Build.</p>
+            <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
+            <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
+            <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
+          </section>
+          <section class="backup-export-panel">
+            <details>
+              <summary><strong>📖 Versionen und Änderungen</strong></summary>
+              <p class="muted">Travel Planner v3.0.0-dev · Entwicklungsstand</p>
+              <p><strong>Reiseverwaltung</strong></p><p class="muted">Reisefilter, direkter Reisewechsel und gerätebezogener Offline-Status.</p>
+              <p><strong>Offline und Navigation</strong></p><p class="muted">Reisebezogene Kartenpakete, Tagesrouten, Tagesprognose und Handlungsempfehlungen.</p>
+              <p><strong>Werkzeuge</strong></p><p class="muted">Build-basierte Update-Suche und Versionsübersicht.</p>
+              <a href="https://github.com/Tbischoff/Travel-Planner/commits/feature/v3-activities/" target="_blank" rel="noopener noreferrer">Vollständige Entwicklungshistorie auf GitHub</a>
+            </details>
+          </section>
           <section class="backup-export-panel">
             <strong>🗺️ Offline-Vorbereitung</strong><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
             <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>
