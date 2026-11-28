@@ -3542,17 +3542,15 @@ onUnmounted(() => {
         <div v-if="activeTab === 'today' && todayIsTripDay" class="today-day-navigation" aria-label="Reisetag wechseln"><button type="button" aria-label="Vorheriger Reisetag" title="Vorheriger Reisetag" :disabled="todayDayIndex <= 0" @click="moveTodayDay(-1)">‹</button><div><strong>Tag {{ todayDayIndex + 1 }} von {{ orderedTripDays.length }}</strong><span>{{ new Date(selectedDay + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) }}</span></div><button type="button" aria-label="Nächster Reisetag" title="Nächster Reisetag" :disabled="todayDayIndex < 0 || todayDayIndex >= orderedTripDays.length - 1" @click="moveTodayDay(1)">›</button></div>
         <section v-if="activeTab === 'today' && todayIsTripDay && navigationState !== 'idle'" class="today-navigation-v3" aria-label="Tagesnavigation">
           <strong>🧭 Tagesnavigation</strong>
-          <p v-if="navigationState === 'idle'" class="muted">GPS-Begleitung für die geplanten Stopps. Die Abbiegeführung folgt in einem nächsten Schritt.</p>
-          <template v-else>
+          <template>
             <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span></p>
             <p v-if="navigationTarget">Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ dayStops.length }})</p><p v-if="navigationDistance !== null && navigationDuration !== null">🧭 {{ navigationManeuverDistance === null ? '' : legDistance(navigationManeuverDistance) + ' bis zum Manöver · ' }}{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} verbleibend · {{ legDuration(navigationRemainingDuration ?? navigationDuration) }} · Ankunft ca. {{ new Date(Date.now() + (navigationRemainingDuration ?? navigationDuration)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</p><p v-if="navigationRouting" class="muted">Route zum nächsten Ziel wird berechnet …</p><div v-if="navigationArrived" class="today-navigation-v3__arrival" role="status"><strong>📍 Ziel erreicht!</strong><p>{{ navigationTarget?.name }} ist erreicht.</p><button type="button" @click="confirmNavigationArrivalV3">{{ navigationTargetIndex >= dayStops.length - 1 ? 'Navigation abschließen' : 'Weiter zum nächsten Stopp →' }}</button></div>
           </template>
           <div class="today-navigation-v3__actions">
-            <button v-if="navigationState === 'idle'" type="button" @click="startDayNavigationV3()">▶ Navigation starten</button>
             <button v-if="navigationState === 'active'" type="button" @click="pauseDayNavigationV3">⏸ Pausieren</button>
             <button v-if="navigationState === 'paused'" type="button" @click="resumeDayNavigationV3">▶ Fortsetzen</button>
-            <button v-if="navigationState !== 'idle'" type="button" :disabled="navigationTargetIndex >= dayStops.length - 1" @click="nextNavigationStopV3">Nächster Stopp →</button>
-            <button v-if="navigationState !== 'idle'" type="button" @click="stopDayNavigationV3">■ Beenden</button>
+            <button type="button" :disabled="navigationTargetIndex >= dayStops.length - 1" @click="nextNavigationStopV3">Nächster Stopp →</button>
+            <button type="button" @click="stopDayNavigationV3">■ Beenden</button>
           </div>
           <p v-if="navigationMessage" class="trip-error" role="status">{{ navigationMessage }}</p>
         </section>
