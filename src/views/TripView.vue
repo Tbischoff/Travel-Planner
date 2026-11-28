@@ -264,7 +264,7 @@ async function showOfflineMap() {
   }
 }
 function handleOfflineConnectivity() {
-  if (navigator.onLine) void syncStopTravelModes()
+  if (navigator.onLine) { void syncStopTravelModes(); if (staleOfflineRouteCount.value && !offlineRoutesBusy.value && !offlineBusy.value) void prepareOfflineDayRoutes(true) }
   if (!navigator.onLine && offlineReady.value) void showOfflineMap()
   else if (navigator.onLine && offlineVisible.value) hideOfflineMap()
 }
@@ -377,7 +377,7 @@ async function updateOfflineData() {
   await prepareOfflinePackage()
   if (offlineError.value) return
   await prepareDestinationCrest()
-  await prepareOfflineDayRoutes()
+  await prepareOfflineDayRoutes(true)
   offlineStatus.value = offlineRoutesProgress.value
   const count = offlineRouteModeCounts.value
   if (offlineReady.value) showOfflineToast('Offline-Daten verfügbar · Fuß ' + count.walking + ', Kombi ' + count.auto + ', ÖPNV ' + count.transit + ' Routen gespeichert')
@@ -1327,10 +1327,13 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
           .map(activity => ({ id: 'activity:' + activity.id, name: activity.name, lat: Number(activity.latitude), lng: Number(activity.longitude), order: activity.planned_order || 999999, start: activity.start_time, end: activity.end_time }))
       ].filter(point => Number.isFinite(point.lat) && Number.isFinite(point.lng))
         .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'de'))
-      if (stops.length < 2 || stops.length > 24) { skipped += 3; continue }
-      for (const mode of ['walking', 'auto', 'transit'] as const) {
-        if (onlyMissing && loadOfflineRoutes(tripId).some(row => row.day === day.day_date && row.mode === mode && row.planSignature === offlinePlanSignature(day.day_date) && row.metrics?.length === stops.length - 1)) continue
-        offlineRoutesProgress.value = (mode === 'walking' ? 'Fuß' : mode === 'auto' ? 'Kombi' : 'ÖPNV') + '-Route für ' + day.day_date + ' wird vorbereitet …'
+      if (stops.length < 2 || stops.length > 24) { skipped++; continue }
+      const signature = offlinePlanSignature(day.day_date)
+      const modes = ['walking', 'auto', 'transit'] as const
+      const cached = loadOfflineRoutes(tripId)
+      if (onlyMissing && modes.every(mode => cached.some(row => row.day === day.day_date && row.mode === mode && row.planSignature === signature && row.metrics?.length === stops.length - 1))) continue
+      {
+        offlineRoutesProgress.value = 'Geplante Route für ' + day.day_date + ' wird vorbereitet …'
         try {
           const segments: OfflineRouteSegment[] = []
           const metrics: RouteLegMetric[] = []
@@ -1370,24 +1373,25 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
             }
             const useTransit = legMode === 'transit' || (legMode === 'auto' && !!transit && (!walking || (transit.durationMillis ?? Infinity) + 300000 < (walking.durationMillis ?? Infinity)))
             const chosen = legMode === 'driving' ? driving : useTransit ? transit : walking
-            if (!chosen) throw new Error('Keine Verbindung für Abschnitt ' + (index + 1))
+            if (!chosen || chosen.durationMillis == null) throw new Error('Keine Verbindung für Abschnitt ' + (index + 1))
             const coordinates = (chosen.path || []).map(point => {
               const p = point as unknown as { lat: number | (() => number); lng: number | (() => number) }
               return [Number(typeof p.lng === 'function' ? p.lng() : p.lng), Number(typeof p.lat === 'function' ? p.lat() : p.lat)] as [number, number]
             }).filter(point => point.every(Number.isFinite))
             if (coordinates.length < 2) throw new Error('Keine Routengeometrie für Abschnitt ' + (index + 1))
             segments.push({ mode: legMode === 'driving' ? 'driving' : useTransit ? 'transit' : 'walking', coordinates })
-            if (useTransit) connections.push(...extractOfflineTransitConnections([chosen], ['Stopp ' + (index + 1), 'Stopp ' + (index + 2)]).map(connection => ({ ...connection, section: index + 1 })))
+            if (useTransit) connections.push(...extractOfflineTransitConnections([chosen], [from.name, to.name]).map(connection => ({ ...connection, section: index + 1 })))
             metrics.push({ mode: legMode === 'driving' ? 'driving' : useTransit ? 'transit' : 'walking', distanceMeters: chosen.distanceMeters || 0, durationMillis: chosen.durationMillis || 0 })
           }
-          const rows = loadOfflineRoutes(tripId).filter(row => row.day !== day.day_date || row.mode !== mode)
-          rows.push({ day: day.day_date, mode, savedAt: new Date().toISOString(), planSignature: offlinePlanSignature(day.day_date), segments, metrics, connections })
+          if (trips.currentTrip?.id !== tripId || signature !== offlinePlanSignature(day.day_date)) throw new Error('Tagesplan wurde während der Berechnung geändert.')
+          const rows = loadOfflineRoutes(tripId).filter(row => row.day !== day.day_date)
+          for (const mode of modes) rows.push({ day: day.day_date, mode, savedAt: new Date().toISOString(), planSignature: signature, segments, metrics, connections })
           localStorage.setItem(offlineRouteStorageKey(tripId), JSON.stringify(rows))
           offlineRoutesRevision.value++
           savedCount++
         } catch (error) {
           failed++
-          console.warn('Offline-Route ' + mode + ' ' + day.day_date, error)
+          console.warn('Offline-Route ' + day.day_date, error)
         }
       }
     }
