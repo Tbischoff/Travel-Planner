@@ -663,6 +663,7 @@ async function loadActivities() {
   const { data, error } = await supabase.from('trip_activities').select('*').eq('trip_id', trip.id).order('planned_order')
   if (error) throw error
   activities.value = (data || []) as Activity[]
+  if (activeActivity.value) activeActivity.value = activities.value.find(item => item.id === activeActivity.value?.id) || null
   await refreshActivityMarkers()
 }
 async function createActivity() {
@@ -3640,8 +3641,11 @@ onUnmounted(() => {
         <div v-if="activeActivity" class="place-popup" @click.stop>
           <button class="place-popup__close" type="button" @click="closePlacePopup">✕</button>
           <h3>🎟️ {{ activeActivity.name }}</h3>
-          <p class="muted">{{ activeActivity.start_time?.slice(0,5) }} · {{ activeActivity.meeting_place_name }}</p>
+          <p class="muted">{{ activeActivity.start_time?.slice(0,5) }}<template v-if="activeActivity.end_time">–{{ activeActivity.end_time.slice(0,5) }}</template> Uhr · {{ activeActivity.meeting_place_name }}</p>
+          <p class="muted">{{ activeActivity.status === 'booked' ? '✓ Gebucht' : 'Geplant' }}</p>
           <p v-if="activeActivity.address">{{ activeActivity.address }}</p>
+          <p v-if="activeActivity.note" class="activity-popup-note">{{ activeActivity.note }}</p>
+          <a v-if="activeActivity.booking_url && /^https?:\/\//i.test(activeActivity.booking_url)" class="popup-button activity-popup-ticket" :href="activeActivity.booking_url" target="_blank" rel="noopener noreferrer">🎟️ Buchung / Ticket öffnen ↗</a>
           <p v-if="!activityPosition" class="muted">Für diesen Treffpunkt sind keine Kartenkoordinaten hinterlegt.</p>
           
         </div>
@@ -4121,4 +4125,9 @@ onUnmounted(() => {
 
 <style scoped>
 .activity-form textarea{width:100%;padding:9px;border:1px solid #ccd4dc;border-radius:8px;box-sizing:border-box;font:inherit;resize:vertical}
+</style>
+
+<style scoped>
+.activity-popup-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.activity-popup-ticket{display:flex;align-items:center;justify-content:center;margin-top:8px;min-height:40px;text-decoration:none;box-sizing:border-box}
 </style>
