@@ -177,3 +177,17 @@ export function openingStatus(
   if (previous.some(([start, end]) => end <= start && clock.minutes < end)) return 'open'
   return 'closed'
 }
+
+export function openingDetail(hours: string | null, destination: string | null | undefined, date?: string, time?: string) {
+  const zone = destinationTimeZone(destination)
+  const clock = date && time ? plannedClock(date, time) : zone ? localClock(zone) : null
+  const schedule = hours ? scheduleForHours(hours) : null
+  if (!clock || !schedule) return { status: 'unknown', label: 'Öffnungszeiten unbekannt', rank: 2 }
+  const intervals = [...(schedule.get(clock.weekday) || []).map(([a,b]) => [a,b <= a ? b + 1440 : b]), ...(schedule.get((clock.weekday + 6) % 7) || []).filter(([a,b]) => b <= a).map(([a,b]) => [a - 1440,b])]
+  const format = (m: number) => String(Math.floor(m % 1440 / 60)).padStart(2,'0') + ':' + String(m % 60).padStart(2,'0')
+  const current = intervals.find(([a,b]) => clock.minutes >= a && clock.minutes < b)
+  if (current) return { status: 'open', label: (current[1] - clock.minutes <= 30 ? 'Schließt bald · ' : 'Geöffnet bis ') + format(current[1]), rank: current[1] - clock.minutes <= 30 ? 1 : 0 }
+  const next = intervals.filter(([a]) => a > clock.minutes).sort((a,b) => a[0]-b[0])[0]
+  if (next && next[0] - clock.minutes <= 90) return { status: 'soon', label: 'Öffnet um ' + format(next[0]), rank: 1 }
+  return { status: 'closed', label: next ? 'Geschlossen · öffnet um ' + format(next[0]) : 'Heute geschlossen', rank: 3 }
+}
