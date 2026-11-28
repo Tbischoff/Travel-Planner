@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { supabase } from '../services/supabase/client'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -246,6 +246,72 @@ async function removeMember(member: TripMember): Promise<void> {
   catch(e) { membersMessage.value = `Entfernen fehlgeschlagen: ${errorMessage(e)}` }
 }
 async function logout(): Promise<void> { trips.clear(); await auth.logout(); await router.replace('/login') }
+
+type OfflineSummary = { data: boolean; map: boolean | null; required: number; ready: number }
+type CachedStop = { id: string; category?: string; planned_day?: string; trip_day_id?: string; planned_order?: number | null; latitude?: number | string | null; longitude?: number | string | null; start_time?: string | null; end_time?: string | null }
+type CachedRoute = { day: string; mode: string; planSignature?: string; segments?: { coordinates?: unknown[] }[]; metrics?: { durationMillis: number }[] }
+const offlineSummaries = ref<Record<string, OfflineSummary>>({})
+let offlineCheckVersion = 0
+async function checkMapPackage(id: string): Promise<boolean | null> {
+  try {
+    const db = await new Promise<IDBDatabase>((resolve,reject) => {
+      const request = indexedDB.open('travel-planner-v3-maps',1)
+      request.onupgradeneeded = () => request.result.createObjectStore('packages')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+      request.onblocked = () => reject(new Error('Offline-Speicher blockiert'))
+    })
+    try {
+      return await new Promise<boolean>((resolve,reject) => {
+        const request = db.transaction('packages','readonly').objectStore('packages').get(id)
+        request.onsuccess = () => resolve(request.result instanceof Blob && request.result.size > 0)
+        request.onerror = () => reject(request.error)
+      })
+    } finally { db.close() }
+  } catch { return null }
+}
+function readOfflineSummary(id: string): OfflineSummary {
+  const result: OfflineSummary = { data:false,map:null,required:0,ready:0 }
+  try {
+    const snapshot = JSON.parse(localStorage.getItem('travel-planner-v3-snapshot:' + auth.user?.id + ':' + id) || 'null')
+    if (snapshot?.trip?.id !== id || !Array.isArray(snapshot.places) || !Array.isArray(snapshot.days) || !Array.isArray(snapshot.activities) || !Array.isArray(snapshot.tryItems)) return result
+    result.data = true
+    const routes: CachedRoute[] = JSON.parse(localStorage.getItem('travel-planner-v3-offline-routes:' + id) || '[]')
+    const modes: Record<string,string> = JSON.parse(localStorage.getItem('travelPlanner:trip:' + id + ':stopTravelModesV2') || '{}') || {}
+    for (const day of snapshot.days as {id:string;day_date:string}[]) {
+      const stops = [
+        ...(snapshot.places as CachedStop[]).filter(p => p.category !== 'hotel' && p.planned_day === day.day_date).map(p => ({p,id:'place:' + p.id})),
+        ...(snapshot.activities as CachedStop[]).filter(p => p.trip_day_id === day.id).map(p => ({p,id:'activity:' + p.id}))
+      ]
+      if (stops.length < 2) continue
+      result.required++
+      if (stops.some(({p}) => p.latitude == null || p.longitude == null || !Number.isFinite(Number(p.latitude)) || !Number.isFinite(Number(p.longitude)))) continue
+      const signature = JSON.stringify(stops.map(({p,id}) => ({id,order:p.planned_order ?? 999999,lat:Number(p.latitude),lng:Number(p.longitude),start:p.start_time,end:p.end_time})).sort((a,b) => a.order-b.order || a.id.localeCompare(b.id)).map(stop => ({...stop,mode:['walk','transit','car'].includes(modes[stop.id] || '') ? modes[stop.id] : 'auto'})))
+      const row = Array.isArray(routes) ? routes.find(r => r.day === day.day_date && r.mode === 'auto') : undefined
+      if (row?.planSignature === signature && row.metrics?.length === stops.length-1 && row.segments?.length === stops.length-1 && row.segments.every(segment => Array.isArray(segment.coordinates) && segment.coordinates.length > 1) && row.metrics.every(metric => Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0)) result.ready++
+    }
+  } catch { result.data = false; result.required = 0; result.ready = 0 }
+  return result
+}
+async function refreshOfflineSummaries() {
+  const version = ++offlineCheckVersion
+  const rows = await Promise.all(trips.trips.map(async trip => {
+    const summary = readOfflineSummary(trip.id)
+    summary.map = await checkMapPackage(trip.id)
+    return [trip.id,summary] as const
+  }))
+  if (version === offlineCheckVersion) offlineSummaries.value = Object.fromEntries(rows)
+}
+function offlineLabel(summary: OfflineSummary): string {
+  if (summary.map === null) return 'Kartenspeicher nicht prüfbar'
+  if (summary.data && summary.map && summary.ready === summary.required) return 'Offline vollständig vorbereitet'
+  if (summary.data || summary.map) return 'Offline teilweise vorbereitet'
+  return 'Nicht offline vorbereitet'
+}
+watch(() => trips.trips.map(t => t.id).join('|'), () => { void refreshOfflineSummaries() }, { immediate:true })
+onMounted(() => { window.addEventListener('focus',refreshOfflineSummaries); window.addEventListener('storage',refreshOfflineSummaries) })
+onUnmounted(() => { ++offlineCheckVersion; window.removeEventListener('focus',refreshOfflineSummaries); window.removeEventListener('storage',refreshOfflineSummaries) })
+
 onMounted(load)
 onUnmounted(clearTripDrag)
 </script>
@@ -265,7 +331,7 @@ onUnmounted(clearTripDrag)
 <section v-else class="trip-grid">
 <article v-for="trip in visibleTrips" :key="trip.id" class="trip-card" :data-trip-id="trip.id" :class="{ 'trip-card--dragging': draggingTripId === trip.id }">
 <button v-if="sortMode === 'manual'" type="button" class="trip-sort-handle" aria-label="Reise verschieben" :disabled="sortingBusy" @pointerdown="startTripDrag($event,trip.id)">⠿</button>
-<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }} · {{ tripStatus(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span></button>
+<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }} · {{ tripStatus(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span><span v-if="offlineSummaries[trip.id]" class="trip-offline-summary"><span>{{ offlineSummaries[trip.id]?.data ? '✓' : '○' }} Reisedaten · {{ offlineSummaries[trip.id]?.map === null ? '?' : offlineSummaries[trip.id]?.map ? '✓' : '○' }} Karte</span><span>{{ !offlineSummaries[trip.id]?.data ? 'Tagesrouten: nicht prüfbar' : offlineSummaries[trip.id]?.required === 0 ? 'Tagesrouten: keine erforderlich' : 'Tagesrouten: ' + offlineSummaries[trip.id]?.ready + ' / ' + offlineSummaries[trip.id]?.required + ' aktuell' }}</span><strong>{{ offlineLabel(offlineSummaries[trip.id]!) }}</strong><small>Stand der lokal gespeicherten Planung</small></span><small v-else>Offline-Status wird geprüft …</small></button>
 <div class="trip-card-actions"><button class="secondary-button" @click="openMembers(trip)">Mitglieder</button><button v-if="trip.current_user_role === 'owner'" class="secondary-button" @click="openEditor(trip)">Bearbeiten</button><button v-if="trip.current_user_role === 'owner'" class="danger-button" @click="deleteTrip(trip)">Löschen</button><button v-else class="danger-button" @click="leave(trip)">Reise verlassen</button></div>
 </article></section>
 </section>
@@ -295,4 +361,8 @@ onUnmounted(clearTripDrag)
 .trip-card:has(.trip-sort-handle) .trip-card-main{padding-right:0}
 @media(max-width:600px){.trip-toolbar-v3{padding:14px;gap:10px}.trip-sort-section{width:100%;justify-content:space-between}.trip-sort-label{font-size:12px}.trip-sort-controls{flex:1;max-width:240px}.trip-sort-controls button{flex:1;padding:9px 8px}.trip-new-button{width:100%;text-align:center}.trip-card:has(.trip-sort-handle){padding-left:40px}.trip-card:has(.trip-sort-handle) .trip-card-main{padding-right:0}.trip-sort-handle{left:8px;width:30px}}
 .trip-card--dragging{opacity:.55;outline:2px dashed #b3c8c2;outline-offset:2px}
+</style>
+
+<style scoped>
+.trip-offline-summary{display:grid;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid #dce5e9;font-size:12px;line-height:1.4;color:#526a65}.trip-offline-summary strong{font-size:12px;color:#193d37}.trip-offline-summary small{font-size:11px}
 </style>
