@@ -23,6 +23,11 @@ const membersMessage = ref('')
 const busy = ref(false)
 
 const sortedTrips = computed(() => [...trips.trips].sort((a,b) => a.start_date.localeCompare(b.start_date) || a.name.localeCompare(b.name, 'de')))
+const tripFilter = ref<'active' | 'past' | 'all'>('active')
+const today = computed(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` })
+function tripStatus(t: Trip): string { return t.end_date < today.value ? 'Vergangen' : t.start_date > today.value ? 'Bevorstehend' : 'Aktuell' }
+const pastCount = computed(() => sortedTrips.value.filter(t => t.end_date < today.value).length)
+const visibleTrips = computed(() => sortedTrips.value.filter(t => tripFilter.value === 'all' || (tripFilter.value === 'past' ? t.end_date < today.value : t.end_date >= today.value)))
 const meIsOwner = computed(() => members.value.find(m => m.user_id === auth.user?.id)?.role === 'owner')
 function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message
@@ -55,6 +60,7 @@ async function saveTrip(): Promise<void> {
     if (editing.value) await trips.update(editing.value.id, input, auth.user.id)
     else await trips.create(input, auth.user.id)
     editorOpen.value = false
+    tripFilter.value = form.endDate < today.value ? 'past' : 'active'
     message.value = editing.value ? 'Reise wurde aktualisiert.' : 'Reise wurde angelegt.'
   } catch(e) { message.value = `Speichern fehlgeschlagen: ${errorMessage(e)}` } finally { busy.value = false }
 }
@@ -111,11 +117,17 @@ onMounted(load)
 <header class="trips-header"><div><p class="auth-card__eyebrow">Travel Planner v3</p><h1>Meine Reisen</h1><p v-if="auth.user?.email">{{ auth.user.email }}</p></div>
 <div class="header-actions"><button @click="router.push('/account')" class="secondary-button">Konto</button><button @click="logout" class="secondary-button">Abmelden</button></div></header>
 <div class="trips-toolbar"><button @click="openEditor()">+ Neue Reise</button><p v-if="message">{{ message }}</p></div>
+<div class="trips-toolbar" role="group" aria-label="Reisen filtern">
+<button type="button" :class="tripFilter === 'active' ? '' : 'secondary-button'" :aria-pressed="tripFilter === 'active'" @click="tripFilter='active'">Aktuell &amp; geplant ({{ sortedTrips.length - pastCount }})</button>
+<button type="button" :class="tripFilter === 'past' ? '' : 'secondary-button'" :aria-pressed="tripFilter === 'past'" @click="tripFilter='past'">Vergangen ({{ pastCount }})</button>
+<button type="button" :class="tripFilter === 'all' ? '' : 'secondary-button'" :aria-pressed="tripFilter === 'all'" @click="tripFilter='all'">Alle ({{ sortedTrips.length }})</button>
+</div>
 <section v-if="trips.loading" class="empty-card">Reisen werden geladen …</section>
 <section v-else-if="!sortedTrips.length" class="empty-card">Noch keine Reisen vorhanden.</section>
+<section v-else-if="!visibleTrips.length" class="empty-card">Keine Reisen in dieser Ansicht.</section>
 <section v-else class="trip-grid">
-<article v-for="trip in sortedTrips" :key="trip.id" class="trip-card">
-<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span></button>
+<article v-for="trip in visibleTrips" :key="trip.id" class="trip-card">
+<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }} · {{ tripStatus(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span></button>
 <div class="trip-card-actions"><button class="secondary-button" @click="openMembers(trip)">Mitglieder</button><button v-if="trip.current_user_role === 'owner'" class="secondary-button" @click="openEditor(trip)">Bearbeiten</button><button v-if="trip.current_user_role === 'owner'" class="danger-button" @click="deleteTrip(trip)">Löschen</button><button v-else class="danger-button" @click="leave(trip)">Reise verlassen</button></div>
 </article></section>
 </section>
