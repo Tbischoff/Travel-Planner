@@ -944,7 +944,15 @@ function dayScheduleTimestamp(clock: string | null | undefined): number | null {
 }
 // Offline forecasts use saved per-leg durations where available; older walking
 // packages receive a conservative straight-line estimate, never live transit data.
-const scheduleLegMetrics = computed<RouteLegMetric[]>(() => dayStops.value.slice(1).map(stop => independentLegMetrics.value[stop.id]).filter((leg): leg is RouteLegMetric => !!leg))
+function plannedLegMetric(stopId: string): RouteLegMetric | undefined {
+  return independentLegMetrics.value[stopId]
+}
+function agendaLegMetric(index: number): RouteLegMetric | undefined {
+  const from = routeAgendaStops.value[index]?.stop
+  const to = routeAgendaStops.value[index + 1]?.stop
+  if (from && to) return plannedLegMetric(to.id)
+  return undefined
+}
 const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
   if (!offlineVisible.value) return transitMetrics.value
   const id = trips.currentTrip?.id
@@ -978,7 +986,7 @@ const todayLegBuffers = computed<Record<number, DayLegBuffer>>(() => {
     if (!from || !to) continue
     const departure = dayScheduleTimestamp(from.end_time)
     const deadline = dayScheduleTimestamp(to.start_time)
-    const leg = to ? independentLegMetrics.value[to.id] : undefined
+    const leg = plannedLegMetric(to.id)
     if (departure === null || deadline === null || !leg) {
       result[index] = { kind: 'unknown', buffer: null, text: 'Zeitpuffer nicht berechenbar · Zeitangaben oder Route fehlen' }
       continue
@@ -1014,7 +1022,7 @@ const todayFeasibility = computed(() => {
     if (!from || !to) continue
     const departure = dayScheduleTimestamp(from.end_time)
     const deadline = dayScheduleTimestamp(to.start_time)
-    const leg = to ? independentLegMetrics.value[to.id] : undefined
+    const leg = plannedLegMetric(to.id)
     if (departure === null || deadline === null || !leg) { unknown++; continue }
     const buffer = Math.floor((deadline - departure - leg.durationMillis) / 60000)
     checked++
@@ -1049,7 +1057,7 @@ const todayConflictDetails = computed<TodayConflictDetail[]>(() => {
     const from = stops[i - 1]!, to = stops[i]!
     const departure = dayScheduleTimestamp(from.end_time)
     const arrival = dayScheduleTimestamp(to.start_time)
-    const leg = independentLegMetrics.value[to.id]
+    const leg = plannedLegMetric(to.id)
     if (departure === null || arrival === null) continue
     const available = Math.round((arrival - departure) / 60000)
     const mode = leg?.mode === 'driving' ? 'Auto' : leg?.mode === 'transit' ? 'ÖPNV' : 'Fußweg'
@@ -1077,7 +1085,7 @@ const todayScheduleForecast = computed(() => {
     const plannedStart = dayScheduleTimestamp(stop.start_time) ?? undefined
     const plannedEnd = dayScheduleTimestamp(stop.end_time) ?? undefined
     if (previousDeparture !== null && plannedStart !== undefined && index > 0) {
-      const leg = transitMetrics.value[index - 1]
+      const leg = agendaLegMetric(index - 1)
       if (leg) {
         const arrival: number = previousDeparture + leg.durationMillis
         const deltaMinutes = Math.round((arrival - plannedStart) / 60000)
@@ -3516,15 +3524,15 @@ onUnmounted(() => {
               <span>{{ todayLegBuffers[index].kind === 'conflict' ? '⚠' : todayLegBuffers[index].kind === 'tight' ? '◷' : todayLegBuffers[index].kind === 'ok' ? '✓' : 'ℹ' }} {{ todayLegBuffers[index].text }}</span>
               <small v-if="todayLegBuffers[index].recommendation" class="today-leg-buffer__recommendation">{{ todayLegBuffers[index].recommendation }}</small>
             </div>
-            <div v-if="index < routeAgendaStops.length - 1 && (offlineVisible ? forecastLegMetrics[index] : transitMetrics[index])" class="today-leg">
-              <div v-if="(offlineVisible ? forecastLegMetrics[index] : transitMetrics[index])?.mode === 'walking'" class="today-leg__summary">
-                <span class="today-leg__icon">🚶</span>
-                <span class="today-leg__body"><strong>{{ legDuration((offlineVisible ? forecastLegMetrics[index] : transitMetrics[index]).durationMillis) }}</strong><small>{{ legDistance((offlineVisible ? forecastLegMetrics[index] : transitMetrics[index]).distanceMeters) }} · Fußweg zum nächsten Stopp</small></span>
+            <div v-if="index < routeAgendaStops.length - 1 && agendaLegMetric(index)" class="today-leg">
+              <div v-if="agendaLegMetric(index)?.mode !== 'transit'" class="today-leg__summary">
+                <span class="today-leg__icon">{{ agendaLegMetric(index)?.mode === 'driving' ? '🚗' : '🚶' }}</span>
+                <span class="today-leg__body"><strong>{{ legDuration(agendaLegMetric(index)!.durationMillis) }}</strong><small>{{ legDistance(agendaLegMetric(index)!.distanceMeters) }} · {{ agendaLegMetric(index)?.mode === 'driving' ? 'Auto' : 'Fußweg' }} zum nächsten Stopp</small></span>
               </div>
               <details v-else class="today-leg__details">
                 <summary class="today-leg__summary">
                   <span class="today-leg__icon">🚇</span>
-                  <span class="today-leg__body"><strong>{{ legDuration((offlineVisible ? forecastLegMetrics[index] : transitMetrics[index]).durationMillis) }}</strong><small>{{ legDistance((offlineVisible ? forecastLegMetrics[index] : transitMetrics[index]).distanceMeters) }} · ÖPNV zum nächsten Stopp</small></span>
+                  <span class="today-leg__body"><strong>{{ legDuration(agendaLegMetric(index)!.durationMillis) }}</strong><small>{{ legDistance(agendaLegMetric(index)!.distanceMeters) }} · ÖPNV zum nächsten Stopp</small></span>
                   <span class="today-leg__expand">Details <span aria-hidden="true">⌄</span></span>
                 </summary>
                 <div class="today-leg__connections"><p v-if="transitChangeWarnings[index + 1]" class="today-transit-warning" role="status">{{ transitChangeWarnings[index + 1] }}</p>
