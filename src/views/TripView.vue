@@ -376,6 +376,7 @@ async function updateOfflineData() {
   if (offlineBusy.value || offlineRoutesBusy.value || !navigator.onLine) return
   await prepareOfflinePackage()
   if (offlineError.value) return
+  saveTripSnapshot()
   await prepareDestinationCrest()
   await prepareOfflineDayRoutes(true)
   offlineStatus.value = offlineRoutesProgress.value
@@ -3345,6 +3346,34 @@ function syncMarkerVisibility() {
   }
 }
 
+const offlineSnapshotTime = ref('')
+const offlineSnapshotError = ref('')
+function snapshotKey(tripId: string) { return 'travel-planner-v3-snapshot:' + auth.user?.id + ':' + tripId }
+function saveTripSnapshot() {
+  const trip = trips.currentTrip
+  if (!trip || !auth.user || !navigator.onLine || tryError.value) return
+  try {
+    const savedAt = new Date().toISOString()
+    localStorage.setItem(snapshotKey(trip.id), JSON.stringify({ trip, places: places.value, days: tripDays.value, activities: activities.value, tryItems: tryItems.value, savedAt }))
+    offlineSnapshotTime.value = savedAt
+    offlineSnapshotError.value = ''
+  } catch { offlineSnapshotError.value = 'Reisedaten konnten nicht lokal gespeichert werden.' }
+}
+function restoreTripSnapshot(): boolean {
+  const id = trips.currentTrip?.id || localStorage.getItem('travelPlannerLastTripId')
+  if (!id || !auth.user) return false
+  try {
+    const snapshot = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
+    if (!snapshot || snapshot.trip?.id !== id || !Array.isArray(snapshot.places) || !Array.isArray(snapshot.days) || !Array.isArray(snapshot.activities) || !Array.isArray(snapshot.tryItems)) return false
+    trips.select(snapshot.trip)
+    places.value = snapshot.places
+    tripDays.value = snapshot.days
+    activities.value = snapshot.activities
+    tryItems.value = snapshot.tryItems
+    offlineSnapshotTime.value = snapshot.savedAt
+    return true
+  } catch { return false }
+}
 async function restoreTrip() {
   if (trips.currentTrip) return
   if (!auth.user) return
@@ -3466,12 +3495,21 @@ onMounted(async () => {
   openingClockTimer = setInterval(() => { openingClockTick.value++; refreshMarkerAppearances() }, 60_000)
   requestUserLocation()
   try {
+    if (!navigator.onLine) {
+      if (!restoreTripSnapshot()) throw new Error('Keine lokal gespeicherten Reisedaten für diesen Benutzer verfügbar. Bitte die Reise zuerst online öffnen.')
+      offlineReady.value = !!(await offlinePackage(trips.currentTrip!.id))
+      await nextTick()
+      if (offlineReady.value) await showOfflineMap()
+      void refreshDestinationCrest()
+      return
+    }
     await restoreTrip()
     if (!trips.currentTrip) { await router.replace('/trips'); return }
     ;[places.value, tripDays.value] = await Promise.all([listTripPlaces(trips.currentTrip.id), listTripDays(trips.currentTrip.id)])
     await syncStopTravelModes()
     await loadActivities()
     await loadTryItems()
+    saveTripSnapshot()
     await nextTick()
     await renderMap()
     void refreshDestinationCrest()
@@ -3719,7 +3757,7 @@ onUnmounted(() => {
         <template v-if="activeTab === 'tools'">
 
           <section class="backup-export-panel">
-            <strong>🗺️ Offline-Karte</strong>
+            <strong>🗺️ Offline-Karte</strong><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
             <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>
             <p class="muted">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}</p>
             <div v-for="day in offlineRouteDayStatus" :key="day.date" class="muted"><strong>{{ day.ready ? '✓' : '○' }} {{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE') }}</strong> · {{ day.count }} Stopps · {{ day.status }}</div><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
