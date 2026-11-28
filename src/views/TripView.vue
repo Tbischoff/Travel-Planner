@@ -2871,6 +2871,7 @@ function centerOnCurrentLocation() {
   mobilePlacesOpen.value = false
 }
 
+const mapAllMenuOpen = ref(false)
 function showAllPlacesOnMap() {
   // The Places tab intentionally shows all places independently of the selected day.
   if (activeTab.value === 'today') hideRouteDisplay()
@@ -3847,7 +3848,7 @@ onUnmounted(() => {
         </button>
         <div v-if="navigationState === 'idle'" class="map-toolbar">
           <button type="button" :title="'Karte auf ' + (trips.currentTrip?.destination || 'Reiseziel') + ' zentrieren'" @click="centerOnDestination"><img v-if="destinationCrestUrl" :src="destinationCrestUrl" alt="" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:5px" @error="destinationCrestUrl = ''"><span v-else>{{ countryFlag(destinationCountry) }} </span>{{ trips.currentTrip?.destination || 'Reiseziel' }}</button>
-          <button type="button" title="Alle Orte anzeigen" @click="showAllPlacesOnMap"><svg class="navigation-control-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="11" cy="18" r="2"/><path d="M7 6.5l9 1M17 10l-5 6M6 8l4 8"/></svg> Alle</button>
+          <div class="map-all-menu-wrap"><button type="button" :aria-expanded="mapAllMenuOpen" @click="mapAllMenuOpen = !mapAllMenuOpen">📍 Alle ⌄</button><div v-if="mapAllMenuOpen" class="map-all-menu-v3"><button type="button" @click="mapAllMenuOpen = false; showAllPlacesOnMap()">Alle Orte anzeigen</button><button type="button" @click="mapAllMenuOpen = false; fitAllPlaces()">Karte zentrieren</button><button type="button" @click="mapAllMenuOpen = false; selectedCategory = 'all'; searchQuery = ''; sortByDistance = false">Filter zurücksetzen</button></div></div>
           <button type="button" class="map-toolbar__add" @click="openAddPlace">＋ Ort</button>
         </div>
         <div v-if="activeActivity" class="place-popup" @click.stop>
@@ -4355,4 +4356,7 @@ onUnmounted(() => {
 .today-what-now-status.today-what-now-status--info { color:#1d4ed8; background:#eff6ff; border-left:3px solid #3b82f6; padding:7px 10px; border-radius:6px; }
 .today-what-now-status.today-what-now-status--warning { color:#92400e; background:#fffbeb; border-left:3px solid #d97706; padding:7px 10px; border-radius:6px; }
 .today-what-now-status.today-what-now-status--urgent { color:#b91c1c; background:#fef2f2; border-left:3px solid #dc2626; padding:7px 10px; border-radius:6px; }
+.map-all-menu-wrap { position: relative; }
+.map-all-menu-v3 { position: absolute; top: calc(100% + 6px); right: 0; display: grid; gap: 4px; padding: 6px; width: max-content; max-width: 220px; background: white; border: 1px solid #d9e1df; border-radius: 12px; box-shadow: 0 4px 16px #0002; z-index: 20; }
+.map-all-menu-v3 button { text-align: left; width: 100%; }
 </style>
