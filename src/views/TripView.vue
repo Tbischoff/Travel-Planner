@@ -886,6 +886,22 @@ type ComputedRoute = { legs?: TransitLeg[]; path?: RoutePoint[]; distanceMeters?
 type RoutesClass = { computeRoutes: (request: Record<string, unknown>) => Promise<{ routes?: ComputedRoute[] }> }
 const routeStart = ref<'location' | 'first' | 'hotel' | 'place'>('first')
 const routeEnd = ref<'location' | 'hotel' | 'last' | 'place'>('last')
+const anchorModes = ref<Record<string, string>>({})
+function anchorModeKey(dayId: string, role: 'start' | 'end') { return 'travel-planner-v3-anchor:' + auth.user?.id + ':' + trips.currentTrip?.id + ':' + dayId + ':' + role }
+function storedAnchorMode(role: 'start' | 'end', date = selectedDay.value): 'place' | 'hotel' | 'location' | 'first' | 'last' {
+  const day = tripDays.value.find(d => d.day_date === date)
+  if (role === 'start' ? day?.start_place_id : day?.end_place_id) return 'place'
+  const fallback = role === 'start' ? 'first' : 'last'
+  if (!day) return fallback
+  const key = anchorModeKey(day.id, role)
+  let mode = anchorModes.value[key]
+  if (!mode) { try { mode = localStorage.getItem(key) || '' } catch {} }
+  return mode === 'hotel' || mode === 'location' ? mode : fallback
+}
+function fixedAnchor(role: 'start' | 'end', date: string) {
+  const mode = storedAnchorMode(role,date)
+  return mode === 'place' ? anchorPlace(role,date) : mode === 'hotel' ? dayHotel(role,date) : undefined
+}
 const anchorSaving = ref(false)
 const anchorError = ref('')
 const anchorPlaces = computed(() => places.value.filter(p => p.latitude != null && p.longitude != null && Number.isFinite(Number(p.latitude)) && Number.isFinite(Number(p.longitude))).sort((a,b) => a.name.localeCompare(b.name,'de')))
@@ -894,8 +910,8 @@ function anchorPlace(role: 'start' | 'end', date = selectedDay.value) {
   return anchorPlaces.value.find(p => p.id === (role === 'start' ? day?.start_place_id : day?.end_place_id))
 }
 watch(() => [trips.currentTrip?.id, selectedDayRecord.value?.id, selectedDayRecord.value?.start_place_id, selectedDayRecord.value?.end_place_id], () => {
-  routeStart.value = selectedDayRecord.value?.start_place_id ? 'place' : 'first'
-  routeEnd.value = selectedDayRecord.value?.end_place_id ? 'place' : 'last'
+  routeStart.value = storedAnchorMode('start') as typeof routeStart.value
+  routeEnd.value = storedAnchorMode('end') as typeof routeEnd.value
 }, { immediate: true })
 async function changeAnchor(role: 'start' | 'end', value: string) {
   const day = selectedDayRecord.value, trip = trips.currentTrip
@@ -912,6 +928,9 @@ async function changeAnchor(role: 'start' | 'end', value: string) {
       else day.end_place_id = placeId
       saveTripSnapshot()
     }
+    const key = anchorModeKey(day.id, role)
+    localStorage.setItem(key, placeId ? 'place' : value)
+    anchorModes.value = { ...anchorModes.value, [key]: placeId ? 'place' : value }
     await nextTick()
     if (selectedDayRecord.value?.id === day.id) {
       if (role === 'start') routeStart.value = placeId ? 'place' : value as 'first' | 'hotel' | 'location'
@@ -1063,7 +1082,8 @@ function plannedLegMetric(stopId: string): RouteLegMetric | undefined {
   const index = dayStops.value.findIndex(stop => stop.id === stopId)
   if (!id || index < 1) return undefined
   const saved = loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === 'auto' && row.planSignature === offlinePlanSignature(selectedDay.value))
-  const metric = saved?.metrics?.length === dayStops.value.length - 1 ? saved.metrics[index - 1] : undefined
+  const offset = fixedAnchor('start',selectedDay.value) ? 1 : 0
+  const metric = saved?.metrics?.length === routeAgendaStops.value.length - 1 ? saved.metrics[index - 1 + offset] : undefined
   return metric && Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0 ? metric : undefined
 }
 function agendaLegMetric(index: number): RouteLegMetric | undefined {
@@ -1071,7 +1091,7 @@ function agendaLegMetric(index: number): RouteLegMetric | undefined {
   const to = routeAgendaStops.value[index + 1]?.stop
   if (from && to) return plannedLegMetric(to.id)
   if (!offlineVisible.value && routeVisible.value && !routeBusy.value) return transitMetrics.value[index]
-  if (offlineVisible.value && routeStart.value === 'first' && routeEnd.value === 'last') return forecastLegMetrics.value[index]
+  if (offlineVisible.value) return forecastLegMetrics.value[index]
   return undefined
 }
 const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
@@ -1080,7 +1100,8 @@ const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
   if (!id) return []
   const saved = loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === routeMode.value && row.planSignature === offlinePlanSignature(selectedDay.value))
   if (!saved) return []
-  if (saved.metrics?.length === dayStops.value.length - 1) return saved.metrics
+  if (saved.metrics?.length === routeAgendaStops.value.length - 1) return saved.metrics
+  if (routeStart.value !== 'first' || routeEnd.value !== 'last') return []
   if (routeMode.value !== 'walking') return []
   const stops = dayStops.value.map(stopCoordinates)
   const legs: RouteLegMetric[] = []
@@ -1265,7 +1286,7 @@ function offlinePlanSignature(day: string): string {
       .map(activity => ({ id: 'activity:' + activity.id, order: activity.planned_order ?? 999999, lat: Number(activity.latitude), lng: Number(activity.longitude), start: activity.start_time, end: activity.end_time }))
   ].filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lng))
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-  return JSON.stringify({ stops: stops.map(stop => ({ ...stop, mode: stopTravelMode(stop.id) })), anchors: ['start','end'].map(role => { const p = anchorPlace(role as 'start' | 'end', day); return p ? [p.id,p.latitude,p.longitude] : null }) })
+  return JSON.stringify({ stops: stops.map(stop => ({ ...stop, mode: stopTravelMode(stop.id) })), anchors: ['start','end'].map(role => { const r = role as 'start' | 'end'; const p = fixedAnchor(r, day); return [storedAnchorMode(r,day), p ? [p.id,p.latitude,p.longitude] : null] }) })
 }
 function extractOfflineTransitConnections(segments: ComputedRoute[], stopNames: string[]): TransitConnection[] {
   return segments.flatMap((segment, section) => (segment.legs || []).flatMap(leg => (leg.steps || []).flatMap(step => {
@@ -1290,7 +1311,7 @@ function extractOfflineTransitConnections(segments: ComputedRoute[], stopNames: 
 function saveOfflineRoute(segments: ComputedRoute[], metrics: RouteLegMetric[], connections: TransitConnection[] = []) {
   const id = trips.currentTrip?.id
   if (!id || selectedDay.value === 'unplanned') return
-  if (routeStart.value !== 'first' || routeEnd.value !== 'last' || anchorPlace('start') || anchorPlace('end')) return
+  if (routeStart.value === 'location' || routeEnd.value === 'location') return
   const savedSegments: OfflineRouteSegment[] = segments.map((segment, index) => ({
     mode: (metrics[index]?.mode === 'transit' ? 'transit' : metrics[index]?.mode === 'driving' ? 'driving' : 'walking') as OfflineRouteSegment['mode'],
     coordinates: (segment.path || []).map(point => {
@@ -1358,11 +1379,14 @@ const offlineRouteDayStatus = computed(() => {
       ...activities.value.filter(activity => activity.trip_day_id === day.id)
         .map(activity => ({ lat: activity.latitude, lng: activity.longitude }))
     ]
+    const dynamic = ['start','end'].some(r => storedAnchorMode(r as 'start' | 'end',day.day_date) === 'location')
+    const missing = ['start','end'].some(r => { const role = r as 'start' | 'end'; return ['hotel','place'].includes(storedAnchorMode(role,day.day_date)) && !fixedAnchor(role,day.day_date) })
+    for (const role of ['start','end'] as const) { const p = fixedAnchor(role,day.day_date); if (p) stops.push({lat:p.latitude,lng:p.longitude}) }
     const count = stops.length
     const located = stops.filter(stop => stop.lat != null && stop.lng != null && Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lng))).length
     const row = saved.find(row => row.day === day.day_date && row.mode === 'auto')
-    const ready = count >= 2 && located === count && row?.planSignature === offlinePlanSignature(day.day_date) && row.metrics?.length === count - 1 && row.segments.length === count - 1 && row.segments.every(segment => segment.coordinates.length > 1) && row.metrics.every(metric => Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0)
-    return { date: day.day_date, count, ready, status: located < count ? 'Koordinaten fehlen' : count < 2 ? 'Keine Strecke erforderlich' : ready ? 'Aktuell' : row ? 'Veraltet oder unvollständig' : 'Noch nicht gespeichert' }
+    const ready = !dynamic && !missing && count >= 2 && located === count && row?.planSignature === offlinePlanSignature(day.day_date) && row.metrics?.length === count - 1 && row.segments.length === count - 1 && row.segments.every(segment => segment.coordinates.length > 1) && row.metrics.every(metric => Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0)
+    return { date: day.day_date, count, ready, status: dynamic ? 'Aktueller Standort benötigt Online-Route' : missing ? 'Start-/Zielort fehlt' : located < count ? 'Koordinaten fehlen' : count < 2 ? 'Keine Strecke erforderlich' : ready ? 'Aktuell' : row ? 'Veraltet oder unvollständig' : 'Noch nicht gespeichert' }
   })
 })
 async function prepareOfflineDayRoutes(onlyMissing = false) {
@@ -1384,6 +1408,8 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
           .map(activity => ({ id: 'activity:' + activity.id, name: activity.name, lat: Number(activity.latitude), lng: Number(activity.longitude), order: activity.planned_order || 999999, start: activity.start_time, end: activity.end_time }))
       ].filter(point => Number.isFinite(point.lat) && Number.isFinite(point.lng))
         .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'de'))
+      if (['start','end'].some(r => { const role = r as 'start' | 'end'; const mode = storedAnchorMode(role,day.day_date); return mode === 'location' || (['hotel','place'].includes(mode) && !fixedAnchor(role,day.day_date)) })) { skipped++; continue }
+      for (const role of ['start','end'] as const) { const p = fixedAnchor(role,day.day_date); if (!p) continue; const point = { id: 'anchor:' + role + ':' + p.id, name: p.name, lat: Number(p.latitude), lng: Number(p.longitude), order: role === 'start' ? -1 : 1000000, start: null, end: null }; if (role === 'start') stops.unshift(point); else stops.push(point) }
       if (stops.length < 2 || stops.length > 24) { skipped++; continue }
       const signature = offlinePlanSignature(day.day_date)
       const modes = ['walking', 'auto', 'transit'] as const
@@ -1477,7 +1503,7 @@ function renderOfflineRoute(map: any) {
   if (!routeVisible.value) { if (offlineVisible.value) { transitConnections.value = []; transitMetrics.value = [] }; return }
   const id = trips.currentTrip?.id
   if (!id) return
-  if (routeStart.value !== 'first' || routeEnd.value !== 'last') { offlineRouteNotice.value = 'Offline-Routen mit individuellen Start- und Endpunkten sind noch nicht verfügbar.'; transitMetrics.value = []; transitConnections.value = []; return }
+  if (routeStart.value === 'location' || routeEnd.value === 'location') { offlineRouteNotice.value = 'Eine Route vom oder zum aktuellen Standort benötigt eine Online-Berechnung.'; transitMetrics.value = []; transitConnections.value = []; return }
   const rows = loadOfflineRoutes(id)
   const selected = rows.find(row => row.day === selectedDay.value && row.mode === routeMode.value)
   if (!selected || selected.planSignature !== offlinePlanSignature(selectedDay.value)) {
@@ -1591,10 +1617,10 @@ function stopCoordinates(stop: DayStop): RoutePoint | null {
   const lng = stop.place?.longitude ?? stop.activity?.longitude
   return lat == null || lng == null || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng)) ? null : { lat: Number(lat), lng: Number(lng) }
 }
-function dayHotel(role: 'start' | 'end' = 'start'): TripPlace | undefined {
-  const hotels = places.value.filter(p => p.category === 'hotel' && p.stay_from && p.stay_until && p.stay_from <= selectedDay.value && p.stay_until >= selectedDay.value && p.latitude != null && p.longitude != null).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+function dayHotel(role: 'start' | 'end' = 'start', date = selectedDay.value): TripPlace | undefined {
+  const hotels = places.value.filter(p => p.category === 'hotel' && p.stay_from && p.stay_until && p.stay_from <= date && p.stay_until >= date && p.latitude != null && p.longitude != null).sort((a, b) => a.name.localeCompare(b.name, 'de'))
   if (hotels.length < 2) return hotels[0]
-  return role === 'end' ? hotels.find(h => h.stay_from === selectedDay.value) || hotels[hotels.length - 1] : hotels.find(h => h.stay_until === selectedDay.value) || hotels[0]
+  return role === 'end' ? hotels.find(h => h.stay_from === date) || hotels[hotels.length - 1] : hotels.find(h => h.stay_until === date) || hotels[0]
 }
 function hideWalkingRoute() {
   routeRequestId++
