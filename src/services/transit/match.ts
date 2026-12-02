@@ -1,5 +1,5 @@
 import type { Movement, Station } from './model'
-export interface PlannedConnection { line: string; from: string; headsign: string; departureEpoch?: number; position?: {lat:number;lng:number}; vehicleType?: string }
+export interface PlannedConnection { line: string; from: string; headsign: string; to?: string; departureEpoch?: number; position?: {lat:number;lng:number}; vehicleType?: string }
 const key=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'')
 export function exactStations(name:string, stations:Station[]):Station[]{
  const k=key(name)
@@ -63,4 +63,46 @@ export function rankNearbyStops(c:PlannedConnection,stations:Station[]){
 export function tflRouteLineId(line:string):string {
  const value=line.trim().toLowerCase().replace(/\s+line$/,'').replace(/\s*&\s*/g,'-').replace(/\s+and\s+/g,'-').replace(/\s+/g,'-')
  return /^[a-z0-9][a-z0-9-]{0,59}$/.test(value)?value:''
+}
+
+export type TflRouteSequence = {direction: 'inbound'|'outbound'; routes: string[][]; names: Record<string,string>}
+export function parseTflRouteSequence(raw: unknown, direction: 'inbound'|'outbound'): TflRouteSequence {
+ const obj = (raw && typeof raw==='object' ? raw : {}) as Record<string,unknown>
+ const records = (v:unknown): Record<string,unknown>[] => Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[]
+ const names:Record<string,string>={}
+ for(const seq of records(obj.stopPointSequences)){
+  for(const stop of records(seq.stopPoint)){
+   const id=typeof stop.id==='string'?stop.id:stop.naptanId
+   if(typeof id==='string'&&typeof stop.name==='string')names[id]=stop.name
+   else if(typeof id==='string'&&typeof stop.commonName==='string')names[id]=stop.commonName
+  }
+ }
+ const routes=records(obj.orderedLineRoutes).map(route=>Array.isArray(route.naptanIds)?route.naptanIds.filter((v):v is string=>typeof v==='string'):[]).filter(r=>r.length>1)
+ return {direction,routes,names}
+}
+/** A different terminal is accepted only when every compatible ordered path reaches the requested stop before that terminal. */
+export function tflReachableCandidates(c:PlannedConnection,stationId:string,rows:Movement[],sequences:TflRouteSequence[],now=Date.now()):Movement[]{
+ const target=tflNameKey(c.to||'')
+ if(!target||!sequences.some(s=>s.routes.length))return tflCandidates(c,stationId,rows,now)
+ return rows.filter(m=>{
+  if(m.provider!=='tfl'||m.stationId!==stationId||m.kind!=='arrival'||m.cancelled===true||![m.line,m.lineId||''].some(v=>tflLineKey(v)===tflLineKey(c.line)))return false
+  const expected=Date.parse(m.expected||''),expiry=Date.parse(m.expiresAt||'')
+  if(!Number.isFinite(expected)||expected<now||!Number.isFinite(expiry)||expiry<=now)return false
+  const direction=m.direction?.toLowerCase()
+  if(direction!=='inbound'&&direction!=='outbound')return false
+  const terminal=tflNameKey(m.destination)
+  const paths:boolean[]=[]
+  for(const seq of sequences.filter(s=>s.direction===direction)){
+   for(const route of seq.routes){
+    const from=route.indexOf(stationId)
+    if(from<0)continue
+    for(let end=from+1;end<route.length;end++){
+     const stop=route[end]!
+     if(m.destinationId ? stop!==m.destinationId : !terminal||tflNameKey(seq.names[stop]||'')!==terminal)continue
+     paths.push(route.slice(from+1,end+1).some(id=>tflNameKey(seq.names[id]||'')===target))
+    }
+   }
+  }
+  return paths.length>0&&paths.every(Boolean)
+ }).sort((a,b)=>Date.parse(a.expected!)-Date.parse(b.expected!))
 }
