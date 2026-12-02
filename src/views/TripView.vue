@@ -793,7 +793,7 @@ const remainingDayStops = computed(() => dayStops.value.filter(stop => !stop.pla
 const activeRouteStops = computed(() => activeTab.value === 'today' ? remainingDayStops.value : dayStops.value)
 const todayCompletedCount = computed(() => dayStops.value.filter(stop => stop.place?.visited).length)
 const openingClockTick = ref(0)
-const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE') })
+const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE', { timeZone: transitTimeZone() }) })
 const todayRecommendation = computed(() => {
   void openingClockTick.value
   const stops = dayStops.value
@@ -1025,7 +1025,7 @@ async function calculateIndependentLegs(forceTarget?: string) {
           if (arrival && arrival.getTime() > Date.now() + 60000) query.arrivalTime = arrival
           else query.departureTime = departure && departure.getTime() > Date.now() ? departure : new Date(Date.now() + 60000)
         }
-        const key = JSON.stringify([selectedDay.value, from, to, mode, mode === 'TRANSIT' ? [target.start_time, stops[i - 1]!.end_time] : null])
+        const key = JSON.stringify([selectedDay.value, transitTimeZone(), from, to, mode, mode === 'TRANSIT' ? [target.start_time, stops[i - 1]!.end_time] : null])
         const cached = independentRouteCache.get(key)
         if (!forceTarget && cached && cached.expires > Date.now()) return cached.promise
         const promise = library.Route!.computeRoutes(query).then(result => result.routes?.[0] || null)
@@ -1067,7 +1067,7 @@ async function calculateIndependentLegs(forceTarget?: string) {
     }
   }
 }
-watch(() => JSON.stringify([selectedDay.value, ...dayStops.value.flatMap(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stop.place?.latitude, stop.place?.longitude, stop.activity?.latitude, stop.activity?.longitude, stopTravelMode(stop.id)]) ]), () => { void calculateIndependentLegs() }, { immediate: true })
+watch(() => JSON.stringify([trips.currentTrip?.id, destinationCountry.value, selectedDay.value, ...dayStops.value.flatMap(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stop.place?.latitude, stop.place?.longitude, stop.activity?.latitude, stop.activity?.longitude, stopTravelMode(stop.id)]) ]), () => { void calculateIndependentLegs() }, { immediate: true })
 
 function legDistance(meters: number): string { return meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km' }
 function legDuration(millis: number): string {
@@ -1224,7 +1224,7 @@ const todayLegBuffers = computed<Record<number, DayLegBuffer>>(() => {
     }
     const buffer = Math.floor((deadline - departure - leg.durationMillis) / 60000)
     const missingMinutes = Math.max(0, todaySafetyMinutes.value - buffer)
-    const latestDeparture = new Date(deadline - leg.durationMillis - todaySafetyMinutes.value * 60000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    const latestDeparture = transitClock(new Date(deadline - leg.durationMillis - todaySafetyMinutes.value * 60000))
     const fixedActivity = from.kind === 'activity'
     const recommendation = missingMinutes > 0
       ? 'Empfehlung: Spätestens ' + latestDeparture + ' Uhr am vorherigen Stopp aufbrechen. ' +
@@ -1321,7 +1321,7 @@ const todayScheduleForecast = computed(() => {
         const arrival: number = previousDeparture + leg.durationMillis
         const deltaMinutes = Math.round((arrival - plannedStart) / 60000)
         forecast[stop.id] = {
-          arrival: new Date(arrival).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
+          arrival: transitClock(new Date(arrival)),
           deltaMinutes,
         }
         if (plannedEnd !== undefined && plannedEnd >= plannedStart) {
@@ -1557,7 +1557,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
                   } else request.departureTime = new Date()
                 } else request.departureTime = new Date()
               }
-              const key = JSON.stringify([day.day_date, { lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }, travelMode, travelMode === 'TRANSIT' ? [to.start, from.end] : null])
+              const key = JSON.stringify([day.day_date, transitTimeZone(), { lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }, travelMode, travelMode === 'TRANSIT' ? [to.start, from.end] : null])
               const cached = independentRouteCache.get(key)
               if (cached && cached.expires > Date.now()) { const route = await cached.promise.catch(() => null); if (route?.durationMillis != null && route.path?.length) return route }
               const result = await library.Route!.computeRoutes(request)
@@ -1657,7 +1657,7 @@ function renderOfflineRoute(map: any) {
 let routePolylines: RoutesPolyline[] = []
 let routeRequestId = 0
 let cachedRoute: { key: string; segments: ComputedRoute[]; metrics: RouteLegMetric[]; connections: TransitConnection[]; summary: string } | null = null
-function routeCacheKey(): string { return JSON.stringify({ scope: activeTab.value === 'today' ? 'remaining' : 'full', trip: trips.currentTrip?.id, day: selectedDay.value, start: routeStart.value, end: routeEnd.value, anchors: [anchorPlace('start'), anchorPlace('end')], mode: routeMode.value, travelModes: activeRouteStops.value.map(stop => [stop.id,stopTravelMode(stop.id)]), stops: activeRouteStops.value.map(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stopCoordinates(stop)]), hotelStart: dayHotel('start')?.id, hotelEnd: dayHotel('end')?.id, location: routeStart.value === 'location' || routeEnd.value === 'location' ? userLocation.value : null }) }
+function routeCacheKey(): string { return JSON.stringify({ scope: activeTab.value === 'today' ? 'remaining' : 'full', timeZone: transitTimeZone(), trip: trips.currentTrip?.id, day: selectedDay.value, start: routeStart.value, end: routeEnd.value, anchors: [anchorPlace('start'), anchorPlace('end')], mode: routeMode.value, travelModes: activeRouteStops.value.map(stop => [stop.id,stopTravelMode(stop.id)]), stops: activeRouteStops.value.map(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stopCoordinates(stop)]), hotelStart: dayHotel('start')?.id, hotelEnd: dayHotel('end')?.id, location: routeStart.value === 'location' || routeEnd.value === 'location' ? userLocation.value : null }) }
 function hideRouteDisplay() { routeRequestId++; routeVisible.value = false; routeBusy.value = false; clearRoutePolylines(); if (offlineVisible.value && offlineMapInstance) renderOfflineRoute(offlineMapInstance) }
 function clearRouteCache() { cachedRoute = null; transitMetrics.value = []; transitConnections.value = []; routeSummary.value = ''; transitLastUpdated.value = null; transitChangeWarnings.value = {}; transitRefreshNotice.value = '' }
 function getCachedRoute() { return cachedRoute }
@@ -1929,7 +1929,7 @@ function toggleWalkingRoute() {
   if (routeVisible.value) hideWalkingRoute()
   else { routeVisible.value = true; void showWalkingRoute() }
 }
-watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab], () => {
+watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab, destinationCountry], () => {
   if (offlineVisible.value && offlineMapInstance) {
     try { renderOfflineRoute(offlineMapInstance) } catch (error) { console.warn('Offline-Routenwechsel fehlgeschlagen', error) }
   } else if (routeVisible.value && navigator.onLine) void showWalkingRoute()
