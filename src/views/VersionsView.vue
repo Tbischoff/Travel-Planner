@@ -1,8 +1,10 @@
 <script setup lang="ts">
+const appVersion = import.meta.env.VITE_APP_VERSION
 import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.1 · Dezember 2026', changes: ['Installierbare PWA mit Graphite-Kompass.', 'Service Worker und integrierte App-Updates.', 'Zentrale Versionsnummer aus package.json.'] },
   { title: 'v3.0.0-dev · Dezember 2026', changes: ['Werkzeuge neu gestaltet; Versionsinformationen innerhalb der App.', 'Manuelle Suche nach neuen Builds.', 'Reisewechsel während der Offline-Vorbereitung; gespeicherte Daten bleiben erhalten.', 'Reiseübersicht mit Filtern und lokalem Offline-Status.'] },
   { title: 'v3.0.0-dev · November 2026', changes: ['Kartenansicht und Filtermenü überarbeitet.', 'Heute-Ansicht mit Wetter, Handlungsempfehlungen und direkter Navigation.', 'Tagesrouten zwischen Stopps, Zeitprognose und Konflikthinweise.', 'Offline-Karten und vorbereitete Tagesrouten.'] },
   { title: 'v3.0.0-dev · Oktober 2026', changes: ['Migration der Orte und Aktivitäten in die neue Vue-Oberfläche.', 'Tagesplanung per Drag & Drop und automatische Speicherung.', 'Reisebezogene Synchronisierung und Navigation.'] },
@@ -17,7 +19,7 @@ function goBack() { void router.push(route.query.from === 'trip' ? { path: '/tri
   <main class="versions-page">
     <button class="back" type="button" @click="goBack">← Zurück</button>
     <h1>Versionsinformationen</h1>
-    <p>Aktuell geladene Version: <strong>v3.0.0-dev</strong></p>
+    <p>Aktuell geladene Version: <strong>v{{ appVersion }}</strong></p>
     <p class="note">Entwicklungshistorie · bisher dokumentierte Meilensteine</p>
     <section v-for="entry in history" :key="entry.title"><h2>{{ entry.title }}</h2><ul><li v-for="change in entry.changes" :key="change">{{ change }}</li></ul></section>
   </main>

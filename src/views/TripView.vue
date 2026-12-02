@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const appVersion = import.meta.env.VITE_APP_VERSION
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { openingStatus, openingDetail } from '../utils/openingStatus'
@@ -3900,7 +3901,7 @@ onUnmounted(() => {
           </section>
 <section class="backup-export-panel">
             <h3>🔄 App aktualisieren</h3>
-            <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v3.0.0-dev</button> · Prüft, ob ein neuer App-Build zur Installation bereitsteht.</p>
+            <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v{{ appVersion }}</button> · Prüft, ob ein neuer App-Build zur Installation bereitsteht.</p>
             <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
             <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
             <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
