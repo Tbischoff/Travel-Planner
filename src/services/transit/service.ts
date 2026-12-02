@@ -76,3 +76,21 @@ export async function nearbyTflStops(position:{lat:number;lng:number}):Promise<S
  latitude:typeof s.lat==='number'&&Number.isFinite(s.lat)?s.lat:null,longitude:typeof s.lon==='number'&&Number.isFinite(s.lon)?s.lon:null
  }))
 }
+
+/** StopPoints returned by the line endpoint already belong to the requested line. */
+export async function tflLineStops(lineId:string):Promise<Station[]>{
+ const data=await request('tfl-live',{action:'line-stops',lineId},'tfl','line-stops')
+ if(!Array.isArray(data.result))throw new Error('Ungültige TfL-Linienhaltestellen.')
+ const stations:Station[]=[]
+ for(const s of data.result){
+  const id=typeof s.naptanId==='string'&&s.naptanId?s.naptanId:s.id
+  if(typeof id!=='string'||!id||typeof s.commonName!=='string')continue
+  const modes:string[]=Array.isArray(s.modes)?s.modes.filter((v:unknown)=>typeof v==='string'):[]
+  if(!modes.length){
+   if(s.stopType==='NaptanPublicBusCoachTram')modes.push('bus')
+   if(s.stopType==='NaptanMetroStation')modes.push('tube')
+  }
+  stations.push({provider:'tfl',id,name:s.commonName,evaNumbers:[],stopLetter:typeof s.stopLetter==='string'?s.stopLetter:'',modes,lines:[lineId],latitude:typeof s.lat==='number'&&Number.isFinite(s.lat)?s.lat:null,longitude:typeof s.lon==='number'&&Number.isFinite(s.lon)?s.lon:null})
+ }
+ return [...new Map(stations.map(s=>[s.id,s])).values()]
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref,watch,onUnmounted,computed} from 'vue'
-import {searchStations,resolveStops,stationBoard,tflStopLetterFor,nearbyTflStops} from '../services/transit/service'
-import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,rankNearbyStops,tflLineKey,type PlannedConnection} from '../services/transit/match'
+import {searchStations,resolveStops,stationBoard,tflStopLetterFor,nearbyTflStops,tflLineStops} from '../services/transit/service'
+import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,rankNearbyStops,tflLineKey,tflRouteLineId,type PlannedConnection} from '../services/transit/match'
 import type {Movement,Station} from '../services/transit/model'
 const props=defineProps<{connection:PlannedConnection;country:string}>()
 const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
@@ -41,11 +41,35 @@ async function load(){
     station=cached.station
     diagnostics.value.push('Zwischengespeicherte TfL-ID: '+station.id)
    }else{
-    const nearby=await nearbyTflStops(c.position)
-    if(id!==generation)return
-    const ranked=rankNearbyStops(c,nearby)
-    diagnostics.value.push('Umkreissuche 150 m: '+ranked.length+' Treffer')
-    diagnostics.value.push(...ranked.slice(0,20).map(x=>x.station.name+' · '+x.station.id+' · '+Math.round(x.distance)+' m · Stop '+(x.station.stopLetter||'–')+' · Linien '+(x.station.lines||[]).join(', ')+' · '+(x.eligible?'passend':'nicht eindeutig passend')))
+    const lineId=tflRouteLineId(c.line)
+    let nearby:Station[]
+    if(lineId){
+     try {
+      nearby=await tflLineStops(lineId)
+      if(id!==generation)return
+      diagnostics.value.push('TfL-Linienhaltestellen '+lineId+': '+nearby.length+' Treffer')
+     }catch(e){
+      if(id!==generation)return
+      diagnostics.value.push('Linienhaltestellen fehlgeschlagen: '+(e instanceof Error?e.message:'unbekannter Fehler'))
+      nearby=await nearbyTflStops(c.position)
+      if(id!==generation)return
+      diagnostics.value.push('Ersatzabfrage: TfL-Umkreissuche')
+     }
+    }else{
+     nearby=await nearbyTflStops(c.position)
+     if(id!==generation)return
+     diagnostics.value.push('Ersatzabfrage: TfL-Umkreissuche')
+    }
+    const closeStops=rankNearbyStops(c,nearby).filter(x=>x.distance<=150)
+    const letter=tflStopLetter(c.from)
+    for(const x of closeStops.filter(x=>x.sameName&&x.sameLine&&x.sameMode&&letter&&!x.station.stopLetter).slice(0,8)){
+     try{x.station.stopLetter=await tflStopLetterFor(x.station)}
+     catch(e){if(id===generation)diagnostics.value.push('Haltestellenbuchstabe '+x.station.id+': '+(e instanceof Error?e.message:'nicht verfügbar'))}
+     if(id!==generation)return
+    }
+    const ranked=rankNearbyStops(c,nearby).filter(x=>x.distance<=150)
+    diagnostics.value.push('Lokaler Entfernungsfilter 150 m: '+ranked.length+' Treffer')
+    diagnostics.value.push(...ranked.slice(0,20).map(x=>x.station.name+' · '+x.station.id+' · '+Math.round(x.distance)+' m · Stop '+(x.station.stopLetter||'–')+' · Linien '+(x.station.lines||[]).join(', ')+' · '+(x.eligible?'passend':'Name '+(x.sameName?'✓':'✗')+' / Buchstabe '+(x.sameLetter?'✓':'✗')+' / Linie '+(x.sameLine?'✓':'✗')+' / Verkehrsmittel '+(x.sameMode?'✓':'✗'))))
     const matches=ranked.filter(x=>x.eligible)
     if(matches.length!==1){message.value='TfL: '+matches.length+' eindeutig passende Haltestellen. Details unter Diagnose.';return}
     station=matches[0].station

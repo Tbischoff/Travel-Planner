@@ -59,3 +59,8 @@ export function rankNearbyStops(c:PlannedConnection,stations:Station[]){
  return {station,distance,sameName,sameLetter,sameLine,sameMode,eligible}
  }).sort((a,b)=>a.distance-b.distance)
 }
+
+export function tflRouteLineId(line:string):string {
+ const value=line.trim().toLowerCase().replace(/\s+line$/,'').replace(/\s*&\s*/g,'-').replace(/\s+and\s+/g,'-').replace(/\s+/g,'-')
+ return /^[a-z0-9][a-z0-9-]{0,59}$/.test(value)?value:''
+}

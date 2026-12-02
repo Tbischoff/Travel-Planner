@@ -18,25 +18,29 @@ Deno.serve(async req=>{
  const q=typeof body.query==="string"?body.query.trim():"";
  if(q.length<3||q.length>80)return json({error:"query: 3–80 Zeichen."},400);
  path="/StopPoint/Search/"+encodeURIComponent(q);
+ }else if(action==="line-stops"){
+ const lineId=typeof body.lineId==="string"?body.lineId.trim().toLowerCase():"";
+ if(!/^[a-z0-9][a-z0-9-]{0,59}$/.test(lineId))return json({error:"Ungültige Linien-ID."},400);
+ path="/Line/"+encodeURIComponent(lineId)+"/StopPoints";
  }else if(action==="nearby"){
  const {lat,lon}=body;
  if(typeof lat!=="number"||typeof lon!=="number"||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return json({error:"Ungültige Koordinaten."},400);
  path="/StopPoint";
- params={lat:String(lat),lon:String(lon),"location.lat":String(lat),"location.lon":String(lon),radius:"150",stopTypes:"NaptanPublicBusCoachTram,NaptanMetroStation",returnLines:"true",useStopPointHierarchy:"false"};
+ params={"location.lat":String(lat),"location.lon":String(lon),radius:"150",stopTypes:"NaptanPublicBusCoachTram,NaptanMetroStation",returnLines:"true",useStopPointHierarchy:"false"};
  }else if(action==="arrivals" || action==="stop-details") {
  const id=body.stopId;
  if(typeof id!=="string"||! /^[A-Za-z0-9_-]{1,80}$/.test(id))return json({error:"Ungültige stopId."},400);
  path="/StopPoint/"+encodeURIComponent(id)+(action==="arrivals"?"/Arrivals":"");
  }else if(action==="status"){
  path="/Line/Mode/tube,overground,elizabeth-line,dlr,bus/Status";
- }else return json({error:"action: search, nearby, arrivals, stop-details oder status."},400);
+ }else return json({error:"action: search, line-stops, nearby, arrivals, stop-details oder status."},400);
  const key=Deno.env.get("TFL_APP_KEY");
  if(!key)return json({error:"TFL_APP_KEY fehlt."},500);
  const url=new URL("https://api.tfl.gov.uk"+path);
  for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
  url.searchParams.set("app_key",key);
  const res=await fetch(url,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(15000)});
- if(!res.ok)return json({error:"TfL HTTP "+res.status,upstreamStatus:res.status},res.status===429?429:502);
+ if(!res.ok)return json({error:"TfL HTTP "+res.status,upstreamStatus:res.status,action},res.status===429?429:502);
  const result=await res.json();
  if(action==="stop-details"){
  const stops: {id:string;name:string;modes:string[]}[]=[];
