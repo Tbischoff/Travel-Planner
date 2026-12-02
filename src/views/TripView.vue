@@ -3641,10 +3641,21 @@ async function renderMap() {
     center, zoom: 12, mapId, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
   })
   infoWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
-  map.addListener('click', (event?: { placeId?: string }) => {
+  map.addListener('click', (event?: { placeId?: string; stop?: () => void }) => {
+    const id = event?.placeId
+    if (id) event?.stop?.()
     closePlacePopup(); mobilePlacesOpen.value = false
-    console.info('[POI diagnostic]', event?.placeId || 'no place ID')
-    if (event?.placeId) window.alert('Google Place-ID: ' + event.placeId)
+    if (!id) return
+    void (async () => {
+      try {
+        const { Place } = await getPlacesLibrary()
+        const place = new Place({ id })
+        await place.fetchFields({ fields: ['id','displayName','formattedAddress','location','types','primaryType'] })
+        window.alert('POI-Test 2: ' + (place.displayName || 'Kein Name') + '\n' + (place.formattedAddress || 'Keine Adresse') + '\nKategorie: ' + googlePlaceCategory(place) + '\nKoordinaten: ' + (place.location ? place.location.lat() + ', ' + place.location.lng() : 'fehlen'))
+      } catch (error) {
+        window.alert('POI-Test 2 Fehler: ' + (error instanceof Error ? error.message : String(error)))
+      }
+    })()
   })
   map.addListener('dragstart', () => { if (navigationState.value !== 'idle') { navigationMapMode.value = 'free'; navigationInitialZoomPending = false } })
   const MarkerClusterer = (window as MarkerClustererWindow).markerClusterer?.MarkerClusterer

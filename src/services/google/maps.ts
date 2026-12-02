@@ -2,7 +2,7 @@ export interface BoundsInstance {
   extend: (position: { lat: number; lng: number }) => void
 }
 export interface MapInstance {
-  addListener: (event: string, handler: (event?: { placeId?: string }) => void) => { remove: () => void }
+  addListener: (event: string, handler: (event?: { placeId?: string; stop?: () => void }) => void) => { remove: () => void }
   fitBounds: (bounds: BoundsInstance, padding?: number) => void
   panTo: (position: { lat: number; lng: number }) => void
   panBy: (x: number, y: number) => void
@@ -47,6 +47,7 @@ export interface PlaceAutocompleteInstance extends HTMLElement {
   addEventListener: (event: 'gmp-select', handler: (event: Event & { placePrediction?: { toPlace: () => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> } } }) => void) => void
 }
 interface PlacesLibrary {
+  Place: new (options: { id: string }) => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> }
   PlaceAutocompleteElement: new (options?: Record<string, unknown>) => PlaceAutocompleteInstance
 }
 
