@@ -3866,36 +3866,20 @@ onUnmounted(() => {
           </template>
         </template>
         <template v-if="activeTab === 'tools'">
-
-          <section class="backup-export-panel">
-            <strong>🔄 App aktualisieren</strong>
-            <p class="muted">Installiert: v3.0.0-dev · Vergleicht den geladenen Build mit dem aktuell bereitgestellten Build.</p>
-            <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
-            <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
-            <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
-          </section>
-          <section class="backup-export-panel">
-            <details>
-              <summary><strong>📖 Versionen und Änderungen</strong></summary>
-              <p class="muted">Travel Planner v3.0.0-dev · Entwicklungsstand</p>
-              <p><strong>Reiseverwaltung</strong></p><p class="muted">Reisefilter, direkter Reisewechsel und gerätebezogener Offline-Status.</p>
-              <p><strong>Offline und Navigation</strong></p><p class="muted">Reisebezogene Kartenpakete, Tagesrouten, Tagesprognose und Handlungsempfehlungen.</p>
-              <p><strong>Werkzeuge</strong></p><p class="muted">Build-basierte Update-Suche und Versionsübersicht.</p>
-              <a href="https://github.com/Tbischoff/Travel-Planner/commits/feature/v3-activities/" target="_blank" rel="noopener noreferrer">Vollständige Entwicklungshistorie auf GitHub</a>
-            </details>
-          </section>
-          <section class="backup-export-panel">
-            <strong>🗺️ Offline-Vorbereitung</strong><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
+          <div class="tools-workspace">
+            <header class="tools-intro"><h2>Werkzeuge</h2><p class="muted">Offline-Daten, Sicherungen und App-Verwaltung</p></header>
+<section class="backup-export-panel">
+            <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
             <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>
-            <p class="muted">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}</p>
-            <div v-for="day in offlineRouteDayStatus" :key="day.date" class="offline-day-row"><span :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div><strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small v-if="!day.ready && offlineDayErrors[day.date]" class="offline-day-warn">{{ offlineDayErrors[day.date] }}</small></div><small :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? 'Bereit' : day.status }}</small></div><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
-            <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="updateOfflineData">{{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}</button>
-            <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="prepareOfflineDayRoutes(true)">Nur Tagesrouten aktualisieren</button><button v-if="offlineReady" type="button" class="place-sort-button" :disabled="offlineBusy" @click="removeOfflinePackage">Offline-Karte entfernen</button>
+            <p class="tools-status">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}</p>
+            <details class="tools-day-details"><summary>Tagesrouten im Detail</summary><div v-for="day in offlineRouteDayStatus" :key="day.date" class="offline-day-row"><span :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div><strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small v-if="!day.ready && offlineDayErrors[day.date]" class="offline-day-warn">{{ offlineDayErrors[day.date] }}</small></div><small :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? 'Bereit' : day.status }}</small></div></details><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
+            <button type="button" class="place-sort-button tools-primary" :disabled="offlineBusy || offlineRoutesBusy" @click="updateOfflineData">{{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}</button>
+            <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="prepareOfflineDayRoutes(true)">Nur Tagesrouten aktualisieren</button><button v-if="offlineReady" type="button" class="place-sort-button tools-danger" :disabled="offlineBusy" @click="removeOfflinePackage">Offline-Karte entfernen</button>
             <p v-if="offlineBusy || offlineRoutesBusy" role="status">{{ offlineRoutesBusy ? offlineRoutesProgress : offlineStatus }}</p>
             <p v-if="offlineError" class="trip-error" role="alert">{{ offlineError }}</p>
           </section>
-          <section class="backup-export-panel">
-            <strong>💾 Datensicherung</strong>
+<section class="backup-export-panel">
+            <h3>💾 Datensicherung</h3>
             <p class="muted">Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten und Probierliste als JSON-Datei.</p>
             <button type="button" class="place-sort-button" :disabled="backupExporting" @click="exportTripBackup">{{ backupExporting ? 'Backup wird erstellt …' : 'Backup exportieren' }}</button>
             <p v-if="backupExportMessage" role="status">{{ backupExportMessage }}</p>
@@ -3906,6 +3890,24 @@ onUnmounted(() => {
             <p v-if="backupImportMessage" role="status">{{ backupImportMessage }}</p>
             <p v-if="backupImportError" class="trip-error" role="alert">{{ backupImportError }}</p>
           </section>
+<section class="backup-export-panel">
+            <h3>🔄 App aktualisieren</h3>
+            <p class="muted">Installiert: v3.0.0-dev · Vergleicht den geladenen Build mit dem aktuell bereitgestellten Build.</p>
+            <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
+            <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
+            <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
+          </section>
+<section class="backup-export-panel">
+            <details>
+              <summary><strong>📖 Versionen und Änderungen</strong></summary>
+              <p class="muted">Travel Planner v3.0.0-dev · Entwicklungsstand</p>
+              <p><strong>Reiseverwaltung</strong></p><p class="muted">Reisefilter, direkter Reisewechsel und gerätebezogener Offline-Status.</p>
+              <p><strong>Offline und Navigation</strong></p><p class="muted">Reisebezogene Kartenpakete, Tagesrouten, Tagesprognose und Handlungsempfehlungen.</p>
+              <p><strong>Werkzeuge</strong></p><p class="muted">Build-basierte Update-Suche und Versionsübersicht.</p>
+              <a href="https://github.com/Tbischoff/Travel-Planner/commits/feature/v3-activities/" target="_blank" rel="noopener noreferrer">Vollständige Entwicklungshistorie auf GitHub</a>
+            </details>
+          </section>
+          </div>
         </template>
       </aside>
       <section class="map-panel">
@@ -4499,4 +4501,8 @@ onUnmounted(() => {
 
 <style scoped>
 .workspace-trip-switch-backdrop{position:fixed;inset:0;z-index:10000;background:#0006;display:grid;place-items:center;padding:16px}.workspace-trip-switch{background:var(--surface,#fff);color:#193d37;width:min(100%,480px);max-height:85dvh;overflow:auto;border-radius:16px;padding:18px;box-sizing:border-box;display:grid;gap:12px;box-shadow:0 12px 40px #0003}.workspace-trip-switch header{display:flex;align-items:center;justify-content:space-between;gap:12px}.workspace-trip-switch h2{margin:0;font-size:1.2rem}.workspace-trip-switch-list{display:grid;gap:8px}.workspace-trip-switch button{font:inherit;cursor:pointer;border:1px solid #cbdad6;border-radius:10px;padding:10px;background:#f4f8f7;color:#193d37}.workspace-trip-switch-list button{display:grid;text-align:left;gap:4px}.workspace-trip-switch-list small{font-size:.8rem}.workspace-trip-switch button:disabled{opacity:.5;cursor:not-allowed}
+</style>
+
+<style scoped>
+.tools-workspace{display:grid;gap:12px;min-width:0;padding-bottom:12px}.tools-intro h2,.tools-intro p{margin:0}.tools-intro h2{font-size:19px}.tools-intro p{font-size:13px;margin-top:4px}.tools-workspace .backup-export-panel{margin:0;padding:14px;gap:10px;min-width:0;background:#fff}.tools-workspace h3{margin:0;font-size:16px;line-height:1.4}.tools-workspace p,.tools-workspace summary,.tools-workspace a{overflow-wrap:anywhere}.tools-workspace p{font-size:13px;line-height:1.5}.tools-workspace .place-sort-button{width:100%;min-height:44px;white-space:normal;text-align:center;line-height:1.35;font:inherit;font-size:14px;padding:10px 12px}.tools-workspace .tools-primary{background:#2f625d;color:white;border-color:#2f625d}.tools-workspace .tools-danger{color:#a32b2b;border-color:#e4c6c6}.tools-workspace button:disabled{opacity:.55;cursor:not-allowed}.tools-status{background:#f0f6f3;padding:10px;border-radius:8px}.tools-workspace summary{cursor:pointer;font-size:14px;padding:8px 0}.tools-workspace details[open] summary{margin-bottom:8px}.tools-workspace details p{margin:8px 0}.tools-workspace .offline-day-row{grid-template-columns:18px minmax(0,1fr) minmax(0,40%)}@media(max-width:600px){.tools-workspace{gap:10px}.tools-workspace .backup-export-panel{padding:12px}.tools-workspace .place-sort-button{min-height:46px}}
 </style>
