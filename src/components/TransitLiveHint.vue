@@ -13,7 +13,9 @@ const providerChoice=computed(()=>countryCode.value==='DE'?'db':countryCode.valu
 watch(()=>props.country,()=>{manualProvider.value=''})
 watch(manualProvider,reset)
 let generation=0
-function reset(){generation++;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[]}
+let countdownTimer:ReturnType<typeof setInterval>|undefined
+const countdownNow=ref(Date.now())
+function reset(){if(countdownTimer!==undefined){clearInterval(countdownTimer);countdownTimer=undefined}generation++;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[]}
 watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.to,props.connection.headsign,props.connection.departureEpoch,props.connection.position?.lat,props.connection.position?.lng,props.connection.vehicleType],reset)
 onUnmounted(reset)
 async function load(){
@@ -135,11 +137,13 @@ async function load(){
   }else rows.value=exact.slice(0,3)
  }
  updated.value=new Date().toISOString()
+ countdownNow.value=Date.now()
+ if(provider==='tfl'&&rows.value.length)countdownTimer=setInterval(()=>{countdownNow.value=Date.now()},1000)
  if(!rows.value.length)message.value=provider==='tfl'?'Haltestelle erkannt, aber aktuell keine eindeutig passende Ankunftsprognose. Siehe Diagnose.':'Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
  }catch(e){if(id===generation)message.value=e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.'}
  finally{if(id===generation)busy.value=false}
 }
-function waiting(m:Movement){const t=Date.parse(m.expected||'');const at=Date.parse(updated.value);return Number.isFinite(t)&&Number.isFinite(at)?Math.max(0,Math.ceil((t-at)/60000))+' Min.': ''}
+function waiting(m:Movement){const t=Date.parse(m.expected||'');const at=countdownNow.value;return Number.isFinite(t)&&t>=at?'in '+Math.ceil((t-at)/60000)+' Min.':'Zeit verstrichen'}
 function platformText(m:Movement){const value=m.platform||'';if(m.provider==='tfl'&&m.mode==='bus')return 'Haltestelle '+value.replace(/^stop\s+/i,'');if(m.provider==='tfl')return value.replace(/Eastbound\s*-\s*/i,'Ostwärts · ').replace(/Westbound\s*-\s*/i,'Westwärts · ').replace(/Northbound\s*-\s*/i,'Nordwärts · ').replace(/Southbound\s*-\s*/i,'Südwärts · ').replace(/Platform\s*/i,'Bahnsteig ');return 'Gleis '+value}
 function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:providerChoice.value==='db'?'Europe/Berlin':'Europe/London'}).format(new Date(v)):'–'}
 </script>
@@ -153,9 +157,9 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
 <small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Aktuelle Ankunftsprognosen (Ortszeit London), nicht für den geplanten Reisetag'}}</small>
 <div v-for="m in rows" :key="m.id" class="live-prediction">
 <strong v-if="providerChoice==='tfl'">Richtung {{m.destination}}</strong>
-<small>{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="providerChoice==='tfl' && waiting(m)"> · in {{waiting(m)}}</span><span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · {{platformText(m)}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
+<small>{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="providerChoice==='tfl' && waiting(m)"> · {{waiting(m)}}</span><span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · {{platformText(m)}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
 </div>
-<small>Stand {{clock(updated)}} Uhr · Momentaufnahme</small>
+<small>Stand {{clock(updated)}} Uhr · Momentaufnahme<span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
 </template></div>
 </template>
 <style scoped>
