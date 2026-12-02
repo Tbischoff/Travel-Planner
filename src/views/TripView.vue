@@ -943,7 +943,7 @@ async function changeAnchor(role: 'start' | 'end', value: string) {
   } catch (error) { anchorError.value = 'Start-/Endpunkt konnte nicht gespeichert werden: ' + (error instanceof Error ? error.message : String(error)) }
   finally { anchorSaving.value = false }
 }
-const routeMode = ref<'walking' | 'transit' | 'auto'>('walking')
+const routeMode = ref<'walking' | 'transit' | 'auto'>('auto')
 const routeVisible = ref(false)
 const routeBusy = ref(false)
 const transitRefreshBusy = ref(false)
@@ -1752,14 +1752,14 @@ async function showWalkingRoute() {
         ? stopTravelMode(activeRouteStops.value[targetIndex]!.id) : 'auto'
       const plannedTarget = targetIndex > 0 && targetIndex < activeRouteStops.value.length ? activeRouteStops.value[targetIndex] : undefined
       const adjacent = plannedTarget && dayStops.value.findIndex(stop => stop.id === plannedTarget.id) === dayStops.value.findIndex(stop => stop.id === activeRouteStops.value[targetIndex - 1]?.id) + 1
-      const plannedRoute = plannedTarget && adjacent ? independentLegRoutes.get(plannedTarget.id) : undefined
+      const plannedRoute = plannedTarget && adjacent && (override !== 'auto' || mode === 'auto') ? independentLegRoutes.get(plannedTarget.id) : undefined
       const plannedMetric = plannedTarget ? independentLegMetrics.value[plannedTarget.id] : undefined
       if (plannedRoute && plannedMetric && !(plannedMetric.mode === 'transit' && expiredTransitRoute(plannedRoute))) {
         segments.push(plannedRoute)
         metrics.push(plannedMetric)
         continue
       }
-      const legMode = override === 'car' ? 'driving' : override === 'walk' ? 'walking' : override === 'transit' ? 'transit' : plannedTarget ? 'auto' : mode
+      const legMode = override === 'car' ? 'driving' : override === 'walk' ? 'walking' : override === 'transit' ? 'transit' : mode
       let walking: ComputedRoute | null = null
       let transit: ComputedRoute | null = null
       let driving: ComputedRoute | null = null
@@ -3841,6 +3841,7 @@ onUnmounted(() => {
         <div v-if="activeTab === 'today' && todayIsTripDay" class="today-day-navigation" aria-label="Reisetag wechseln"><button type="button" aria-label="Vorheriger Reisetag" title="Vorheriger Reisetag" :disabled="todayDayIndex <= 0" @click="moveTodayDay(-1)">‹</button><div><strong>Tag {{ todayDayIndex + 1 }} von {{ orderedTripDays.length }}</strong><span>{{ new Date(selectedDay + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) }}</span></div><button type="button" aria-label="Nächster Reisetag" title="Nächster Reisetag" :disabled="todayDayIndex < 0 || todayDayIndex >= orderedTripDays.length - 1" @click="moveTodayDay(1)">›</button></div>
         <div v-if="activeTab === 'today' && todayIsTripDay" class="today-route-controls">
           <button type="button" class="place-add-button" :aria-pressed="routeVisible" :disabled="routeBusy || (!routeVisible && !remainingDayStops.length)" @click="toggleWalkingRoute">{{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}</button>
+          <small class="muted">Verkehrsmittel: {{ routeMode === 'auto' ? '✨ Kombi' : routeMode === 'walking' ? '🚶 Fuß' : '🚇 ÖPNV' }} · Auswahl aus Plan</small>
           <p v-if="routeVisible && offlineVisible && offlineRouteNotice" class="muted" role="status">{{ offlineRouteNotice }}</p>
           <p v-if="routeVisible && routeSummary && !offlineVisible" class="muted">{{ routeSummary }}</p>
           <p v-if="routeVisible && routeError" class="trip-error" role="alert">{{ routeError }}</p>

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.6.3 · Dezember 2026', changes: ['Kombi als Standard für Tagesrouten; Heute übernimmt die Verkehrsmittelauswahl aus Plan. Individuelle Abschnittsvorgaben bleiben vorrangig.'] },
   { title: 'v3.0.0-beta.6.2 · Dezember 2026', changes: ['Tagesroute direkt im Heute-Tab ein- und ausblenden.'] },
   { title: 'v3.0.0-beta.6.1 · Dezember 2026', changes: ['Initialisierungsreihenfolge des aktiven Tabs korrigiert, damit der Routen-Watcher beim Build korrekt typisiert wird.'] },
   { title: 'v3.0.0-beta.6 · Dezember 2026', changes: ['Heute-Route berücksichtigt verbleibende Orte; Plan bleibt vollständig.', 'Offline-Anzeige vorhandener Teilstrecken ohne Überschreiben des vollständigen Pakets.'] },
