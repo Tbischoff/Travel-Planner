@@ -5,7 +5,11 @@ import {exactStations,matchDbConnection,tflCandidates,type PlannedConnection} fr
 import type {Movement,Station} from '../services/transit/model'
 const props=defineProps<{connection:PlannedConnection;country:string}>()
 const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
-const supported=computed(()=>['DE','GB'].includes(props.country))
+const manualProvider=ref<'db'|'tfl'|''>('')
+const countryCode=computed(()=>props.country.trim().toUpperCase())
+const providerChoice=computed(()=>countryCode.value==='DE'?'db':countryCode.value==='GB'||countryCode.value==='UK'?'tfl':manualProvider.value)
+watch(()=>props.country,()=>{manualProvider.value=''})
+watch(manualProvider,reset)
 let generation=0
 function reset(){generation++;busy.value=false;message.value='';rows.value=[];updated.value=''}
 watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.headsign,props.connection.departureEpoch],reset)
@@ -14,7 +18,8 @@ async function load(){
  reset();const id=generation;busy.value=true
  try{
  if(!navigator.onLine)throw new Error('Keine Internetverbindung.')
- const c={...props.connection},provider=props.country==='DE'?'db':'tfl'
+ const c={...props.connection},provider=providerChoice.value
+ if(!provider)throw new Error('Bitte einen Verkehrsanbieter auswählen. DB und TfL werden unterstützt.')
  if(!c.from||!c.headsign||!c.line)throw new Error('Verbindungsdetails fehlen.')
  if(provider==='db'&&(!c.departureEpoch||c.departureEpoch<Date.now()-60000||c.departureEpoch>Date.now()+3600000))throw new Error('DB-Live-Abfrage nur für bevorstehende Abfahrten innerhalb einer Stunde.')
  const result=await searchStations(provider,c.from)
@@ -38,14 +43,15 @@ async function load(){
  }catch(e){if(id===generation)message.value=e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.'}
  finally{if(id===generation)busy.value=false}
 }
-function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:props.country==='DE'?'Europe/Berlin':'Europe/London'}).format(new Date(v)):'–'}
+function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:providerChoice.value==='db'?'Europe/Berlin':'Europe/London'}).format(new Date(v)):'–'}
 </script>
 <template>
-<div v-if="supported" class="live-hint" @click.stop>
+<div class="live-hint" @click.stop>
+<label v-if="!['DE','GB','UK'].includes(countryCode)">Verkehrsanbieter ({{countryCode || 'Reiseland unbekannt'}})<select v-model="manualProvider"><option value="">Bitte auswählen</option><option value="db">Deutschland – DB</option><option value="tfl">London – TfL</option></select></label>
 <button type="button" :disabled="busy" @click="load">{{busy?'Live-Daten werden geladen …':'Live-Daten prüfen'}}</button>
 <small v-if="message" role="status">{{message}}</small>
 <template v-if="rows.length">
-<small>{{country==='DE'?'DB · Zugeordnete Verbindung':'TfL · Passende Ankunftsprognosen, keine Zugzuordnung'}}</small>
+<small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Passende Ankunftsprognosen, keine Zugzuordnung'}}</small>
 <small v-for="m in rows" :key="m.id">{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · Gleis/Bahnsteig {{m.platform}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
 <small>Stand {{clock(updated)}} Uhr · Momentaufnahme</small>
 </template></div>
