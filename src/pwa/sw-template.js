@@ -6,7 +6,7 @@ self.addEventListener('install', event => event.waitUntil((async () => {
   await cache.addAll(SHELL.map(url => new Request(new URL(url, self.location.origin).href, {cache:'reload'})));
   await Promise.allSettled(CDN.map(async url => {const response=await fetch(url);if(response.ok)await cache.put(url,response)}));
 })()));
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('activate', event => event.waitUntil((async () => { await self.clients.claim(); const keys = await caches.keys(); await Promise.all(keys.filter(key => key.startsWith('travel-planner-v3-shell-') && key !== CACHE).map(key => caches.delete(key))); })()));
 self.addEventListener('message', event => {if(event.data?.type==='SKIP_WAITING')self.skipWaiting()});
 self.addEventListener('fetch', event => {
   const request=event.request, url=new URL(request.url);

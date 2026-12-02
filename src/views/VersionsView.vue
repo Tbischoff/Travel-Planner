@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.2 · Dezember 2026', changes: ['Automatische Update-Prüfung beim Öffnen einer Reise.', 'Anzeige der verfügbaren Version und robustere Aktivierung.', 'Bereinigung alter App-Shell-Caches; Offline-Reisedaten bleiben unberührt.', 'Erweiterte PWA-Icons.'] },
   { title: 'v3.0.0-beta.1 · Dezember 2026', changes: ['Installierbare PWA mit Graphite-Kompass.', 'Service Worker und integrierte App-Updates.', 'Zentrale Versionsnummer aus package.json.'] },
   { title: 'v3.0.0-dev · Dezember 2026', changes: ['Werkzeuge neu gestaltet; Versionsinformationen innerhalb der App.', 'Manuelle Suche nach neuen Builds.', 'Reisewechsel während der Offline-Vorbereitung; gespeicherte Daten bleiben erhalten.', 'Reiseübersicht mit Filtern und lokalem Offline-Status.'] },
   { title: 'v3.0.0-dev · November 2026', changes: ['Kartenansicht und Filtermenü überarbeitet.', 'Heute-Ansicht mit Wetter, Handlungsempfehlungen und direkter Navigation.', 'Tagesrouten zwischen Stopps, Zeitprognose und Konflikthinweise.', 'Offline-Karten und vorbereitete Tagesrouten.'] },
