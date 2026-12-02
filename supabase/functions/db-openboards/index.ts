@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
     const id=Deno.env.get("DB_CLIENT_ID"),key=Deno.env.get("DB_API_KEY");
     if(!id || !key) return json({error:"DB-Secrets fehlen."},500);
     const now=Date.now();
-    const response=await fetch(API+"/"+action,{method:"POST",headers:{"DB-Client-ID":id,"DB-Api-Key":key,"Content-Type":"application/json","Accept":"application/vnd.de.db.ris+json"},body:JSON.stringify({stopPlaceOrStation:{evaNumbers:[eva],boardConfigurations:["NONE"]},timeWindow:{timeStart:new Date(now).toISOString(),timeEnd:new Date(now+minutes*60000).toISOString()},languages:["deu"],noCancellations:false}),signal:AbortSignal.timeout(12000)});
+    const response=await fetch(API+"/"+action,{method:"POST",headers:{"DB-Client-ID":id,"DB-Api-Key":key,"Content-Type":"application/json","Accept":"*/*"},body:JSON.stringify({stopPlaceOrStation:{evaNumbers:[eva],boardConfigurations:["NONE"]},timeWindow:{timeStart:new Date(now).toISOString(),timeEnd:new Date(now+minutes*60000).toISOString()},languages:["deu"],noCancellations:false}),signal:AbortSignal.timeout(12000)});
     if(!response.ok) return json({error:"DB OpenBoards HTTP "+response.status,upstreamStatus:response.status},response.status===429?429:502);
     const board=await response.json();
     if(!Array.isArray(board?.[action])) return json({error:"Unerwartetes DB-Antwortformat."},502);
