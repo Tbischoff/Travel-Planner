@@ -1,3 +1,4 @@
+import { parseTflRouteSequence, type TflRouteSequence } from './match'
 import { supabase } from '../supabase/client'
 import type { Provider, Station, Movement, LineNotice } from './model'
 import { dbStations, tflStations, dbMovements, tflMovements, tflNotices } from './normalize'
@@ -93,4 +94,18 @@ export async function tflLineStops(lineId:string):Promise<Station[]>{
   stations.push({provider:'tfl',id,name:s.commonName,evaNumbers:[],stopLetter:typeof s.stopLetter==='string'?s.stopLetter:'',modes,lines:[lineId],latitude:typeof s.lat==='number'&&Number.isFinite(s.lat)?s.lat:null,longitude:typeof s.lon==='number'&&Number.isFinite(s.lon)?s.lon:null})
  }
  return [...new Map(stations.map(s=>[s.id,s])).values()]
+}
+
+const routeSequences = new Map<string,{until:number;promise:Promise<TflRouteSequence>}>()
+export async function tflRouteSequence(lineId:string,direction:'inbound'|'outbound'):Promise<TflRouteSequence>{
+ const key=lineId+':'+direction
+ const cached=routeSequences.get(key)
+ if(cached&&cached.until>Date.now())return cached.promise
+ const promise=request('tfl-live',{action:'line-route',lineId,direction},'tfl','line-route').then(data=>{
+  const result=parseTflRouteSequence(data.result,direction)
+  if(!result.routes.length)throw new Error('Keine geordneten TfL-Strecken verfügbar.')
+  return result
+ })
+ routeSequences.set(key,{until:Date.now()+3600000,promise})
+ try{return await promise}catch(e){if(routeSequences.get(key)?.promise===promise)routeSequences.delete(key);throw e}
 }
