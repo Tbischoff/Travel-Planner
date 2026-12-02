@@ -1,5 +1,5 @@
 
-const APP_VERSION = "v2.8.2";
+const APP_VERSION = "v2.8.3";
 
 
 function syncVersionLabels() {
