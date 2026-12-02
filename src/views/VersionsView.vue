@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.5.1 · Dezember 2026', changes: ['Offline-Vorbereitung bekannter Strecken auch bei dynamischem Start-/Zielpunkt; separater Teilstatus und Hinweis.'] },
   { title: 'v3.0.0-beta.5 · Dezember 2026', changes: ['Lokale Speicherung der Start-/Zieloptionen je Reisetag.', 'Offline-Routen mit festen Start- und Zielorten; dynamischer Standort benötigt Online-Routing.', 'Erweiterte Streckenmetriken und Aktualisierung der Offline-Routensignatur.'] },
   { title: 'v3.0.0-beta.4 · Dezember 2026', changes: ['Individuelle Start- und Zielorte je Reisetag mit Supabase-Speicherung und Online-Routing.'] },
   { title: 'v3.0.0-beta.3 · Dezember 2026', changes: ['Ein gemeinsamer Button für Update-Suche und Installation mit statusabhängiger Beschriftung.'] },

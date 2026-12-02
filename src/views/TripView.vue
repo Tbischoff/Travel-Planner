@@ -1083,7 +1083,8 @@ function plannedLegMetric(stopId: string): RouteLegMetric | undefined {
   if (!id || index < 1) return undefined
   const saved = loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === 'auto' && row.planSignature === offlinePlanSignature(selectedDay.value))
   const offset = fixedAnchor('start',selectedDay.value) ? 1 : 0
-  const metric = saved?.metrics?.length === routeAgendaStops.value.length - 1 ? saved.metrics[index - 1 + offset] : undefined
+  const knownLegCount = routeAgendaStops.value.length - 1 - Number(routeStart.value === 'location') - Number(routeEnd.value === 'location')
+  const metric = saved?.metrics?.length === knownLegCount ? saved.metrics[index - 1 + offset] : undefined
   return metric && Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0 ? metric : undefined
 }
 function agendaLegMetric(index: number): RouteLegMetric | undefined {
@@ -1091,7 +1092,10 @@ function agendaLegMetric(index: number): RouteLegMetric | undefined {
   const to = routeAgendaStops.value[index + 1]?.stop
   if (from && to) return plannedLegMetric(to.id)
   if (!offlineVisible.value && routeVisible.value && !routeBusy.value) return transitMetrics.value[index]
-  if (offlineVisible.value) return forecastLegMetrics.value[index]
+  if (offlineVisible.value) {
+    if ((routeStart.value === 'location' && index === 0) || (routeEnd.value === 'location' && index === routeAgendaStops.value.length - 2)) return undefined
+    return forecastLegMetrics.value[index - Number(routeStart.value === 'location')]
+  }
   return undefined
 }
 const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
@@ -1100,7 +1104,7 @@ const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
   if (!id) return []
   const saved = loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === routeMode.value && row.planSignature === offlinePlanSignature(selectedDay.value))
   if (!saved) return []
-  if (saved.metrics?.length === routeAgendaStops.value.length - 1) return saved.metrics
+  if (saved.metrics?.length === routeAgendaStops.value.length - 1 - Number(routeStart.value === 'location') - Number(routeEnd.value === 'location')) return saved.metrics
   if (routeStart.value !== 'first' || routeEnd.value !== 'last') return []
   if (routeMode.value !== 'walking') return []
   const stops = dayStops.value.map(stopCoordinates)
@@ -1385,8 +1389,8 @@ const offlineRouteDayStatus = computed(() => {
     const count = stops.length
     const located = stops.filter(stop => stop.lat != null && stop.lng != null && Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lng))).length
     const row = saved.find(row => row.day === day.day_date && row.mode === 'auto')
-    const ready = !dynamic && !missing && count >= 2 && located === count && row?.planSignature === offlinePlanSignature(day.day_date) && row.metrics?.length === count - 1 && row.segments.length === count - 1 && row.segments.every(segment => segment.coordinates.length > 1) && row.metrics.every(metric => Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0)
-    return { date: day.day_date, count, ready, status: dynamic ? 'Aktueller Standort benötigt Online-Route' : missing ? 'Start-/Zielort fehlt' : located < count ? 'Koordinaten fehlen' : count < 2 ? 'Keine Strecke erforderlich' : ready ? 'Aktuell' : row ? 'Veraltet oder unvollständig' : 'Noch nicht gespeichert' }
+    const ready = !missing && count >= 2 && located === count && row?.planSignature === offlinePlanSignature(day.day_date) && row.metrics?.length === count - 1 && row.segments.length === count - 1 && row.segments.every(segment => segment.coordinates.length > 1) && row.metrics.every(metric => Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0)
+    return { date: day.day_date, count, ready, partial: dynamic && ready, status: missing ? 'Start-/Zielort fehlt' : located < count ? 'Koordinaten fehlen' : count < 2 ? (dynamic ? 'Nur dynamischer Abschnitt' : 'Keine Strecke erforderlich') : ready ? (dynamic ? 'Teilweise bereit · Standort online' : 'Aktuell') : row ? 'Veraltet oder unvollständig' : 'Noch nicht gespeichert' }
   })
 })
 async function prepareOfflineDayRoutes(onlyMissing = false) {
@@ -1408,7 +1412,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
           .map(activity => ({ id: 'activity:' + activity.id, name: activity.name, lat: Number(activity.latitude), lng: Number(activity.longitude), order: activity.planned_order || 999999, start: activity.start_time, end: activity.end_time }))
       ].filter(point => Number.isFinite(point.lat) && Number.isFinite(point.lng))
         .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'de'))
-      if (['start','end'].some(r => { const role = r as 'start' | 'end'; const mode = storedAnchorMode(role,day.day_date); return mode === 'location' || (['hotel','place'].includes(mode) && !fixedAnchor(role,day.day_date)) })) { skipped++; continue }
+      if (['start','end'].some(r => { const role = r as 'start' | 'end'; const mode = storedAnchorMode(role,day.day_date); return ['hotel','place'].includes(mode) && !fixedAnchor(role,day.day_date) })) { skipped++; continue }
       for (const role of ['start','end'] as const) { const p = fixedAnchor(role,day.day_date); if (!p) continue; const point = { id: 'anchor:' + role + ':' + p.id, name: p.name, lat: Number(p.latitude), lng: Number(p.longitude), order: role === 'start' ? -1 : 1000000, start: null, end: null }; if (role === 'start') stops.unshift(point); else stops.push(point) }
       if (stops.length < 2 || stops.length > 24) { skipped++; continue }
       const signature = offlinePlanSignature(day.day_date)
@@ -1503,7 +1507,8 @@ function renderOfflineRoute(map: any) {
   if (!routeVisible.value) { if (offlineVisible.value) { transitConnections.value = []; transitMetrics.value = [] }; return }
   const id = trips.currentTrip?.id
   if (!id) return
-  if (routeStart.value === 'location' || routeEnd.value === 'location') { offlineRouteNotice.value = 'Eine Route vom oder zum aktuellen Standort benötigt eine Online-Berechnung.'; transitMetrics.value = []; transitConnections.value = []; return }
+  const dynamicStart = routeStart.value === 'location'
+  const dynamicEnd = routeEnd.value === 'location'
   const rows = loadOfflineRoutes(id)
   const selected = rows.find(row => row.day === selectedDay.value && row.mode === routeMode.value)
   if (!selected || selected.planSignature !== offlinePlanSignature(selectedDay.value)) {
@@ -1512,8 +1517,9 @@ function renderOfflineRoute(map: any) {
     offlineRouteNotice.value = selected ? 'Die gespeicherte Offline-Route ist nach einer Änderung der Tagesplanung veraltet. Bitte online aktualisieren.' : 'Für ' + (routeMode.value === 'auto' ? 'Kombi' : routeMode.value === 'transit' ? 'ÖPNV' : 'Fuß') + ' ist an diesem Tag keine Offline-Route gespeichert. Bitte diese Route vorher online berechnen.'
     return
   }
-  transitConnections.value = selected.connections || []
+  transitConnections.value = (selected.connections || []).map(c => ({ ...c, section: c.section + (dynamicStart ? 1 : 0) }))
   transitMetrics.value = selected.metrics || []
+  if (dynamicStart || dynamicEnd) offlineRouteNotice.value = 'Teilweise bereit: bekannte Strecken sind offline verfügbar. Der Abschnitt vom oder zum aktuellen Standort benötigt Internet.'
   for (const [index, segment] of selected.segments.entries()) {
     const sourceId = 'offline-route-' + index
     map.addSource(sourceId, { type: 'geojson', data: {
@@ -3958,8 +3964,8 @@ onUnmounted(() => {
 <section class="backup-export-panel">
             <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
             <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>
-            <p class="tools-status">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}</p>
-            <details class="tools-day-details"><summary>Tagesrouten im Detail</summary><div v-for="day in offlineRouteDayStatus" :key="day.date" class="offline-day-row"><span :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div><strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small v-if="!day.ready && offlineDayErrors[day.date]" class="offline-day-warn">{{ offlineDayErrors[day.date] }}</small></div><small :class="day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready ? 'Bereit' : day.status }}</small></div></details><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
+            <p class="tools-status">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready && !day.partial).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}<span v-if="offlineRouteDayStatus.some(day => day.partial)"> · {{ offlineRouteDayStatus.filter(day => day.partial).length }} teilweise bereit</span></p>
+            <details class="tools-day-details"><summary>Tagesrouten im Detail</summary><div v-for="day in offlineRouteDayStatus" :key="day.date" class="offline-day-row"><span :class="day.partial ? 'offline-day-warn' : day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.partial ? '!' : day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div><strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small v-if="!day.ready && offlineDayErrors[day.date]" class="offline-day-warn">{{ offlineDayErrors[day.date] }}</small></div><small :class="day.partial ? 'offline-day-warn' : day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready && !day.partial ? 'Bereit' : day.status }}</small></div></details><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
             <button type="button" class="place-sort-button tools-primary" :disabled="offlineBusy || offlineRoutesBusy" @click="updateOfflineData">{{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}</button>
             <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="prepareOfflineDayRoutes(true)">Nur Tagesrouten aktualisieren</button><button v-if="offlineReady" type="button" class="place-sort-button tools-danger" :disabled="offlineBusy" @click="removeOfflinePackage">Offline-Karte entfernen</button>
             <p v-if="offlineBusy || offlineRoutesBusy" role="status">{{ offlineRoutesBusy ? offlineRoutesProgress : offlineStatus }}</p>
