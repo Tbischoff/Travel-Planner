@@ -868,7 +868,7 @@ type NearbySuggestion = { place: TripPlace; distanceKm: number; status: string; 
 const nearbySuggestions = computed<NearbySuggestion[]>(() => {
   void openingClockTick.value
   const origin = userLocation.value
-  if (!origin || !todayIsTripDay.value) return []
+  if (!origin || !todayIsTripDay.value || todayPreview.value) return []
   const radius = Math.PI / 180
   return places.value
     .filter(place => !place.visited && place.category !== 'hotel' && (!place.planned_day || place.planned_day === selectedDay.value) && place.latitude != null && place.longitude != null)
@@ -882,7 +882,7 @@ const nearbySuggestions = computed<NearbySuggestion[]>(() => {
       const detail = openingDetail(place.opening_hours, trips.currentTrip?.destination, todayPreview.value ? selectedDay.value : undefined, todayPreview.value ? place.start_time || '12:00' : undefined)
       return { place, distanceKm, status: detail.status, openingLabel: detail.label, rank: detail.rank }
     })
-    .filter(item => Number.isFinite(item.distanceKm))
+    .filter(item => Number.isFinite(item.distanceKm) && item.distanceKm <= 5)
     .sort((a, b) => a.rank - b.rank || a.distanceKm - b.distanceKm)
     .slice(0, 3)
 })
@@ -1099,11 +1099,10 @@ const routeAgendaStops = computed(() => {
 
 function dayScheduleTimestamp(clock: string | null | undefined): number | null {
   if (!clock || !/^\d{1,2}:\d{2}/.test(clock) || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDay.value)) return null
-  const [year, month, day] = selectedDay.value.split('-').map(Number)
   const [hour, minute] = clock.split(':').map(Number)
   if (hour > 23 || minute > 59) return null
-  const date = new Date(year, month - 1, day, hour, minute)
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date.getTime() : null
+  const date = tripWallTime(selectedDay.value,clock)
+  return Number.isFinite(date.getTime()) ? date.getTime() : null
 }
 // Offline forecasts use saved per-leg durations where available; older walking
 // packages receive a conservative straight-line estimate, never live transit data.
@@ -1340,14 +1339,35 @@ function plannedTransitTime(clock: string | null | undefined): Date | null {
   const [year, month, day] = selectedDay.value.split('-').map(Number)
   const [hour, minute] = clock.split(':').map(Number)
   if (!year || !month || !day || hour == null || minute == null || hour > 23 || minute > 59) return null
-  const value = new Date(year, month - 1, day, hour, minute)
+  const value = tripWallTime(selectedDay.value,clock)
   const delta = value.getTime() - Date.now()
   return delta >= -7 * 86400000 && delta <= 100 * 86400000 ? value : null
+}
+function transitTimeZone(): string | undefined {
+  const country=destinationCountry.value.trim().toUpperCase()
+  if (['GB','UK'].includes(country)) return 'Europe/London'
+  if (country==='DE') return 'Europe/Berlin'
+  return undefined
+}
+function tripWallTime(day:string,clock:string): Date {
+  const [year,month,date]=day.split('-').map(Number)
+  const [hour,minute]=clock.split(':').map(Number)
+  const zone=transitTimeZone()
+  if(!zone)return new Date(year,month-1,date,hour,minute)
+  const wall=Date.UTC(year,month-1,date,hour,minute)
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  let epoch=wall
+  for(let i=0;i<3;i++){
+    const parts=Object.fromEntries(fmt.formatToParts(new Date(epoch)).map(p=>[p.type,p.value]))
+    const observed=Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day),Number(parts.hour),Number(parts.minute))
+    epoch+=wall-observed
+  }
+  return new Date(epoch)
 }
 function transitClock(value?: Date | string): string {
   if (!value) return ''
   const date = value instanceof Date ? value : new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(date)
+  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: transitTimeZone() }).format(date)
 }
 function transitIcon(type?: string): string {
   const value = (type || '').toUpperCase()
@@ -1530,7 +1550,7 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
                 request.transitPreference = { allowedTransitModes: ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'], routingPreference: 'FEWER_TRANSFERS' }
                 const clock = to.start || to.end || from.end || from.start
                 if (clock && /^\d{1,2}:\d{2}/.test(clock)) {
-                  const planned = new Date(day.day_date + 'T' + clock.slice(0, 5) + ':00')
+                  const planned = tripWallTime(day.day_date,clock)
                   if (Number.isFinite(planned.getTime()) && planned.getTime() > Date.now()) {
                     if (to.start || to.end) request.arrivalTime = planned
                     else request.departureTime = planned
@@ -2383,7 +2403,7 @@ function updateNavigationProgress(position: RoutePoint, accuracy: number) {
   navigationDynamicZoom()
 }
 const navigationTransitSteps = ref<{ line: string; direction: string; from: string; to: string; time: string }[]>([])
-const navigationTransitItinerary = ref<{ type: 'walk' | 'transit'; label: string; description: string; time: string; endMeters: number; departureTimeMs?: number; arrivalTimeMs?: number; nextTransitStop?: string; liveConnection?: {line:string;from:string;headsign:string;departureEpoch?:number;position?:{lat:number;lng:number};vehicleType?:string} }[]>([])
+const navigationTransitItinerary = ref<{ type: 'walk' | 'transit'; label: string; description: string; time: string; endMeters: number; departureTimeMs?: number; arrivalTimeMs?: number; nextTransitStop?: string; liveConnection?: {line:string;from:string;to?:string;headsign:string;departureEpoch?:number;position?:{lat:number;lng:number};vehicleType?:string} }[]>([])
 const navigationCurrentTransitIndex = computed(() => {
   const index = navigationTransitItinerary.value.findIndex(step => navigationProgressMeters.value < step.endMeters - 12)
   return index < 0 ? Math.max(0, navigationTransitItinerary.value.length - 1) : index
@@ -2649,13 +2669,13 @@ async function updateNavigationRouteV3(force = false) {
       const endMeters = totalStepsDistance ? totalPath * itineraryMeters / totalStepsDistance : totalPath
       const details = step.transitDetails
       if (details) {
-        const clock = (value?: string | Date) => value ? new Date(value).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''
+        const clock = transitClock
         itinerary.push({
           type: 'transit',
           label: (details.transitLine?.shortName || details.transitLine?.name || 'ÖPNV') + (details.headsign ? ' Richtung ' + details.headsign : ''),
           description: (details.departureStop?.name || 'Einstieg') + ' → ' + (details.arrivalStop?.name || 'Ausstieg'),
           time: [clock(details.departureTime), clock(details.arrivalTime)].filter(Boolean).join('–'),
-          liveConnection: {position:transitStopPosition(details.departureStop?.location),vehicleType:details.transitLine?.vehicle?.vehicleType || details.transitLine?.vehicle?.type,line:details.transitLine?.shortName || details.transitLine?.name || '',from:details.departureStop?.name || '',headsign:details.headsign || '',departureEpoch:details.departureTime ? new Date(details.departureTime).getTime() : undefined},
+          liveConnection: {position:transitStopPosition(details.departureStop?.location),vehicleType:details.transitLine?.vehicle?.vehicleType || details.transitLine?.vehicle?.type,line:details.transitLine?.shortName || details.transitLine?.name || '',from:details.departureStop?.name || '',to:details.arrivalStop?.name || '',headsign:details.headsign || '',departureEpoch:details.departureTime ? new Date(details.departureTime).getTime() : undefined},
           departureTimeMs: details.departureTime ? new Date(details.departureTime).getTime() : undefined,
           arrivalTimeMs: details.arrivalTime ? new Date(details.arrivalTime).getTime() : undefined,
           endMeters,
@@ -2705,7 +2725,7 @@ async function updateNavigationRouteV3(force = false) {
     for (const leg of route.legs || []) for (const step of leg.steps || []) {
       const details = step.transitDetails
       if (!details) continue
-      const clock = (value?: string | Date) => value ? new Date(value).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''
+      const clock = transitClock
       transitSteps.push({ line: details.transitLine?.shortName || details.transitLine?.name || 'ÖPNV', direction: details.headsign || '', from: details.departureStop?.name || '', to: details.arrivalStop?.name || '', time: [clock(details.departureTime), clock(details.arrivalTime)].filter(Boolean).join('–') })
     }
     navigationTransitSteps.value = transitSteps
@@ -3957,7 +3977,7 @@ onUnmounted(() => {
             <p v-else class="muted">{{ weatherError || 'Für diesen Reisetag liegt noch keine Vorhersage vor (maximal 16 Tage im Voraus).' }}</p>
           </section>
 
-          <section v-if="activeTab === 'today' && todayIsTripDay" class="today-nearby" aria-label="In meiner Nähe">
+          <section v-if="activeTab === 'today' && todayIsTripDay && !todayPreview" class="today-nearby" aria-label="In meiner Nähe">
             <div class="today-nearby__heading"><strong>📍 In meiner Nähe</strong><span>Spontane Optionen rund um deinen Standort</span></div>
             <template v-if="!userLocation">
               <p class="muted">Aktiviere deinen Standort, um nahe Orte zu entdecken.</p>
@@ -3970,7 +3990,7 @@ onUnmounted(() => {
                 <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
               </button>
             </template>
-            <p v-else class="muted">Keine unbesuchten Orte in der Nähe für diesen Reisetag verfügbar.</p>
+            <p v-else class="muted">Keine unbesuchten Orte im Umkreis von 5 km verfügbar.</p>
           </section>
 
           <div v-if="activeTab === 'plan'" class="places-panel__toolbar">
