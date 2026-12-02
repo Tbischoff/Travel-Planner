@@ -8848,7 +8848,7 @@ function getFilteredPlaces() {
   return placesData.places.filter(place => {
     const saved = state.places[place.id] || {};
     const isAccommodation = place.category === "hotel";
-    if (!isAccommodation && !activeCategories.has(place.category)) return false;
+    if (!activeCategories.has(place.category)) return false;
     if (localOnly && !place.localTip) return false;
     if (unvisitedOnly && saved.visited) return false;
 
