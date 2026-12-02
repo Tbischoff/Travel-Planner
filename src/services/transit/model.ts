@@ -1,4 +1,4 @@
 export type Provider = 'db' | 'tfl'
-export interface Station { provider: Provider; id: string; name: string; evaNumbers: string[]; stopLetter?: string; modes: string[]; latitude: number | null; longitude: number | null }
+export interface Station { provider: Provider; id: string; name: string; evaNumbers: string[]; stopLetter?: string; lines?: string[]; modes: string[]; latitude: number | null; longitude: number | null }
 export interface Movement { provider: Provider; id: string; stationId: string; kind: 'arrival' | 'departure'; line: string; lineId?: string; direction?: string; towards?: string; mode: string; origin: string; destination: string; scheduled: string | null; expected: string | null; delayMinutes: number | null; platform: string | null; scheduledPlatform: string | null; cancelled: boolean | null; freshness: 'scheduled' | 'prediction' | 'actual' | 'unknown'; retrievedAt: string; expiresAt: string | null }
 export interface LineNotice { provider: Provider; retrievedAt: string; lineId: string; line: string; mode: string; severity: number | null; status: string; reason: string; periods: {from: string; to: string; active: boolean | null}[] }

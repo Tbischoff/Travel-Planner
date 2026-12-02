@@ -1,5 +1,5 @@
 import type { Movement, Station } from './model'
-export interface PlannedConnection { line: string; from: string; headsign: string; departureEpoch?: number }
+export interface PlannedConnection { line: string; from: string; headsign: string; departureEpoch?: number; position?: {lat:number;lng:number}; vehicleType?: string }
 const key=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'')
 export function exactStations(name:string, stations:Station[]):Station[]{
  const k=key(name)
@@ -38,4 +38,24 @@ export function tflSearchTerms(name:string):string[]{
 export function tflStationMatches(name:string,stations:Station[]):Station[]{
  const k=tflNameKey(name)
  return k?stations.filter(s=>tflNameKey(s.name)===k):[]
+}
+
+export function tflLineKey(s:string):string{return key(s).replace(/line$/,'')}
+export function stopDistance(position:{lat:number;lng:number},s:Station):number{
+ if(s.latitude===null||s.longitude===null)return Infinity
+ const rad=Math.PI/180
+ const a=Math.sin((s.latitude-position.lat)*rad/2)**2+Math.cos(position.lat*rad)*Math.cos(s.latitude*rad)*Math.sin((s.longitude-position.lng)*rad/2)**2
+ return 6371000*2*Math.asin(Math.sqrt(Math.min(1,a)))
+}
+export function rankNearbyStops(c:PlannedConnection,stations:Station[]){
+ const letter=tflStopLetter(c.from),mode=letter||/BUS/i.test(c.vehicleType??'')?'bus':/SUBWAY|METRO/i.test(c.vehicleType??'')?'tube':''
+ return stations.map(station=>{
+ const distance=c.position?stopDistance(c.position,station):Infinity
+ const sameName=tflNameKey(c.from)===tflNameKey(station.name)
+ const sameLetter=!letter||station.stopLetter?.toUpperCase()===letter
+ const sameLine=!!station.lines?.some(l=>tflLineKey(l)===tflLineKey(c.line))
+ const sameMode=!mode||station.modes.includes(mode)
+ const eligible=distance<=150&&sameName&&sameLetter&&sameLine&&sameMode
+ return {station,distance,sameName,sameLetter,sameLine,sameMode,eligible}
+ }).sort((a,b)=>a.distance-b.distance)
 }

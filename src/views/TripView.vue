@@ -900,10 +900,16 @@ function focusTodayStop(stop: DayStop) {
 // Planned routes keep the day-stop order. Transit uses one Google Routes request per leg.
 type RoutePoint = { lat: number; lng: number }
 type RoutesPolyline = { setMap: (map: MapInstance | null) => void }
-type TransitDetails = { transitLine?: { shortName?: string; name?: string; vehicle?: { type?: string } }; headsign?: string; departureStop?: { name?: string }; arrivalStop?: { name?: string }; departureTime?: Date | string; arrivalTime?: Date | string; stopCount?: number }
+type TransitStopLocation = { lat?: number | (()=>number); lng?: number | (()=>number) }
+function transitStopPosition(location?:TransitStopLocation):{lat:number;lng:number}|undefined {
+ const lat=typeof location?.lat==='function'?location.lat():location?.lat
+ const lng=typeof location?.lng==='function'?location.lng():location?.lng
+ return typeof lat==='number'&&typeof lng==='number'&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?{lat,lng}:undefined
+}
+type TransitDetails = { transitLine?: { shortName?: string; name?: string; vehicle?: { type?: string; vehicleType?:string } }; headsign?: string; departureStop?: { name?: string; location?: TransitStopLocation }; arrivalStop?: { name?: string }; departureTime?: Date | string; arrivalTime?: Date | string; stopCount?: number }
 type TransitStep = { transitDetails?: TransitDetails; distanceMeters?: number; instructions?: string; navigationInstruction?: { instructions?: string } }
 type TransitLeg = { steps?: TransitStep[] }
-type TransitConnection = { departureEpoch?: number; section: number; fromStop: string; toStop: string; line: string; icon: string; headsign: string; from: string; to: string; departure: string; arrival: string; stops: number }
+type TransitConnection = { position?: {lat:number;lng:number}; vehicleType?:string; departureEpoch?: number; section: number; fromStop: string; toStop: string; line: string; icon: string; headsign: string; from: string; to: string; departure: string; arrival: string; stops: number }
 type ComputedRoute = { legs?: TransitLeg[]; path?: RoutePoint[]; distanceMeters?: number; durationMillis?: number; createPolylines: (options: { polylineOptions: Record<string, unknown> }) => RoutesPolyline[] }
 type RoutesClass = { computeRoutes: (request: Record<string, unknown>) => Promise<{ routes?: ComputedRoute[] }> }
 const routeStart = ref<'location' | 'first' | 'hotel' | 'place'>('first')
@@ -1329,7 +1335,9 @@ function extractOfflineTransitConnections(segments: ComputedRoute[], stopNames: 
       fromStop: stopNames[section] || 'Start',
       toStop: stopNames[section + 1] || 'Ziel',
       line: line?.shortName || line?.name || 'ÖPNV',
-      icon: transitIcon(line?.vehicle?.type),
+      icon: transitIcon(line?.vehicle?.vehicleType || line?.vehicle?.type),
+      position: transitStopPosition(details.departureStop?.location),
+      vehicleType: line?.vehicle?.vehicleType || line?.vehicle?.type,
       headsign: details.headsign || '',
       from: details.departureStop?.name || '',
       to: details.arrivalStop?.name || '',
@@ -1812,7 +1820,9 @@ async function showWalkingRoute() {
             fromStop: stopNames[section] || 'Start',
             toStop: stopNames[section + 1] || 'Ziel',
             line: line?.shortName || line?.name || 'ÖPNV',
-            icon: transitIcon(line?.vehicle?.type),
+            icon: transitIcon(line?.vehicle?.vehicleType || line?.vehicle?.type),
+      position: transitStopPosition(details.departureStop?.location),
+      vehicleType: line?.vehicle?.vehicleType || line?.vehicle?.type,
             headsign: details.headsign || '',
             from: details.departureStop?.name || '',
             to: details.arrivalStop?.name || '',
@@ -2319,7 +2329,7 @@ function updateNavigationProgress(position: RoutePoint, accuracy: number) {
   navigationDynamicZoom()
 }
 const navigationTransitSteps = ref<{ line: string; direction: string; from: string; to: string; time: string }[]>([])
-const navigationTransitItinerary = ref<{ type: 'walk' | 'transit'; label: string; description: string; time: string; endMeters: number; departureTimeMs?: number; arrivalTimeMs?: number; nextTransitStop?: string; liveConnection?: {line:string;from:string;headsign:string;departureEpoch?:number} }[]>([])
+const navigationTransitItinerary = ref<{ type: 'walk' | 'transit'; label: string; description: string; time: string; endMeters: number; departureTimeMs?: number; arrivalTimeMs?: number; nextTransitStop?: string; liveConnection?: {line:string;from:string;headsign:string;departureEpoch?:number;position?:{lat:number;lng:number};vehicleType?:string} }[]>([])
 const navigationCurrentTransitIndex = computed(() => {
   const index = navigationTransitItinerary.value.findIndex(step => navigationProgressMeters.value < step.endMeters - 12)
   return index < 0 ? Math.max(0, navigationTransitItinerary.value.length - 1) : index
@@ -2591,7 +2601,7 @@ async function updateNavigationRouteV3(force = false) {
           label: (details.transitLine?.shortName || details.transitLine?.name || 'ÖPNV') + (details.headsign ? ' Richtung ' + details.headsign : ''),
           description: (details.departureStop?.name || 'Einstieg') + ' → ' + (details.arrivalStop?.name || 'Ausstieg'),
           time: [clock(details.departureTime), clock(details.arrivalTime)].filter(Boolean).join('–'),
-          liveConnection: {line:details.transitLine?.shortName || details.transitLine?.name || '',from:details.departureStop?.name || '',headsign:details.headsign || '',departureEpoch:details.departureTime ? new Date(details.departureTime).getTime() : undefined},
+          liveConnection: {position:transitStopPosition(details.departureStop?.location),vehicleType:details.transitLine?.vehicle?.vehicleType || details.transitLine?.vehicle?.type,line:details.transitLine?.shortName || details.transitLine?.name || '',from:details.departureStop?.name || '',headsign:details.headsign || '',departureEpoch:details.departureTime ? new Date(details.departureTime).getTime() : undefined},
           departureTimeMs: details.departureTime ? new Date(details.departureTime).getTime() : undefined,
           arrivalTimeMs: details.arrivalTime ? new Date(details.arrivalTime).getTime() : undefined,
           endMeters,

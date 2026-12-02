@@ -65,3 +65,14 @@ export async function tflStopLetterFor(station:Station):Promise<string>{
  const data=await request('tfl-live',{action:'stop-details',stopId:station.id},'tfl','stop-details')
  return typeof data.result?.stopLetter==='string'?data.result.stopLetter.toUpperCase():''
 }
+
+export async function nearbyTflStops(position:{lat:number;lng:number}):Promise<Station[]>{
+ const data=await request('tfl-live',{action:'nearby',lat:position.lat,lon:position.lng},'tfl','nearby')
+ if(!Array.isArray(data.result?.stopPoints))throw new Error('Ungültige TfL-Umkreissuche.')
+ return data.result.stopPoints.filter((s:any)=>typeof s.id==='string'&&typeof s.commonName==='string').map((s:any)=>({
+ provider:'tfl',id:s.id,name:s.commonName,evaNumbers:[],stopLetter:typeof s.stopLetter==='string'?s.stopLetter:'',
+ modes:Array.isArray(s.modes)?s.modes:[],
+ lines:Array.isArray(s.lines)?s.lines.flatMap((l:any)=>[l.id,l.name].filter((v:unknown)=>typeof v==='string')):[],
+ latitude:typeof s.lat==='number'&&Number.isFinite(s.lat)?s.lat:null,longitude:typeof s.lon==='number'&&Number.isFinite(s.lon)?s.lon:null
+ }))
+}

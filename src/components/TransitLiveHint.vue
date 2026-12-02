@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import {ref,watch,onUnmounted,computed} from 'vue'
-import {searchStations,resolveStops,stationBoard,tflStopLetterFor} from '../services/transit/service'
-import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,type PlannedConnection} from '../services/transit/match'
+import {searchStations,resolveStops,stationBoard,tflStopLetterFor,nearbyTflStops} from '../services/transit/service'
+import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,rankNearbyStops,tflLineKey,type PlannedConnection} from '../services/transit/match'
 import type {Movement,Station} from '../services/transit/model'
 const props=defineProps<{connection:PlannedConnection;country:string}>()
 const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
+const diagnostics=ref<string[]>([])
+const stationCache=new Map<string,{station:Station;until:number}>()
 const manualProvider=ref<'db'|'tfl'|''>('')
 const countryCode=computed(()=>props.country.trim().toUpperCase())
 const providerChoice=computed(()=>countryCode.value==='DE'?'db':countryCode.value==='GB'||countryCode.value==='UK'?'tfl':manualProvider.value)
 watch(()=>props.country,()=>{manualProvider.value=''})
 watch(manualProvider,reset)
 let generation=0
-function reset(){generation++;busy.value=false;message.value='';rows.value=[];updated.value=''}
-watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.headsign,props.connection.departureEpoch],reset)
+function reset(){generation++;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[]}
+watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.headsign,props.connection.departureEpoch,props.connection.position?.lat,props.connection.position?.lng,props.connection.vehicleType],reset)
 onUnmounted(reset)
 async function load(){
  reset();const id=generation;busy.value=true
@@ -30,6 +32,27 @@ async function load(){
   if(stations.length!==1){message.value='Einstiegsstation nicht eindeutig gefunden.';return}
   station=stations[0]
  }else{
+  diagnostics.value.push('Google: '+c.from+' · '+c.line+' · '+c.headsign+' · '+(c.vehicleType||'Verkehrsmittel unbekannt'))
+  const cacheKey=JSON.stringify([c.from,c.line,c.headsign,c.position,c.vehicleType])
+  const cached=stationCache.get(cacheKey)
+  if(c.position){
+   diagnostics.value.push('Google-Haltestellenposition: '+c.position.lat.toFixed(6)+', '+c.position.lng.toFixed(6))
+   if(cached&&cached.until>Date.now()){
+    station=cached.station
+    diagnostics.value.push('Zwischengespeicherte TfL-ID: '+station.id)
+   }else{
+    const nearby=await nearbyTflStops(c.position)
+    if(id!==generation)return
+    const ranked=rankNearbyStops(c,nearby)
+    diagnostics.value.push('Umkreissuche 150 m: '+ranked.length+' Treffer')
+    diagnostics.value.push(...ranked.slice(0,20).map(x=>x.station.name+' · '+x.station.id+' · '+Math.round(x.distance)+' m · Stop '+(x.station.stopLetter||'–')+' · Linien '+(x.station.lines||[]).join(', ')+' · '+(x.eligible?'passend':'nicht eindeutig passend')))
+    const matches=ranked.filter(x=>x.eligible)
+    if(matches.length!==1){message.value='TfL: '+matches.length+' eindeutig passende Haltestellen. Details unter Diagnose.';return}
+    station=matches[0].station
+    stationCache.set(cacheKey,{station,until:Date.now()+15*60000})
+   }
+  }else{
+  diagnostics.value.push('Keine Google-Haltestellenkoordinaten vorhanden; Namenssuche als Rückfall.')
   const terms=tflSearchTerms(c.from)
   const hits:Station[]=[]
   for(const term of terms){
@@ -38,6 +61,7 @@ async function load(){
    hits.push(...result.stations)
    if(tflStationMatches(c.from,hits).length)break
   }
+  diagnostics.value.push(...hits.slice(0,20).map(s=>s.name+' · '+s.id+' · '+s.modes.join(', ')))
   const exact=[...new Map(tflStationMatches(c.from,hits).map(s=>[s.id,s])).values()]
   const letter=tflStopLetter(c.from)
   const pool:Station[]=[]
@@ -59,13 +83,20 @@ async function load(){
   }
   if(candidates.length!==1){message.value='TfL-Einstiegsstation nicht eindeutig gefunden. Bitte Live-Fahrplan unter Werkzeuge nutzen.';return}
   station=candidates[0]
+  }
+  diagnostics.value.push('Gewählte TfL-ID: '+station.id+' · '+station.name)
  }
  const board=await stationBoard(station,provider==='db'?'departure':'arrival')
  if(id!==generation)return
  if(provider==='db'){const m=matchDbConnection(c,board.filter(m=>station.evaNumbers.includes(m.stationId)));rows.value=m?[m]:[]}
- else rows.value=tflCandidates(c,station.id,board).slice(0,3)
+ else {
+  const lineRows=board.filter(m=>[m.line,m.lineId??''].some(v=>tflLineKey(v)===tflLineKey(c.line)))
+  diagnostics.value.push('Ankünfte gesamt: '+board.length+' · passende Linie: '+lineRows.length)
+  diagnostics.value.push(...lineRows.slice(0,20).map(m=>m.line+' → '+m.destination+' · '+(m.expected||'–')+' · '+(m.platform||'–')+' · ID '+m.stationId))
+  rows.value=tflCandidates(c,station.id,board).slice(0,3)
+ }
  updated.value=new Date().toISOString()
- if(!rows.value.length)message.value='Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
+ if(!rows.value.length)message.value=provider==='tfl'?'Haltestelle erkannt, aber aktuell keine eindeutig passende Ankunftsprognose. Siehe Diagnose.':'Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
  }catch(e){if(id===generation)message.value=e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.'}
  finally{if(id===generation)busy.value=false}
 }
@@ -76,6 +107,7 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
 <label v-if="!['DE','GB','UK'].includes(countryCode)">Verkehrsanbieter ({{countryCode || 'Reiseland unbekannt'}})<select v-model="manualProvider"><option value="">Bitte auswählen</option><option value="db">Deutschland – DB</option><option value="tfl">London – TfL</option></select></label>
 <button type="button" :disabled="busy" @click="load">{{busy?'Live-Daten werden geladen …':'Live-Daten prüfen'}}</button>
 <small v-if="message" role="status">{{message}}</small>
+<details v-if="diagnostics.length"><summary>Diagnose der Live-Daten</summary><small v-for="(entry,i) in diagnostics" :key="i" style="overflow-wrap:anywhere">{{entry}}</small></details>
 <template v-if="rows.length">
 <small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Aktuelle Ankunftsprognosen, nicht für den geplanten Reisetag'}}</small>
 <small v-for="m in rows" :key="m.id">{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · Gleis/Bahnsteig {{m.platform}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>

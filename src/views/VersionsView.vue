@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.8.6.5 · Dezember 2026', changes: ['TfL-Umkreissuche anhand der Google-Haltestellenposition; Diagnose der Zuordnung und kurzzeitiger Stationscache.'] },
   { title: 'v3.0.0-beta.8.6.4 · Dezember 2026', changes: ['TfL-Stationsnamen und Haltestellenbuchstaben auflösen; HTTP-Fehler verständlicher anzeigen.'] },
   { title: 'v3.0.0-beta.8.6.3 · Dezember 2026', changes: ['Live-Daten auch unter Heute; manuelle Anbieterauswahl bei unbekanntem Reiseland; kommende Navigationsabschnitte.'] },
   { title: 'v3.0.0-beta.8.6.2 · Dezember 2026', changes: ['Manuell abrufbare Echtzeitinformationen zu ÖPNV-Verbindungen in Heute und Navigation (Preview).'] },
