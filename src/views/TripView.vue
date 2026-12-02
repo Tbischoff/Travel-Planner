@@ -160,6 +160,16 @@ async function importTripBackup(event: Event) {
 const offlineReady = ref(false)
 const offlineVisible = ref(false)
 const offlineMapHost = ref<HTMLElement | null>(null)
+const offlinePins: { element: HTMLElement; id: string; activity: boolean }[] = []
+function syncOfflinePinVisibility() {
+  const ids = new Set(mapVisiblePlaces.value.map(p => p.id))
+  for (const pin of offlinePins) {
+    const activity = pin.activity ? activities.value.find(a => a.id === pin.id) : undefined
+    pin.element.style.display = (pin.activity ? !!activity && activeTab.value !== 'places' && activity.trip_day_id === selectedDayRecord.value?.id : ids.has(pin.id)) ? '' : 'none'
+    const place = !pin.activity ? places.value.find(p => p.id === pin.id) : undefined
+    pin.element.style.opacity = place?.visited && place.category !== 'hotel' ? '0.65' : '1'
+  }
+}
 let offlineMapInstance: { remove: () => void; resize: () => void } | null = null
 async function showOfflineMap() {
   const id = trips.currentTrip?.id
@@ -174,6 +184,7 @@ async function showOfflineMap() {
     await nextTick()
     if (!offlineMapHost.value) throw new Error('Offline-Kartenfläche fehlt.')
     offlineMapInstance?.remove()
+    offlinePins.length = 0
     const fileSource = new w.pmtiles.FileSource(new File([file], 'offline.pmtiles'))
     const archive = new w.pmtiles.PMTiles(fileSource)
     const glyphProtocol = 'cachedglyph'
@@ -232,12 +243,13 @@ async function showOfflineMap() {
         })
       } catch (error) { console.warn('Offline-Straßenbeschriftung konnte nicht aktiviert werden', error) }
       for (const p of [...places.value, ...activities.value]) {
+        if (p.latitude == null || p.longitude == null) continue
         const lat = Number(p.latitude), lng = Number(p.longitude)
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
         const pin = document.createElement('button')
         pin.type = 'button'
         pin.className = 'offline-map-pin'
-        pin.textContent = '📍'
+        pin.textContent = 'category' in p && p.category === 'hotel' ? '🏨' : activities.value.includes(p as Activity) ? '🎟️' : '📍'
         pin.title = p.name
         pin.setAttribute('aria-label', 'Details zu ' + p.name + ' anzeigen')
         pin.addEventListener('pointerdown', event => event.stopPropagation())
@@ -259,7 +271,9 @@ async function showOfflineMap() {
           }
         })
         new w.maplibregl.Marker({ element: pin }).setLngLat([lng, lat]).addTo(map)
+        offlinePins.push({ element: pin, id: p.id, activity: activities.value.includes(p as Activity) })
       }
+      syncOfflinePinVisibility()
       map.resize()
     })
     offlineStatus.value = 'Gespeicherte Karte wird angezeigt.'
@@ -705,6 +719,8 @@ const loading = ref(true)
 const error = ref('')
 const mapHost = ref<HTMLElement | null>(null)
 const selectedCategory = ref('all')
+const unvisitedOnly = ref(false)
+const localOnly = ref(false)
 const selectedDay = ref('unplanned')
 const dayPlanSaving = ref(false)
 const dayPlanError = ref('')
@@ -2781,12 +2797,13 @@ const visiblePlaces = computed(() => {
       .filter(Boolean)
       .some((value) => String(value).toLocaleLowerCase('de').includes(query))
     const dayMatches = activeTab.value === 'places' || (selectedDay.value === 'unplanned' ? !place.planned_day : place.planned_day === selectedDay.value || (place.category === 'hotel' && !!place.stay_from && !!place.stay_until && place.stay_from <= selectedDay.value && place.stay_until >= selectedDay.value))
-    return categoryMatches && searchMatches && dayMatches
+    return categoryMatches && searchMatches && dayMatches && (!unvisitedOnly.value || !place.visited) && (!localOnly.value || !!place.is_local_tip)
   }).sort((a, b) => {
     if (!sortByDistance.value || !userLocation.value) return a.name.localeCompare(b.name, 'de')
     return distanceFromUser(a) - distanceFromUser(b)
   })
 })
+const mapVisiblePlaces = computed(() => places.value.filter(p => p.category === 'hotel' || visiblePlaces.value.some(v => v.id === p.id)))
 const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','other']
 const categories = computed(() => [...new Set(places.value.map(place => place.category || 'other'))].sort())
 
@@ -2979,10 +2996,12 @@ function centerOnCurrentLocation() {
 const mapAllMenuOpen = ref(false)
 function showAllPlacesOnMap() {
   // The Places tab intentionally shows all places independently of the selected day.
-  if (activeTab.value === 'today') hideRouteDisplay()
-  activeTab.value = 'places'
+  hideRouteDisplay()
+  openWorkspaceTab('places')
   selectedDay.value = 'unplanned'
   selectedCategory.value = 'all'
+  unvisitedOnly.value = false
+  localOnly.value = false
   searchQuery.value = ''
   sortByDistance.value = false
   mobilePlacesOpen.value = false
@@ -2991,7 +3010,7 @@ function showAllPlacesOnMap() {
 
 function fitAllPlaces() {
   if (offlineVisible.value && offlineMapInstance) {
-    const coords = visiblePlaces.value
+    const coords = mapVisiblePlaces.value
       .filter(p => p.latitude != null && p.longitude != null)
       .map(p => [Number(p.longitude), Number(p.latitude)] as [number, number])
       .filter(p => p.every(Number.isFinite))
@@ -3006,7 +3025,7 @@ function fitAllPlaces() {
   const googleMaps = getGoogleMaps()
   const bounds = new googleMaps.LatLngBounds()
   let count = 0
-  for (const place of visiblePlaces.value) {
+  for (const place of mapVisiblePlaces.value) {
     if (place.latitude == null || place.longitude == null) continue
     bounds.extend({ lat: Number(place.latitude), lng: Number(place.longitude) }); count++
   }
@@ -3054,6 +3073,7 @@ function markerState(place: TripPlace) {
   // Filtering, not opacity, decides whether a marker belongs on the map.
   const opening = statusForPlace(place)
   if (activeTab.value === 'places' && opening === 'closed') opacity = 0.42
+  if (place.visited) { color = '#64748b'; opacity = Math.min(opacity, 0.65) }
   return { color, scale, opacity, order: isInSelectedDay ? dayStopNumber('place:' + place.id) : null, localTip: Boolean(place.is_local_tip), opening }
 }
 
@@ -3429,7 +3449,8 @@ function createClusterMarker({ count, position }: ClusterRendererInput, _stats: 
 }
 
 function syncMarkerVisibility() {
-  const visibleIds = new Set(visiblePlaces.value.map((place) => place.id))
+  const visibleIds = new Set(mapVisiblePlaces.value.map((place) => place.id))
+  const hotelIds = new Set(places.value.filter(p => p.category === 'hotel').map(p => p.id))
   const visibleMarkers: AdvancedMarkerInstance[] = []
 
   if (placeMarkerClusterer) {
@@ -3438,7 +3459,9 @@ function syncMarkerVisibility() {
     // must also be detached explicitly to avoid stale markers on the map.
     placeMarkerClusterer.clearMarkers()
     for (const [id, marker] of markers) {
-      if (visibleIds.has(id)) {
+      if (hotelIds.has(id)) {
+        marker.map = map
+      } else if (visibleIds.has(id)) {
         visibleMarkers.push(marker)
       } else {
         marker.map = null
@@ -3655,6 +3678,7 @@ async function renderMap() {
 }
 
 function fitMapToSelectedDay() {
+  if (offlineVisible.value && offlineMapInstance) { fitAllPlaces(); return }
   if (!map) return
   const googleMaps = getGoogleMaps()
   const bounds = new googleMaps.LatLngBounds()
@@ -3669,7 +3693,7 @@ function fitMapToSelectedDay() {
     bounds.extend(singlePosition)
     count++
   }
-  for (const place of visiblePlaces.value) include(place.latitude, place.longitude)
+  for (const place of mapVisiblePlaces.value) include(place.latitude, place.longitude)
   if (activeTab.value !== 'places' && selectedDayRecord.value) {
     for (const activity of activities.value) {
       if (activity.trip_day_id === selectedDayRecord.value.id) include(activity.latitude, activity.longitude)
@@ -3685,7 +3709,8 @@ function fitMapToSelectedDay() {
   }
 }
 
-watch(visiblePlaces, () => syncMarkerVisibility(), { flush: 'post' })
+watch(mapVisiblePlaces, () => { syncMarkerVisibility(); syncOfflinePinVisibility() }, { flush: 'post' })
+watch([activeTab, selectedDay, () => places.value.map(p => p.visited)], () => syncOfflinePinVisibility(), { flush: 'post' })
 watch(activeTab, async () => {
   refreshMarkerAppearances()
   await refreshActivityMarkers()
@@ -3802,6 +3827,8 @@ onUnmounted(() => {
             <option value="all">Alle Kategorien</option>
             <option v-for="category in categories" :key="category" :value="category">{{ label(category) }}</option>
           </select>
+          <label><input type="checkbox" v-model="unvisitedOnly" /> Nur unbesuchte Orte</label>
+          <label><input type="checkbox" v-model="localOnly" /> Nur lokale Tipps</label>
         </div>
 
         <p v-if="loading">Orte werden geladen …</p>
@@ -4071,7 +4098,7 @@ onUnmounted(() => {
         </button>
         <div v-if="navigationState === 'idle'" class="map-toolbar">
           <button type="button" :title="'Karte auf ' + (trips.currentTrip?.destination || 'Reiseziel') + ' zentrieren'" @click="centerOnDestination"><img v-if="destinationCrestUrl" :src="destinationCrestUrl" alt="" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:5px" @error="destinationCrestUrl = ''"><span v-else>{{ countryFlag(destinationCountry) }} </span>{{ trips.currentTrip?.destination || 'Reiseziel' }}</button>
-          <div class="map-all-menu-wrap"><button type="button" :aria-expanded="mapAllMenuOpen" @click="mapAllMenuOpen = !mapAllMenuOpen">📍 Alle ⌄</button><div v-if="mapAllMenuOpen" class="map-all-menu-v3"><button type="button" @click="mapAllMenuOpen = false; showAllPlacesOnMap()">Alle Orte anzeigen</button><button type="button" @click="mapAllMenuOpen = false; fitAllPlaces()">Karte zentrieren</button><button type="button" @click="mapAllMenuOpen = false; selectedCategory = 'all'; searchQuery = ''; sortByDistance = false">Filter zurücksetzen</button></div></div>
+          <div class="map-all-menu-wrap"><button type="button" :aria-expanded="mapAllMenuOpen" @click="mapAllMenuOpen = !mapAllMenuOpen">📍 Alle ⌄</button><div v-if="mapAllMenuOpen" class="map-all-menu-v3"><button type="button" @click="mapAllMenuOpen = false; showAllPlacesOnMap()">Alle Orte anzeigen</button><button type="button" @click="mapAllMenuOpen = false; fitAllPlaces()">Karte zentrieren</button><button type="button" @click="mapAllMenuOpen = false; selectedCategory = 'all'; unvisitedOnly = false; localOnly = false; searchQuery = ''; sortByDistance = false">Filter zurücksetzen</button></div></div>
           <button type="button" class="map-toolbar__add" @click="openAddPlace">＋ Ort</button>
         </div>
         <div v-if="activeActivity" class="place-popup" @click.stop>

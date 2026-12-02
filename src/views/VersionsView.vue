@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.7 · Dezember 2026', changes: ['Unterkünfte als permanente separate Kartenmarker; Filter für unbesuchte Orte und lokale Tipps.', 'Offline-Marker folgen Tages- und Ortsfiltern; besuchte Orte werden visuell unterschieden.'] },
   { title: 'v3.0.0-beta.6.3 · Dezember 2026', changes: ['Kombi als Standard für Tagesrouten; Heute übernimmt die Verkehrsmittelauswahl aus Plan. Individuelle Abschnittsvorgaben bleiben vorrangig.'] },
   { title: 'v3.0.0-beta.6.2 · Dezember 2026', changes: ['Tagesroute direkt im Heute-Tab ein- und ausblenden.'] },
   { title: 'v3.0.0-beta.6.1 · Dezember 2026', changes: ['Initialisierungsreihenfolge des aktiven Tabs korrigiert, damit der Routen-Watcher beim Build korrekt typisiert wird.'] },
