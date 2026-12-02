@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
+const route = useRoute()
+const router = useRouter()
+const history = [
+  { title: 'v3.0.0-dev · Dezember 2026', changes: ['Werkzeuge neu gestaltet; Versionsinformationen innerhalb der App.', 'Manuelle Suche nach neuen Builds.', 'Reisewechsel während der Offline-Vorbereitung; gespeicherte Daten bleiben erhalten.', 'Reiseübersicht mit Filtern und lokalem Offline-Status.'] },
+  { title: 'v3.0.0-dev · November 2026', changes: ['Kartenansicht und Filtermenü überarbeitet.', 'Heute-Ansicht mit Wetter, Handlungsempfehlungen und direkter Navigation.', 'Tagesrouten zwischen Stopps, Zeitprognose und Konflikthinweise.', 'Offline-Karten und vorbereitete Tagesrouten.'] },
+  { title: 'v3.0.0-dev · Oktober 2026', changes: ['Migration der Orte und Aktivitäten in die neue Vue-Oberfläche.', 'Tagesplanung per Drag & Drop und automatische Speicherung.', 'Reisebezogene Synchronisierung und Navigation.'] },
+  { title: 'v2.8.3 · Dezember 2026 (v2)', changes: ['Kategoriefilter berücksichtigt Unterkünfte in der Ortsliste; Unterkunft bleibt Kartenbezugspunkt.'] },
+  { title: 'v2.8.2 · November 2026 (v2)', changes: ['Vorgängerstand der v2-Produktivversion.'] },
+  { title: 'v2.0.1 (v2)', changes: ['Admin-Benutzerverwaltung nur für Administratoren sichtbar.', 'Mitglieder anhand des Benutzernamens auswählen.'] },
+  { title: 'v2.0.0 (v2)', changes: ['Mehrere Reisen, Reiseauswahl und Mitgliederrollen.', 'Reisebezogene Orte, Aktivitäten, Unterkünfte, Tagesplanung und Offline-Daten.', 'Benutzerkonten und überarbeiteter Update-Workflow.'] }
+]
+function goBack() { void router.push(route.query.from === 'trip' ? '/trip' : '/trips') }
+</script>
+<template>
+  <main class="versions-page">
+    <button class="back" type="button" @click="goBack">← Zurück</button>
+    <h1>Versionsinformationen</h1>
+    <p>Aktuell geladene Version: <strong>v3.0.0-dev</strong></p>
+    <p class="note">Entwicklungshistorie · bisher dokumentierte Meilensteine</p>
+    <section v-for="entry in history" :key="entry.title"><h2>{{ entry.title }}</h2><ul><li v-for="change in entry.changes" :key="change">{{ change }}</li></ul></section>
+  </main>
+</template>
+<style scoped>
+.versions-page{max-width:760px;margin:0 auto;padding:24px 16px 48px;color:#243b37}.versions-page h1{font-size:26px;margin:18px 0 8px}.versions-page h2{font-size:17px;margin:0 0 10px}.versions-page section{border:1px solid #d9e4e0;background:white;border-radius:12px;padding:16px;margin:12px 0}.versions-page ul{padding-left:20px;margin:0;line-height:1.55}.versions-page li+li{margin-top:5px}.note{color:#65736e;font-size:13px}.back{font:inherit;border:1px solid #d9e4e0;background:white;color:#2f625d;border-radius:8px;padding:10px 14px;cursor:pointer}
+</style>

@@ -3487,6 +3487,11 @@ function switchWorkspaceTrip(trip: Trip) {
   offlinePreparationPaused = true
   window.location.reload()
 }
+function openVersions() {
+  if (tripSwitchBlocked.value) return
+  offlinePreparationPaused = true
+  void router.push({ name: 'versions', query: { from: 'trip' } }).then(failure => { if (failure) offlinePreparationPaused = false }).catch(() => { offlinePreparationPaused = false })
+}
 function manageWorkspaceTrips() {
   if (tripSwitchBlocked.value) { tripSwitchError.value = 'Bitte laufende Vorgänge abwarten.'; return }
   offlinePreparationPaused = true
@@ -3892,21 +3897,12 @@ onUnmounted(() => {
           </section>
 <section class="backup-export-panel">
             <h3>🔄 App aktualisieren</h3>
-            <p class="muted">Installiert: v3.0.0-dev · Vergleicht den geladenen Build mit dem aktuell bereitgestellten Build.</p>
+            <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v3.0.0-dev</button> · Vergleicht den geladenen Build mit dem aktuell bereitgestellten Build.</p>
             <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
             <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
             <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
           </section>
-<section class="backup-export-panel">
-            <details>
-              <summary><strong>📖 Versionen und Änderungen</strong></summary>
-              <p class="muted">Travel Planner v3.0.0-dev · Entwicklungsstand</p>
-              <p><strong>Reiseverwaltung</strong></p><p class="muted">Reisefilter, direkter Reisewechsel und gerätebezogener Offline-Status.</p>
-              <p><strong>Offline und Navigation</strong></p><p class="muted">Reisebezogene Kartenpakete, Tagesrouten, Tagesprognose und Handlungsempfehlungen.</p>
-              <p><strong>Werkzeuge</strong></p><p class="muted">Build-basierte Update-Suche und Versionsübersicht.</p>
-              <a href="https://github.com/Tbischoff/Travel-Planner/commits/feature/v3-activities/" target="_blank" rel="noopener noreferrer">Vollständige Entwicklungshistorie auf GitHub</a>
-            </details>
-          </section>
+<section class="backup-export-panel"><h3>📖 Versionen und Änderungen</h3><p class="muted">Entwicklungshistorie direkt in der App.</p><button type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="openVersions">Versionsinformationen öffnen</button></section>
           </div>
         </template>
       </aside>
@@ -4506,3 +4502,5 @@ onUnmounted(() => {
 <style scoped>
 .tools-workspace{display:grid;gap:12px;min-width:0;padding-bottom:12px}.tools-intro h2,.tools-intro p{margin:0}.tools-intro h2{font-size:19px}.tools-intro p{font-size:13px;margin-top:4px}.tools-workspace .backup-export-panel{margin:0;padding:14px;gap:10px;min-width:0;background:#fff}.tools-workspace h3{margin:0;font-size:16px;line-height:1.4}.tools-workspace p,.tools-workspace summary,.tools-workspace a{overflow-wrap:anywhere}.tools-workspace p{font-size:13px;line-height:1.5}.tools-workspace .place-sort-button{width:100%;min-height:44px;white-space:normal;text-align:center;line-height:1.35;font:inherit;font-size:14px;padding:10px 12px}.tools-workspace .tools-primary{background:#2f625d;color:white;border-color:#2f625d}.tools-workspace .tools-danger{color:#a32b2b;border-color:#e4c6c6}.tools-workspace button:disabled{opacity:.55;cursor:not-allowed}.tools-status{background:#f0f6f3;padding:10px;border-radius:8px}.tools-workspace summary{cursor:pointer;font-size:14px;padding:8px 0}.tools-workspace details[open] summary{margin-bottom:8px}.tools-workspace details p{margin:8px 0}.tools-workspace .offline-day-row{grid-template-columns:18px minmax(0,1fr) minmax(0,40%)}@media(max-width:600px){.tools-workspace{gap:10px}.tools-workspace .backup-export-panel{padding:12px}.tools-workspace .place-sort-button{min-height:46px}}
 </style>
+
+<style scoped>.version-link{font:inherit;color:#2f625d;text-decoration:underline;background:none;border:0;padding:0;cursor:pointer}</style>

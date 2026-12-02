@@ -6,6 +6,8 @@ import ResetPasswordView from '../views/ResetPasswordView.vue'
 import TripSelectionView from '../views/TripSelectionView.vue'
 import TripView from '../views/TripView.vue'
 
+import VersionsView from '../views/VersionsView.vue'
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -15,6 +17,7 @@ const router = createRouter({
     { path: '/reset-password', name: 'reset-password', component: ResetPasswordView },
     { path: '/trips', name: 'trips', component: TripSelectionView, meta: { requiresAuth: true } },
     { path: '/trip', name: 'trip', component: TripView, meta: { requiresAuth: true } },
+    { path: '/versions', name: 'versions', component: VersionsView, meta: { requiresAuth: true } },
     { path: '/account', name: 'account', component: AccountView, meta: { requiresAuth: true } },
   ],
 })
