@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Travel Planner v3",
+  "short_name": "Travel Planner v3",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6faf9",
+  "theme_color": "#2f625d",
+  "icons": [
+    {
+      "src": "/icon-v3.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

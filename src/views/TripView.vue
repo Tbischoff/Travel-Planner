@@ -3417,25 +3417,27 @@ async function checkWorkspaceUpdate() {
   appUpdateMessage.value = ''
   try {
     if (!navigator.onLine) throw new Error('Für die Update-Suche ist eine Internetverbindung erforderlich.')
-    const url = new URL('/', window.location.origin)
-    url.searchParams.set('_update', String(Date.now()))
-    const response = await fetch(url, { cache: 'no-store' })
-    if (!response.ok) throw new Error('Die aktuelle App-Version konnte nicht abgerufen werden.')
-    const remote = new DOMParser().parseFromString(await response.text(), 'text/html')
-    const assets = (doc: Document) => Array.from(doc.querySelectorAll('script[type="module"][src],link[rel="stylesheet"][href]')).map(el => el.getAttribute('src') || el.getAttribute('href') || '').filter(value => /\/assets\/.*\.(js|css)(\?|$)/.test(value)).map(value => new URL(value, window.location.origin).pathname).sort().join('|')
-    const installed = assets(document), latest = assets(remote)
-    if (!installed || !latest) throw new Error('Build-Kennung konnte nicht ermittelt werden.')
-    appUpdateAvailable.value = installed !== latest
-    appUpdateMessage.value = appUpdateAvailable.value ? 'Eine andere bereitgestellte App-Version ist verfügbar.' : 'Die App ist auf dem aktuellen Stand.'
+    const registration = await navigator.serviceWorker?.getRegistration()
+    if (!registration) throw new Error('PWA wird eingerichtet. Bitte die App erneut öffnen.')
+    await registration.update()
+    const worker = registration.installing
+    if (worker) await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => { worker.removeEventListener('statechange', changed); reject(new Error('Update wird noch vorbereitet. Bitte erneut prüfen.')) }, 30000)
+      function changed() { if (['installed','activated','redundant'].includes(worker!.state)) { clearTimeout(timer); worker!.removeEventListener('statechange',changed); resolve() } }
+      worker.addEventListener('statechange',changed); changed()
+    })
+    appUpdateAvailable.value = !!registration.waiting
+    appUpdateMessage.value = appUpdateAvailable.value ? 'Neue App-Version verfügbar.' : 'Kein wartendes Update verfügbar.'
   } catch (cause) { appUpdateMessage.value = cause instanceof Error ? cause.message : 'Update-Suche fehlgeschlagen.' }
   finally { appUpdateChecking.value = false }
 }
-function applyWorkspaceUpdate() {
+async function applyWorkspaceUpdate() {
   if (tripSwitchBlocked.value || stopModeWrites > 0) { appUpdateMessage.value = 'Bitte laufende Speichervorgänge abwarten.'; return }
-  if (!navigator.onLine) { appUpdateMessage.value = 'Bitte zuerst eine Internetverbindung herstellen.'; return }
-  const url = new URL(window.location.href)
-  url.searchParams.set('_update', String(Date.now()))
-  window.location.replace(url.href)
+  const registration = await navigator.serviceWorker?.getRegistration()
+  if (!registration?.waiting) { appUpdateMessage.value = 'Bitte erneut nach Updates suchen.'; return }
+  offlinePreparationPaused = true
+  navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
+  registration.waiting.postMessage({ type: 'SKIP_WAITING' })
 }
 const tripSwitchOnline = ref(navigator.onLine)
 const tripSwitchOpen = ref(false)
@@ -3898,7 +3900,7 @@ onUnmounted(() => {
           </section>
 <section class="backup-export-panel">
             <h3>🔄 App aktualisieren</h3>
-            <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v3.0.0-dev</button> · Vergleicht den geladenen Build mit dem aktuell bereitgestellten Build.</p>
+            <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v3.0.0-dev</button> · Prüft, ob ein neuer App-Build zur Installation bereitsteht.</p>
             <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
             <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
             <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
