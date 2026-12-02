@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref,watch,onUnmounted,computed} from 'vue'
-import {searchStations,resolveStops,stationBoard} from '../services/transit/service'
-import {exactStations,matchDbConnection,tflCandidates,type PlannedConnection} from '../services/transit/match'
+import {searchStations,resolveStops,stationBoard,tflStopLetterFor} from '../services/transit/service'
+import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,type PlannedConnection} from '../services/transit/match'
 import type {Movement,Station} from '../services/transit/model'
 const props=defineProps<{connection:PlannedConnection;country:string}>()
 const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
@@ -22,17 +22,43 @@ async function load(){
  if(!provider)throw new Error('Bitte einen Verkehrsanbieter auswählen. DB und TfL werden unterstützt.')
  if(!c.from||!c.headsign||!c.line)throw new Error('Verbindungsdetails fehlen.')
  if(provider==='db'&&(!c.departureEpoch||c.departureEpoch<Date.now()-60000||c.departureEpoch>Date.now()+3600000))throw new Error('DB-Live-Abfrage nur für bevorstehende Abfahrten innerhalb einer Stunde.')
- const result=await searchStations(provider,c.from)
- if(id!==generation)return
- const stations=exactStations(c.from,result.stations)
- if(stations.length!==1){message.value='Einstiegsstation nicht eindeutig gefunden.';return}
- let station:Station=stations[0]
- if(provider==='tfl'&&station.id.startsWith('HUB')){
- const children=await resolveStops(station)
- if(id!==generation)return
- const rail=children.filter(s=>s.id.startsWith('940GZZ')&&s.modes.includes('tube'))
- if(rail.length!==1){message.value='Teilstation nicht eindeutig gefunden. Live-Fahrplan unter Werkzeuge nutzen.';return}
- station=rail[0]
+ let station:Station
+ if(provider==='db'){
+  const result=await searchStations(provider,c.from)
+  if(id!==generation)return
+  const stations=exactStations(c.from,result.stations)
+  if(stations.length!==1){message.value='Einstiegsstation nicht eindeutig gefunden.';return}
+  station=stations[0]
+ }else{
+  const terms=tflSearchTerms(c.from)
+  const hits:Station[]=[]
+  for(const term of terms){
+   const result=await searchStations('tfl',term)
+   if(id!==generation)return
+   hits.push(...result.stations)
+   if(tflStationMatches(c.from,hits).length)break
+  }
+  const exact=[...new Map(tflStationMatches(c.from,hits).map(s=>[s.id,s])).values()]
+  const letter=tflStopLetter(c.from)
+  const pool:Station[]=[]
+  for(const s of exact.slice(0,8)){
+   if(s.id.startsWith('HUB')||s.id.startsWith('490G'))pool.push(...await resolveStops(s))
+   else pool.push(s)
+   if(id!==generation)return
+  }
+  const matching=[...new Map(tflStationMatches(c.from,pool).map(s=>[s.id,s])).values()]
+  let candidates:Station[]=[]
+  if(letter){
+   for(const s of matching.filter(s=>s.modes.includes('bus')).slice(0,8)){
+    if(await tflStopLetterFor(s)===letter)candidates.push(s)
+    if(id!==generation)return
+   }
+  }else{
+   const tube=matching.filter(s=>/^940GZZLU[A-Z]{3}$/.test(s.id)&&s.modes.includes('tube'))
+   candidates=tube.length?tube:matching
+  }
+  if(candidates.length!==1){message.value='TfL-Einstiegsstation nicht eindeutig gefunden. Bitte Live-Fahrplan unter Werkzeuge nutzen.';return}
+  station=candidates[0]
  }
  const board=await stationBoard(station,provider==='db'?'departure':'arrival')
  if(id!==generation)return
@@ -51,7 +77,7 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
 <button type="button" :disabled="busy" @click="load">{{busy?'Live-Daten werden geladen …':'Live-Daten prüfen'}}</button>
 <small v-if="message" role="status">{{message}}</small>
 <template v-if="rows.length">
-<small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Passende Ankunftsprognosen, keine Zugzuordnung'}}</small>
+<small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Aktuelle Ankunftsprognosen, nicht für den geplanten Reisetag'}}</small>
 <small v-for="m in rows" :key="m.id">{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · Gleis/Bahnsteig {{m.platform}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
 <small>Stand {{clock(updated)}} Uhr · Momentaufnahme</small>
 </template></div>

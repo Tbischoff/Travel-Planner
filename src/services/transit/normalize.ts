@@ -8,7 +8,7 @@ export function dbStations(raw: Raw): Station[] {
  return list(raw.stations).map(s => ({provider:'db',id:str(s.id),name:str(s.name),evaNumbers:Array.isArray(s.evaNumbers)?s.evaNumbers.filter((x: unknown)=>typeof x==='string'):[],modes:[],latitude:num(s.latitude),longitude:num(s.longitude)}))
 }
 export function tflStations(raw: Raw): Station[] {
- return list(raw.result?.matches).map(s=>({provider:'tfl',id:str(s.id),name:str(s.name),evaNumbers:[],modes:Array.isArray(s.modes)?s.modes.filter((x: unknown)=>typeof x==='string'):[],latitude:num(s.lat),longitude:num(s.lon)}))
+ return list(raw.result?.matches).map(s=>({provider:'tfl',id:str(s.id),name:str(s.name),evaNumbers:[],stopLetter:str(s.stopLetter),modes:Array.isArray(s.modes)?s.modes.filter((x: unknown)=>typeof x==='string'):[],latitude:num(s.lat),longitude:num(s.lon)}))
 }
 export function dbMovements(raw: Raw): Movement[] {
  const kind = raw.action === 'arrivals' ? 'arrival' : 'departure'

@@ -4,7 +4,16 @@ import { dbStations, tflStations, dbMovements, tflMovements, tflNotices } from '
 
 async function request(name: string, body: Record<string, unknown>, provider: string, action?: string) {
   const { data, error } = await supabase.functions.invoke(name, { body })
-  if (error) throw error
+  if (error) {
+    const response = (error as { context?: unknown }).context
+    if (response instanceof Response) {
+      const details = await response.clone().json().catch(() => null)
+      const upstream = typeof details?.upstreamStatus === 'number' ? ' · Anbieter HTTP '+details.upstreamStatus : ''
+      const reason = typeof details?.error === 'string' ? details.error : 'Anfrage fehlgeschlagen'
+      throw new Error(name+': '+reason+' (HTTP '+response.status+upstream+')')
+    }
+    throw new Error(name+': '+error.message)
+  }
   if (!data || data.provider !== provider || (action && data.action !== action)) throw new Error('Unerwartete Verkehrsdaten-Antwort.')
   return data
 }
@@ -45,8 +54,14 @@ export async function londonLineStatus(): Promise<LineNotice[]> {
 }
 
 export async function resolveStops(station: Station): Promise<Station[]> {
-  if (station.provider !== 'tfl' || !station.id.startsWith('HUB')) return [station]
+  if (station.provider !== 'tfl' || !(station.id.startsWith('HUB') || station.id.startsWith('490G'))) return [station]
   const data = await request('tfl-live', { action: 'stop-details', stopId: station.id }, 'tfl', 'stop-details')
   if (!Array.isArray(data.stops)) throw new Error('Ungültige Stationsdetails.')
   return data.stops.filter((s: any) => typeof s.id === 'string').map((s: any) => ({provider:'tfl',id:s.id,name:s.name || s.id,modes:Array.isArray(s.modes)?s.modes:[],evaNumbers:[],latitude:null,longitude:null}))
+}
+
+export async function tflStopLetterFor(station:Station):Promise<string>{
+ if(station.stopLetter)return station.stopLetter.toUpperCase()
+ const data=await request('tfl-live',{action:'stop-details',stopId:station.id},'tfl','stop-details')
+ return typeof data.result?.stopLetter==='string'?data.result.stopLetter.toUpperCase():''
 }
