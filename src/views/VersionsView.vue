@@ -11,7 +11,7 @@ const history = [
   { title: 'v2.0.1 (v2)', changes: ['Admin-Benutzerverwaltung nur für Administratoren sichtbar.', 'Mitglieder anhand des Benutzernamens auswählen.'] },
   { title: 'v2.0.0 (v2)', changes: ['Mehrere Reisen, Reiseauswahl und Mitgliederrollen.', 'Reisebezogene Orte, Aktivitäten, Unterkünfte, Tagesplanung und Offline-Daten.', 'Benutzerkonten und überarbeiteter Update-Workflow.'] }
 ]
-function goBack() { void router.push(route.query.from === 'trip' ? '/trip' : '/trips') }
+function goBack() { void router.push(route.query.from === 'trip' ? { path: '/trip', query: { tab: 'tools' } } : '/trips') }
 </script>
 <template>
   <main class="versions-page">

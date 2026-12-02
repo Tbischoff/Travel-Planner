@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { openingStatus, openingDetail } from '../utils/openingStatus'
 import { cacheOfflineMapGlyphs } from '../utils/offlineMapGlyphs'
 import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } from '../utils/destinationCrest'
@@ -15,6 +15,7 @@ import { geocodeDestination, getGoogleMaps, getMarkerLibrary, getPlacesLibrary, 
 const trips = useTripStore()
 const auth = useAuthStore()
 const router = useRouter()
+const workspaceRoute = useRoute()
 const places = ref<TripPlace[]>([])
 const tripDays = ref<TripDay[]>([])
 const destinationCrestUrl = ref('')
@@ -1924,9 +1925,9 @@ async function onStopPointerEnd(event: PointerEvent, cancelled = false) {
   } finally { dayPlanSaving.value = false }
 }
 const searchQuery = ref('')
-const mobilePlacesOpen = ref(false)
+const mobilePlacesOpen = ref(workspaceRoute.query.tab === 'tools')
 type WorkspaceTab = 'plan' | 'places' | 'today' | 'tools'
-const activeTab = ref<WorkspaceTab>('plan')
+const activeTab = ref<WorkspaceTab>(workspaceRoute.query.tab === 'tools' ? 'tools' : 'plan')
 let lastPlanDay = 'unplanned'
 let lastTodayDay: string | null = null
 let restoreTodayRoute = false
@@ -3902,7 +3903,7 @@ onUnmounted(() => {
             <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
             <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden</button>
           </section>
-<section class="backup-export-panel"><h3>📖 Versionen und Änderungen</h3><p class="muted">Entwicklungshistorie direkt in der App.</p><button type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="openVersions">Versionsinformationen öffnen</button></section>
+
           </div>
         </template>
       </aside>
