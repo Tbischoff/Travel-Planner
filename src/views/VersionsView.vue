@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.8.6.7 · Dezember 2026', changes: ['ÖPNV-Details unabhängig von der Kartenroute; passende gespeicherte Linieninformationen auch offline; gezielte Neuberechnung fehlender Verbindungsdetails.'] },
   { title: 'v3.0.0-beta.8.6.6 · Dezember 2026', changes: ['TfL-Linienhaltestellen als primäre Quelle, lokale Entfernungsprüfung und verbesserte Zuordnungsdiagnose.'] },
   { title: 'v3.0.0-beta.8.6.5 · Dezember 2026', changes: ['TfL-Umkreissuche anhand der Google-Haltestellenposition; Diagnose der Zuordnung und kurzzeitiger Stationscache.'] },
   { title: 'v3.0.0-beta.8.6.4 · Dezember 2026', changes: ['TfL-Stationsnamen und Haltestellenbuchstaben auflösen; HTTP-Fehler verständlicher anzeigen.'] },
