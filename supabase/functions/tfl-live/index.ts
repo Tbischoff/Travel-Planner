@@ -17,13 +17,13 @@ Deno.serve(async req=>{
  const q=typeof body.query==="string"?body.query.trim():"";
  if(q.length<3||q.length>80)return json({error:"query: 3–80 Zeichen."},400);
  path="/StopPoint/Search/"+encodeURIComponent(q);
- }else if(action==="arrivals"){
+ }else if(action==="arrivals" || action==="stop-details") {
  const id=body.stopId;
  if(typeof id!=="string"||! /^[A-Za-z0-9_-]{1,80}$/.test(id))return json({error:"Ungültige stopId."},400);
- path="/StopPoint/"+encodeURIComponent(id)+"/Arrivals";
+ path="/StopPoint/"+encodeURIComponent(id)+(action==="arrivals"?"/Arrivals":"");
  }else if(action==="status"){
  path="/Line/Mode/tube,overground,elizabeth-line,dlr,bus/Status";
- }else return json({error:"action: search, arrivals oder status."},400);
+ }else return json({error:"action: search, arrivals, stop-details oder status."},400);
  const key=Deno.env.get("TFL_APP_KEY");
  if(!key)return json({error:"TFL_APP_KEY fehlt."},500);
  const url=new URL("https://api.tfl.gov.uk"+path);
@@ -31,6 +31,21 @@ Deno.serve(async req=>{
  const res=await fetch(url,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(15000)});
  if(!res.ok)return json({error:"TfL HTTP "+res.status,upstreamStatus:res.status},res.status===429?429:502);
  const result=await res.json();
+ if(action==="stop-details"){
+ const stops: {id:string;name:string;modes:string[]}[]=[];
+ const seen=new Set<string>();
+ function walk(node:any){
+ if(!node || typeof node!=="object")return;
+ const id=node.id;
+ if(typeof id==="string" && !seen.has(id)){
+ seen.add(id);
+ if(!id.startsWith("HUB"))stops.push({id,name:node.commonName??"",modes:Array.isArray(node.modes)?node.modes:[]});
+ }
+ if(Array.isArray(node.children))node.children.forEach(walk);
+ }
+ walk(result);
+ return json({provider:"tfl",action,retrievedAt:new Date().toISOString(),stops,result});
+ }
  return json({provider:"tfl",action,retrievedAt:new Date().toISOString(),result});
  }catch(e){console.error("TfL request failed",e instanceof Error?e.name:"Unknown");return json({error:"TfL-Abfrage fehlgeschlagen."},502);}
 });
