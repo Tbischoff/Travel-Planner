@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.7.4 · Dezember 2026', changes: ['Google-Kartenorte direkt zur Reise hinzufügen; Ortsdaten übernehmen und vorhandene Orte öffnen.'] },
   { title: 'v3.0.0-beta.7.3 · Dezember 2026', changes: ['Stabilitätskorrektur: getesteten Funktionsstand von Beta 7 wiederhergestellt.'] },
   { title: 'v3.0.0-beta.7 · Dezember 2026', changes: ['Unterkünfte als permanente separate Kartenmarker; Filter für unbesuchte Orte und lokale Tipps.', 'Offline-Marker folgen Tages- und Ortsfiltern; besuchte Orte werden visuell unterschieden.'] },
   { title: 'v3.0.0-beta.6.3 · Dezember 2026', changes: ['Kombi als Standard für Tagesrouten; Heute übernimmt die Verkehrsmittelauswahl aus Plan. Individuelle Abschnittsvorgaben bleiben vorrangig.'] },

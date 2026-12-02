@@ -3641,7 +3641,54 @@ async function renderMap() {
     center, zoom: 12, mapId, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
   })
   infoWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
-  map.addListener('click', () => { closePlacePopup(); mobilePlacesOpen.value = false })
+  const poiWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
+  let poiRequest = 0
+  map.addListener('click', (event?: { placeId?: string; stop?: () => void }) => {
+    const id = event?.placeId
+    if (id) event?.stop?.()
+    closePlacePopup(); mobilePlacesOpen.value = false
+    const request = ++poiRequest
+    poiWindow.close()
+    if (!id) return
+    const tripId = trips.currentTrip?.id
+    void (async () => {
+      try {
+        const { Place } = await getPlacesLibrary()
+        const place = new Place({ id })
+        await place.fetchFields({ fields: ['id','displayName','formattedAddress','location','types','primaryType'] })
+        if (request !== poiRequest || trips.currentTrip?.id !== tripId || !map || !place.location) return
+        const content = document.createElement('div')
+        content.style.cssText = 'max-width:250px;padding:8px;color:#172923'
+        const name = document.createElement('strong')
+        name.textContent = place.displayName || 'Ort'
+        const address = document.createElement('p')
+        address.textContent = place.formattedAddress || ''
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.style.cssText = 'background:#2f625d;color:white;border:0;border-radius:8px;padding:10px;font:inherit;cursor:pointer'
+        const duplicate = places.value.find(p => p.google_place_id === id || (p.name.trim().toLowerCase() === (place.displayName || '').trim().toLowerCase() && (p.address || '').trim().toLowerCase() === (place.formattedAddress || '').trim().toLowerCase()))
+        button.textContent = duplicate ? 'Gespeicherten Ort öffnen' : '+ Zur Reise hinzufügen'
+        button.onclick = async () => {
+          if (trips.currentTrip?.id !== tripId) return
+          poiWindow.close()
+          if (duplicate) { openPlace(duplicate, true); return }
+          await openAddPlace()
+          if (trips.currentTrip?.id !== tripId) return
+          selectedGooglePlace = place
+          addPlaceName.value = place.displayName || ''
+          addPlaceAddress.value = place.formattedAddress || ''
+          addPlaceCategory.value = googlePlaceCategory(place)
+          addPlaceMessage.value = 'Google-Kartenort ausgewählt.'
+        }
+        content.append(name, address, button)
+        poiWindow.setContent(content)
+        poiWindow.setPosition({ lat: place.location.lat(), lng: place.location.lng() })
+        poiWindow.open({ map })
+      } catch (error) {
+        window.alert('POI-Test 3 Fehler: ' + (error instanceof Error ? error.message : String(error)))
+      }
+    })()
+  })
   map.addListener('dragstart', () => { if (navigationState.value !== 'idle') { navigationMapMode.value = 'free'; navigationInitialZoomPending = false } })
   const MarkerClusterer = (window as MarkerClustererWindow).markerClusterer?.MarkerClusterer
   if (MarkerClusterer) {
