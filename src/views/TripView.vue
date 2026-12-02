@@ -2890,7 +2890,23 @@ function googlePlaceCategory(place: import('../services/google/maps').GooglePlac
   return 'other'
 }
 
-async function openAddPlace() {
+function applyGooglePlace(place: import('../services/google/maps').GooglePlaceDetails) {
+  selectedGooglePlace = place
+  addPlaceName.value = place.displayName || ''
+  addPlaceAddress.value = place.formattedAddress || ''
+  addPlaceCategory.value = googlePlaceCategory(place)
+  const duplicate = places.value.find(item =>
+    (place.id && item.google_place_id === place.id) ||
+    (item.name.trim().toLocaleLowerCase('de') === (place.displayName || '').trim().toLocaleLowerCase('de') &&
+     (item.address || '').trim().toLocaleLowerCase('de') === (place.formattedAddress || '').trim().toLocaleLowerCase('de'))
+  )
+  addPlaceDuplicateId.value = duplicate?.id || null
+  addPlaceMessage.value = duplicate
+    ? '⚠️ Dieser Ort ist bereits in dieser Reise vorhanden.'
+    : 'Google-Ort ausgewählt – Daten werden beim Speichern übernommen.'
+}
+
+async function openAddPlace(prefill?: import('../services/google/maps').GooglePlaceDetails) {
   addPlaceOpen.value = true
   addPlaceMessage.value = ''
   addPlaceDuplicateId.value = null
@@ -2898,6 +2914,7 @@ async function openAddPlace() {
   addPlaceName.value = ''; addPlaceAddress.value = ''; addPlaceCategory.value = 'other'
   addPlaceNote.value = ''; addPlaceLocalTip.value = false; addPlaceDay.value = ''
   addPlaceStayFrom.value = trips.currentTrip?.start_date || ''; addPlaceStayUntil.value = trips.currentTrip?.end_date || ''
+  if (prefill) applyGooglePlace(prefill)
   await nextTick()
   if (!addPlaceHost.value) return
   addPlaceHost.value.innerHTML = ''
@@ -2912,19 +2929,7 @@ async function openAddPlace() {
       if (!prediction) return
       const place = prediction.toPlace()
       await place.fetchFields({ fields: ['id','displayName','formattedAddress','location','websiteURI','nationalPhoneNumber','regularOpeningHours','types','primaryType'] })
-      selectedGooglePlace = place
-      addPlaceName.value = place.displayName || ''
-      addPlaceAddress.value = place.formattedAddress || ''
-      addPlaceCategory.value = googlePlaceCategory(place)
-      const duplicate = places.value.find(item =>
-        (place.id && item.google_place_id === place.id) ||
-        (item.name.trim().toLocaleLowerCase('de') === (place.displayName || '').trim().toLocaleLowerCase('de') &&
-         (item.address || '').trim().toLocaleLowerCase('de') === (place.formattedAddress || '').trim().toLocaleLowerCase('de'))
-      )
-      addPlaceDuplicateId.value = duplicate?.id || null
-      addPlaceMessage.value = duplicate
-        ? '⚠️ Dieser Ort ist bereits in dieser Reise vorhanden.'
-        : 'Google-Ort ausgewählt – Daten werden beim Speichern übernommen.'
+      applyGooglePlace(place)
     })
     addPlaceHost.value.appendChild(autocomplete)
   } catch (cause) {
@@ -3641,7 +3646,50 @@ async function renderMap() {
     center, zoom: 12, mapId, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
   })
   infoWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
-  map.addListener('click', () => { closePlacePopup(); mobilePlacesOpen.value = false })
+  const poiWindow = new googleMaps.InfoWindow()
+  let poiRequest = 0
+  map.addListener('click', (event?: { placeId?: string; stop?: () => void; latLng?: { lat: () => number; lng: () => number } }) => {
+    closePlacePopup(); mobilePlacesOpen.value = false
+    const request = ++poiRequest
+    poiWindow.close()
+    if (!event?.placeId || !event.latLng) return
+    event.stop?.()
+    const tripId = trips.currentTrip?.id
+    const position = { lat: event.latLng.lat(), lng: event.latLng.lng() }
+    const content = document.createElement('div')
+    content.style.cssText = 'max-width:260px;padding:4px;color:#172923'
+    content.textContent = 'Ort wird geladen …'
+    poiWindow.setContent(content)
+    poiWindow.setPosition(position)
+    poiWindow.open({ map: map! })
+    void (async () => {
+      try {
+        const { Place } = await getPlacesLibrary()
+        const place = new Place({ id: event.placeId! })
+        await place.fetchFields({ fields: ['id','displayName','formattedAddress','location','websiteURI','nationalPhoneNumber','regularOpeningHours','types','primaryType'] })
+        if (request !== poiRequest || trips.currentTrip?.id !== tripId) return
+        content.replaceChildren()
+        const name = document.createElement('strong')
+        name.textContent = place.displayName || 'Ort'
+        const address = document.createElement('p')
+        address.textContent = place.formattedAddress || ''
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'place-add-button'
+        const duplicate = places.value.find(p => p.google_place_id === place.id || (p.name.trim().toLowerCase() === (place.displayName || '').trim().toLowerCase() && (p.address || '').trim().toLowerCase() === (place.formattedAddress || '').trim().toLowerCase()))
+        button.textContent = duplicate ? 'Gespeicherten Ort öffnen' : '+ Zur Reise hinzufügen'
+        button.onclick = () => {
+          if (trips.currentTrip?.id !== tripId) return
+          poiWindow.close()
+          if (duplicate) openPlace(duplicate, true)
+          else void openAddPlace(place)
+        }
+        content.append(name, address, button)
+      } catch {
+        if (request === poiRequest) content.textContent = 'Ortsdetails konnten nicht geladen werden. Bitte + Ort verwenden.'
+      }
+    })()
+  })
   map.addListener('dragstart', () => { if (navigationState.value !== 'idle') { navigationMapMode.value = 'free'; navigationInitialZoomPending = false } })
   const MarkerClusterer = (window as MarkerClustererWindow).markerClusterer?.MarkerClusterer
   if (MarkerClusterer) {
@@ -3821,7 +3869,7 @@ onUnmounted(() => {
         </div>
         <input v-model="searchQuery" class="place-search" type="search" placeholder="Orte durchsuchen …">
         <div class="places-panel__toolbar">
-          <button type="button" class="place-add-button" @click="openAddPlace">＋ Ort hinzufügen</button>
+          <button type="button" class="place-add-button" @click="openAddPlace()">＋ Ort hinzufügen</button>
           <button type="button" class="place-sort-button" :class="{ 'place-sort-button--active': sortByDistance }" @click="sortByDistance = !sortByDistance">{{ sortByDistance ? 'A–Z Alphabetisch sortieren' : '📍 Nach Entfernung sortieren' }}</button>
           <select v-model="selectedCategory" aria-label="Kategorie filtern">
             <option value="all">Alle Kategorien</option>
@@ -4099,7 +4147,7 @@ onUnmounted(() => {
         <div v-if="navigationState === 'idle'" class="map-toolbar">
           <button type="button" :title="'Karte auf ' + (trips.currentTrip?.destination || 'Reiseziel') + ' zentrieren'" @click="centerOnDestination"><img v-if="destinationCrestUrl" :src="destinationCrestUrl" alt="" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:5px" @error="destinationCrestUrl = ''"><span v-else>{{ countryFlag(destinationCountry) }} </span>{{ trips.currentTrip?.destination || 'Reiseziel' }}</button>
           <div class="map-all-menu-wrap"><button type="button" :aria-expanded="mapAllMenuOpen" @click="mapAllMenuOpen = !mapAllMenuOpen">📍 Alle ⌄</button><div v-if="mapAllMenuOpen" class="map-all-menu-v3"><button type="button" @click="mapAllMenuOpen = false; showAllPlacesOnMap()">Alle Orte anzeigen</button><button type="button" @click="mapAllMenuOpen = false; fitAllPlaces()">Karte zentrieren</button><button type="button" @click="mapAllMenuOpen = false; selectedCategory = 'all'; unvisitedOnly = false; localOnly = false; searchQuery = ''; sortByDistance = false">Filter zurücksetzen</button></div></div>
-          <button type="button" class="map-toolbar__add" @click="openAddPlace">＋ Ort</button>
+          <button type="button" class="map-toolbar__add" @click="openAddPlace()">＋ Ort</button>
         </div>
         <div v-if="activeActivity" class="place-popup" @click.stop>
           <button class="place-popup__close" type="button" @click="closePlacePopup">✕</button>

@@ -2,7 +2,7 @@ export interface BoundsInstance {
   extend: (position: { lat: number; lng: number }) => void
 }
 export interface MapInstance {
-  addListener: (event: string, handler: () => void) => { remove: () => void }
+  addListener: (event: string, handler: (event?: { placeId?: string; stop?: () => void; latLng?: { lat: () => number; lng: () => number } }) => void) => { remove: () => void }
   fitBounds: (bounds: BoundsInstance, padding?: number) => void
   panTo: (position: { lat: number; lng: number }) => void
   panBy: (x: number, y: number) => void
@@ -19,8 +19,9 @@ export interface AdvancedMarkerInstance {
 }
 export interface InfoWindowInstance {
   close: () => void
-  setContent: (content: string) => void
-  open: (options: { map: MapInstance; anchor: AdvancedMarkerInstance }) => void
+  setPosition: (position: { lat: number; lng: number }) => void
+  setContent: (content: string | Node) => void
+  open: (options: { map: MapInstance; anchor?: AdvancedMarkerInstance; position?: { lat: number; lng: number } }) => void
 }
 
 interface GoogleMapsApi {
@@ -47,6 +48,7 @@ export interface PlaceAutocompleteInstance extends HTMLElement {
   addEventListener: (event: 'gmp-select', handler: (event: Event & { placePrediction?: { toPlace: () => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> } } }) => void) => void
 }
 interface PlacesLibrary {
+  Place: new (options: { id: string }) => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> }
   PlaceAutocompleteElement: new (options?: Record<string, unknown>) => PlaceAutocompleteInstance
 }
 
