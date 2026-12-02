@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const appVersion = import.meta.env.VITE_APP_VERSION
+import TransitBoard from '../components/TransitBoard.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { openingStatus, openingDetail } from '../utils/openingStatus'
@@ -4054,6 +4055,7 @@ onUnmounted(() => {
         <template v-if="activeTab === 'tools'">
           <div class="tools-workspace">
             <header class="tools-intro"><h2>Werkzeuge</h2><p class="muted">Offline-Daten, Sicherungen und App-Verwaltung</p></header>
+<TransitBoard :key="trips.currentTrip?.id" />
 <section class="backup-export-panel">
             <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
             <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>

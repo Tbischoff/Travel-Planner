@@ -30,8 +30,8 @@ export async function stationBoard(station: Station, kind: 'arrival' | 'departur
   const evas = [...new Set(station.evaNumbers)]
   if (!evas.length) throw new Error('Keine EVA-Nummer vorhanden.')
   const action = kind === 'arrival' ? 'arrivals' : 'departures'
-  const boards = await Promise.all(evas.map(async eva => {
-    const data = await request('db-openboards', { action, eva, minutes }, 'db-openboards', action)
+  const boards = await Promise.all([evas].map(async evaNumbers => {
+    const data = await request('db-openboards', { action, evaNumbers, minutes }, 'db-openboards', action)
     if (!Array.isArray(data.board?.[action])) throw new Error('Ungültige Fahrplantafel.')
     return dbMovements(data)
   }))
@@ -42,4 +42,11 @@ export async function londonLineStatus(): Promise<LineNotice[]> {
   const data = await request('tfl-live', { action: 'status' }, 'tfl', 'status')
   if (!Array.isArray(data.result)) throw new Error('Ungültiger Linienstatus.')
   return tflNotices(data)
+}
+
+export async function resolveStops(station: Station): Promise<Station[]> {
+  if (station.provider !== 'tfl' || !station.id.startsWith('HUB')) return [station]
+  const data = await request('tfl-live', { action: 'stop-details', stopId: station.id }, 'tfl', 'stop-details')
+  if (!Array.isArray(data.stops)) throw new Error('Ungültige Stationsdetails.')
+  return data.stops.filter((s: any) => typeof s.id === 'string').map((s: any) => ({provider:'tfl',id:s.id,name:s.name || s.id,modes:Array.isArray(s.modes)?s.modes:[],evaNumbers:[],latitude:null,longitude:null}))
 }
