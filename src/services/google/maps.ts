@@ -19,8 +19,9 @@ export interface AdvancedMarkerInstance {
 }
 export interface InfoWindowInstance {
   close: () => void
-  setContent: (content: string) => void
-  open: (options: { map: MapInstance; anchor: AdvancedMarkerInstance }) => void
+  setPosition: (position: { lat: number; lng: number }) => void
+  setContent: (content: string | Node) => void
+  open: (options: { map: MapInstance; anchor?: AdvancedMarkerInstance }) => void
 }
 
 interface GoogleMapsApi {
