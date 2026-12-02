@@ -769,6 +769,8 @@ const dayStops = computed<DayStop[]>(() => {
   const as: DayStop[] = activities.value.filter(a => a.trip_day_id === selectedDayRecord.value?.id).map(a => ({ id: 'activity:' + a.id, name: a.name, start_time: a.start_time, end_time: a.end_time, planned_order: a.planned_order, kind: 'activity', activity: a }))
   return [...ps,...as].sort((a,b) => (a.planned_order || 999999) - (b.planned_order || 999999) || a.name.localeCompare(b.name,'de'))
 })
+const remainingDayStops = computed(() => dayStops.value.filter(stop => !stop.place?.visited))
+const activeRouteStops = computed(() => activeTab.value === 'today' ? remainingDayStops.value : dayStops.value)
 const todayCompletedCount = computed(() => dayStops.value.filter(stop => stop.place?.visited).length)
 const openingClockTick = ref(0)
 const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE') })
@@ -1055,7 +1057,7 @@ const transitLegs = computed(() => {
   return groups
 })
 const routeAgendaStops = computed(() => {
-  const stops: { key: string; name: string; stop?: DayStop }[] = dayStops.value.map(stop => ({ key: stop.id, name: stop.name, stop }))
+  const stops: { key: string; name: string; stop?: DayStop }[] = activeRouteStops.value.map(stop => ({ key: stop.id, name: stop.name, stop }))
   if (routeStart.value === 'place') stops.unshift({ key: 'start-place', name: anchorPlace('start')?.name || 'Startort' })
   if (routeEnd.value === 'place') stops.push({ key: 'end-place', name: anchorPlace('end')?.name || 'Zielort' })
   if (routeStart.value === 'location') stops.unshift({ key: 'start-location', name: 'Aktueller Standort' })
@@ -1083,16 +1085,21 @@ function plannedLegMetric(stopId: string): RouteLegMetric | undefined {
   if (!id || index < 1) return undefined
   const saved = loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === 'auto' && row.planSignature === offlinePlanSignature(selectedDay.value))
   const offset = fixedAnchor('start',selectedDay.value) ? 1 : 0
-  const knownLegCount = routeAgendaStops.value.length - 1 - Number(routeStart.value === 'location') - Number(routeEnd.value === 'location')
+  const knownLegCount = dayStops.value.length - 1 + Number(!!fixedAnchor('start',selectedDay.value)) + Number(!!fixedAnchor('end',selectedDay.value))
   const metric = saved?.metrics?.length === knownLegCount ? saved.metrics[index - 1 + offset] : undefined
   return metric && Number.isFinite(metric.durationMillis) && metric.durationMillis >= 0 ? metric : undefined
 }
 function agendaLegMetric(index: number): RouteLegMetric | undefined {
   const from = routeAgendaStops.value[index]?.stop
   const to = routeAgendaStops.value[index + 1]?.stop
-  if (from && to) return plannedLegMetric(to.id)
+  if (activeTab.value === 'today' && routeVisible.value && !routeBusy.value && !offlineVisible.value) return transitMetrics.value[index]
+  if (from && to) {
+    if (dayStops.value.findIndex(s => s.id === to.id) !== dayStops.value.findIndex(s => s.id === from.id) + 1) return undefined
+    return plannedLegMetric(to.id)
+  }
   if (!offlineVisible.value && routeVisible.value && !routeBusy.value) return transitMetrics.value[index]
   if (offlineVisible.value) {
+    if (activeTab.value === 'today') return undefined
     if ((routeStart.value === 'location' && index === 0) || (routeEnd.value === 'location' && index === routeAgendaStops.value.length - 2)) return undefined
     return forecastLegMetrics.value[index - Number(routeStart.value === 'location')]
   }
@@ -1132,7 +1139,7 @@ const todayLegBuffers = computed<Record<number, DayLegBuffer>>(() => {
     if (!from || !to) continue
     const departure = dayScheduleTimestamp(from.end_time)
     const deadline = dayScheduleTimestamp(to.start_time)
-    const leg = plannedLegMetric(to.id)
+    const leg = agendaLegMetric(index)
     if (departure === null || deadline === null || !leg) {
       result[index] = { kind: 'unknown', buffer: null, text: 'Zeitpuffer nicht berechenbar · Zeitangaben oder Route fehlen' }
       continue
@@ -1178,12 +1185,12 @@ const todayFeasibility = computed(() => {
     else if (buffer < todaySafetyMinutes.value) reserveShortfalls++
   }
   // Check overlaps even when no route has been calculated yet.
-  const overlaps = dayStops.value.slice(1).filter((to, i) => {
-    const from = dayStops.value[i]!
+  const overlaps = activeRouteStops.value.slice(1).filter((to, i) => {
+    const from = activeRouteStops.value[i]!
     const end = dayScheduleTimestamp(from.end_time), start = dayScheduleTimestamp(to.start_time)
     return end !== null && start !== null && end > start
   }).length
-  const count = Math.max(0, dayStops.value.length - 1)
+  const count = Math.max(0, activeRouteStops.value.length - 1)
   const status = conflicts || overlaps ? 'conflict' : unknown || !checked ? 'unknown' : reserveShortfalls ? 'tight' : 'ok'
   return {
     status,
@@ -1314,7 +1321,7 @@ function extractOfflineTransitConnections(segments: ComputedRoute[], stopNames: 
 }
 function saveOfflineRoute(segments: ComputedRoute[], metrics: RouteLegMetric[], connections: TransitConnection[] = []) {
   const id = trips.currentTrip?.id
-  if (!id || selectedDay.value === 'unplanned') return
+  if (!id || selectedDay.value === 'unplanned' || activeTab.value === 'today') return
   if (routeStart.value === 'location' || routeEnd.value === 'location') return
   const savedSegments: OfflineRouteSegment[] = segments.map((segment, index) => ({
     mode: (metrics[index]?.mode === 'transit' ? 'transit' : metrics[index]?.mode === 'driving' ? 'driving' : 'walking') as OfflineRouteSegment['mode'],
@@ -1517,10 +1524,16 @@ function renderOfflineRoute(map: any) {
     offlineRouteNotice.value = selected ? 'Die gespeicherte Offline-Route ist nach einer Änderung der Tagesplanung veraltet. Bitte online aktualisieren.' : 'Für ' + (routeMode.value === 'auto' ? 'Kombi' : routeMode.value === 'transit' ? 'ÖPNV' : 'Fuß') + ' ist an diesem Tag keine Offline-Route gespeichert. Bitte diese Route vorher online berechnen.'
     return
   }
-  transitConnections.value = (selected.connections || []).map(c => ({ ...c, section: c.section + (dynamicStart ? 1 : 0) }))
+  const fullKeys = [...(fixedAnchor('start',selectedDay.value) ? ['start-' + routeStart.value] : []), ...dayStops.value.map(stop => stop.id), ...(fixedAnchor('end',selectedDay.value) ? ['end-' + routeEnd.value] : [])]
+  const activeKeys = routeAgendaStops.value.filter(stop => stop.key !== 'start-location' && stop.key !== 'end-location').map(stop => stop.key)
+  const indices = activeKeys.slice(1).map((key,i) => { const from = fullKeys.indexOf(activeKeys[i]!); return from >= 0 && fullKeys[from+1] === key ? from : -1 })
+  const visibleIndices = activeTab.value === 'today' ? indices.filter(i => i >= 0) : selected.segments.map((_,i) => i)
+  transitConnections.value = (selected.connections || []).filter(c => visibleIndices.includes(c.section-1)).map(c => ({ ...c, section: (activeTab.value === 'today' ? indices.indexOf(c.section-1)+1 : c.section) + (dynamicStart ? 1 : 0) }))
   transitMetrics.value = selected.metrics || []
   if (dynamicStart || dynamicEnd) offlineRouteNotice.value = 'Teilweise bereit: bekannte Strecken sind offline verfügbar. Der Abschnitt vom oder zum aktuellen Standort benötigt Internet.'
+  if (activeTab.value === 'today' && indices.some(i => i < 0)) offlineRouteNotice.value = (offlineRouteNotice.value ? offlineRouteNotice.value + ' ' : '') + 'Neue Verbindungen zwischen verbleibenden Stopps benötigen Internet.'
   for (const [index, segment] of selected.segments.entries()) {
+    if (!visibleIndices.includes(index)) continue
     const sourceId = 'offline-route-' + index
     map.addSource(sourceId, { type: 'geojson', data: {
       type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: segment.coordinates }
@@ -1530,7 +1543,7 @@ function renderOfflineRoute(map: any) {
       paint: { 'line-color': segment.mode === 'transit' ? '#2563eb' : segment.mode === 'driving' ? '#d97706' : '#2f625d', 'line-width': 5, 'line-opacity': .95 }
     })
   }
-  const points = selected.segments.flatMap(segment => segment.coordinates)
+  const points = selected.segments.filter((_,i) => visibleIndices.includes(i)).flatMap(segment => segment.coordinates)
   if (points.length > 1) {
     const lngs = points.map(point => point[0])
     const lats = points.map(point => point[1])
@@ -1542,7 +1555,7 @@ function renderOfflineRoute(map: any) {
 let routePolylines: RoutesPolyline[] = []
 let routeRequestId = 0
 let cachedRoute: { key: string; segments: ComputedRoute[]; metrics: RouteLegMetric[]; connections: TransitConnection[]; summary: string } | null = null
-function routeCacheKey(): string { return JSON.stringify({ trip: trips.currentTrip?.id, day: selectedDay.value, start: routeStart.value, end: routeEnd.value, anchors: [anchorPlace('start'), anchorPlace('end')], mode: routeMode.value, travelModes: dayStops.value.map(stop => [stop.id,stopTravelMode(stop.id)]), stops: dayStops.value.map(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stopCoordinates(stop)]), hotelStart: dayHotel('start')?.id, hotelEnd: dayHotel('end')?.id, location: routeStart.value === 'location' || routeEnd.value === 'location' ? userLocation.value : null }) }
+function routeCacheKey(): string { return JSON.stringify({ scope: activeTab.value === 'today' ? 'remaining' : 'full', trip: trips.currentTrip?.id, day: selectedDay.value, start: routeStart.value, end: routeEnd.value, anchors: [anchorPlace('start'), anchorPlace('end')], mode: routeMode.value, travelModes: activeRouteStops.value.map(stop => [stop.id,stopTravelMode(stop.id)]), stops: activeRouteStops.value.map(stop => [stop.id, stop.planned_order, stop.start_time, stop.end_time, stopCoordinates(stop)]), hotelStart: dayHotel('start')?.id, hotelEnd: dayHotel('end')?.id, location: routeStart.value === 'location' || routeEnd.value === 'location' ? userLocation.value : null }) }
 function hideRouteDisplay() { routeRequestId++; routeVisible.value = false; routeBusy.value = false; clearRoutePolylines(); if (offlineVisible.value && offlineMapInstance) renderOfflineRoute(offlineMapInstance) }
 function clearRouteCache() { cachedRoute = null; transitMetrics.value = []; transitConnections.value = []; routeSummary.value = ''; transitLastUpdated.value = null; transitChangeWarnings.value = {}; transitRefreshNotice.value = '' }
 function getCachedRoute() { return cachedRoute }
@@ -1665,14 +1678,14 @@ async function showWalkingRoute() {
     routeBusy.value = false
     return
   }
-  const stops = dayStops.value.map(stopCoordinates)
+  const stops = activeRouteStops.value.map(stopCoordinates)
   if (stops.some(p => !p)) {
     routeError.value = 'Mindestens ein Stopp hat keine Kartenkoordinaten.'
     routeBusy.value = false
     return
   }
   const points = stops as RoutePoint[]
-  if (!points.length) { routeError.value = 'Für diesen Tag sind keine Stopps vorhanden.'; routeBusy.value = false; return }
+  if (!points.length) { routeError.value = activeTab.value === 'today' ? 'Alle geplanten Orte sind besucht oder keine Stopps vorhanden.' : 'Für diesen Tag sind keine Stopps vorhanden.'; routeBusy.value = false; return }
   if (points.length > 24) { routeError.value = 'Maximal 24 Stopps können in einer Route berechnet werden.'; routeBusy.value = false; return }
   let origin: RoutePoint
   if (routeStart.value === 'location') {
@@ -1696,7 +1709,7 @@ async function showWalkingRoute() {
     if (!hotel) { routeError.value = 'Für diesen Tag ist keine Unterkunft als Endpunkt hinterlegt.'; routeBusy.value = false; return }
     destinations.push({ lat: Number(hotel.latitude), lng: Number(hotel.longitude) })
   }
-  const stopNames = [routeStart.value === 'place' ? anchorPlace('start')?.name || 'Startort' : routeStart.value === 'location' ? 'Aktueller Standort' : routeStart.value === 'hotel' ? 'Unterkunft' : dayStops.value[0]?.name || 'Erster Stopp', ...dayStops.value.slice(routeStart.value === 'first' ? 1 : 0).map(stop => stop.name)]
+  const stopNames = [routeStart.value === 'place' ? anchorPlace('start')?.name || 'Startort' : routeStart.value === 'location' ? 'Aktueller Standort' : routeStart.value === 'hotel' ? 'Unterkunft' : activeRouteStops.value[0]?.name || 'Erster Stopp', ...activeRouteStops.value.slice(routeStart.value === 'first' ? 1 : 0).map(stop => stop.name)]
   if (routeEnd.value !== 'last') stopNames.push(routeEnd.value === 'place' ? anchorPlace('end')?.name || 'Zielort' : routeEnd.value === 'hotel' ? 'Unterkunft' : 'Aktueller Standort')
   if (!destinations.length) { routeError.value = 'Für eine Route werden mindestens zwei unterschiedliche Punkte benötigt.'; routeBusy.value = false; return }
   try {
@@ -1719,8 +1732,8 @@ async function showWalkingRoute() {
         if (travelMode === 'TRANSIT') {
           request.transitPreference = { allowedTransitModes: ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'], routingPreference: 'FEWER_TRANSFERS' }
           // Current GPS origin: always request an upcoming departure, not a scheduled arrival.
-          const targetStop = dayStops.value[index + (routeStart.value === 'first' ? 1 : 0)]
-          const sourceStop = dayStops.value[index - (routeStart.value === 'first' ? 0 : 1)]
+          const targetStop = activeRouteStops.value[index + (routeStart.value === 'first' ? 1 : 0)]
+          const sourceStop = activeRouteStops.value[index - (routeStart.value === 'first' ? 0 : 1)]
           const arrival = plannedTransitTime(targetStop?.start_time || targetStop?.end_time)
           const departure = plannedTransitTime(sourceStop?.end_time || sourceStop?.start_time)
           if (routeStart.value === 'location' && index === 0) request.departureTime = new Date(Date.now() + 60000)
@@ -1733,10 +1746,11 @@ async function showWalkingRoute() {
       // The selector describes the journey TO a stop. A hotel/location start
       // has no preceding day stop, so its first leg uses the global route mode.
       const targetIndex = index + (routeStart.value === 'first' ? 1 : 0)
-      const override = targetIndex > 0 && targetIndex < dayStops.value.length
-        ? stopTravelMode(dayStops.value[targetIndex]!.id) : 'auto'
-      const plannedTarget = targetIndex > 0 && targetIndex < dayStops.value.length ? dayStops.value[targetIndex] : undefined
-      const plannedRoute = plannedTarget ? independentLegRoutes.get(plannedTarget.id) : undefined
+      const override = targetIndex > 0 && targetIndex < activeRouteStops.value.length
+        ? stopTravelMode(activeRouteStops.value[targetIndex]!.id) : 'auto'
+      const plannedTarget = targetIndex > 0 && targetIndex < activeRouteStops.value.length ? activeRouteStops.value[targetIndex] : undefined
+      const adjacent = plannedTarget && dayStops.value.findIndex(stop => stop.id === plannedTarget.id) === dayStops.value.findIndex(stop => stop.id === activeRouteStops.value[targetIndex - 1]?.id) + 1
+      const plannedRoute = plannedTarget && adjacent ? independentLegRoutes.get(plannedTarget.id) : undefined
       const plannedMetric = plannedTarget ? independentLegMetrics.value[plannedTarget.id] : undefined
       if (plannedRoute && plannedMetric && !(plannedMetric.mode === 'transit' && expiredTransitRoute(plannedRoute))) {
         segments.push(plannedRoute)
@@ -1811,7 +1825,7 @@ function toggleWalkingRoute() {
   if (routeVisible.value) hideWalkingRoute()
   else { routeVisible.value = true; void showWalkingRoute() }
 }
-watch([selectedDay, routeStart, routeEnd, routeMode, dayStops], () => {
+watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab], () => {
   if (offlineVisible.value && offlineMapInstance) {
     try { renderOfflineRoute(offlineMapInstance) } catch (error) { console.warn('Offline-Routenwechsel fehlgeschlagen', error) }
   } else if (routeVisible.value && navigator.onLine) void showWalkingRoute()
@@ -3311,6 +3325,7 @@ async function toggleTodayVisited(place: TripPlace) {
   try {
     const day = tripDays.value.find(item => item.day_date === place.planned_day)
     await updateTripPlacePlanning(trip.id, place, day?.id || null, place.planned_order, place.start_time, place.end_time, place.visited)
+    saveTripSnapshot()
     refreshMarkerAppearances()
   } catch (error) {
     place.visited = previous
@@ -3322,12 +3337,8 @@ async function toggleTodayVisited(place: TripPlace) {
 }
 
 async function toggleVisited() {
-  const place = activePlace.value; const trip = trips.currentTrip
-  if (!place || !trip) return
-  place.visited = !place.visited
-  const day = tripDays.value.find(item => item.day_date === place.planned_day)
-  await updateTripPlacePlanning(trip.id, place, day?.id || null, place.planned_order, place.start_time, place.end_time, place.visited)
-  refreshMarkerAppearances()
+  const place = activePlace.value
+  if (place) await toggleTodayVisited(place)
 }
 
 async function savePlaceEdit() {
