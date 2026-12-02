@@ -3641,7 +3641,11 @@ async function renderMap() {
     center, zoom: 12, mapId, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
   })
   infoWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
-  map.addListener('click', () => { closePlacePopup(); mobilePlacesOpen.value = false })
+  map.addListener('click', (event?: { placeId?: string }) => {
+    closePlacePopup(); mobilePlacesOpen.value = false
+    console.info('[POI diagnostic]', event?.placeId || 'no place ID')
+    if (event?.placeId) window.alert('Google Place-ID: ' + event.placeId)
+  })
   map.addListener('dragstart', () => { if (navigationState.value !== 'idle') { navigationMapMode.value = 'free'; navigationInitialZoomPending = false } })
   const MarkerClusterer = (window as MarkerClustererWindow).markerClusterer?.MarkerClusterer
   if (MarkerClusterer) {
