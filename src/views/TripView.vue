@@ -994,13 +994,16 @@ const independentLegErrors = ref<Record<string, string>>({})
 let independentLegRequest = 0
 const independentRouteCache = new Map<string, { expires: number; promise: Promise<ComputedRoute | null> }>()
 function independentLeg(stopId: string): RouteLegMetric | undefined { return plannedLegMetric(stopId) }
-async function calculateIndependentLegs() {
+async function calculateIndependentLegs(forceTarget?: string) {
+  if (forceTarget && independentLegBusy.value) return
   const requestId = ++independentLegRequest
   const stops = dayStops.value
-  independentLegRoutes.clear()
-  independentLegMetrics.value = {}
-  independentLegAlternatives.value = {}
-  independentLegErrors.value = {}
+  if (!forceTarget) {
+    independentLegRoutes.clear()
+    independentLegMetrics.value = {}
+    independentLegAlternatives.value = {}
+    independentLegErrors.value = {}
+  }
   if (stops.length < 2 || !navigator.onLine) { independentLegBusy.value = false; return }
   independentLegBusy.value = true
   try {
@@ -1011,6 +1014,7 @@ async function calculateIndependentLegs() {
       if (requestId !== independentLegRequest) return
       const from = stopCoordinates(stops[i - 1]!), to = stopCoordinates(stops[i]!)
       const target = stops[i]!
+      if (forceTarget && target.id !== forceTarget) continue
       if (!from || !to) { independentLegErrors.value = { ...independentLegErrors.value, [target.id]: 'Koordinaten fehlen' }; continue }
       const selected = stopTravelMode(target.id)
       const compute = async (mode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
@@ -1023,7 +1027,7 @@ async function calculateIndependentLegs() {
         }
         const key = JSON.stringify([selectedDay.value, from, to, mode, mode === 'TRANSIT' ? [target.start_time, stops[i - 1]!.end_time] : null])
         const cached = independentRouteCache.get(key)
-        if (cached && cached.expires > Date.now()) return cached.promise
+        if (!forceTarget && cached && cached.expires > Date.now()) return cached.promise
         const promise = library.Route!.computeRoutes(query).then(result => result.routes?.[0] || null)
         independentRouteCache.set(key, { expires: Date.now() + (mode === 'WALKING' ? 86400000 : 300000), promise })
         if (independentRouteCache.size > 500) {
@@ -1055,7 +1059,7 @@ async function calculateIndependentLegs() {
       independentLegMetrics.value = { ...independentLegMetrics.value, [target.id]: { distanceMeters: chosen.distanceMeters || 0, durationMillis: chosen.durationMillis || 0, mode: selected === 'car' ? 'driving' : useTransit ? 'transit' : 'walking' } }
     }
   } catch {
-    if (requestId === independentLegRequest) independentLegErrors.value = Object.fromEntries(stops.slice(1).map(stop => [stop.id, 'Routenberechnung derzeit nicht verfügbar']))
+    if (requestId === independentLegRequest) independentLegErrors.value = { ...independentLegErrors.value, ...Object.fromEntries(stops.slice(1).filter(stop => !forceTarget || stop.id === forceTarget).map(stop => [stop.id, 'Routenberechnung derzeit nicht verfügbar'])) }
   } finally {
     if (requestId === independentLegRequest) {
       independentLegBusy.value = false
@@ -1118,7 +1122,7 @@ function plannedLegMetric(stopId: string): RouteLegMetric | undefined {
 function agendaLegMetric(index: number): RouteLegMetric | undefined {
   const from = routeAgendaStops.value[index]?.stop
   const to = routeAgendaStops.value[index + 1]?.stop
-  if (activeTab.value === 'today' && routeVisible.value && !routeBusy.value && !offlineVisible.value) return transitMetrics.value[index]
+  if (activeTab.value === 'today' && routeVisible.value && !routeBusy.value && !offlineVisible.value && navigator.onLine && transitMetrics.value[index]) return transitMetrics.value[index]
   if (from && to) {
     if (dayStops.value.findIndex(s => s.id === to.id) !== dayStops.value.findIndex(s => s.id === from.id) + 1) return undefined
     return plannedLegMetric(to.id)
@@ -1130,6 +1134,55 @@ function agendaLegMetric(index: number): RouteLegMetric | undefined {
     return forecastLegMetrics.value[index - Number(routeStart.value === 'location')]
   }
   return undefined
+}
+// Use the same source and stop pair as the displayed leg metric, not map visibility alone.
+function agendaTransitConnections(index: number): TransitConnection[] {
+  const metric = agendaLegMetric(index)
+  if (metric?.mode !== 'transit') return []
+  const from = routeAgendaStops.value[index]
+  const to = routeAgendaStops.value[index + 1]
+  if (!from || !to) return []
+  const online = !offlineVisible.value && navigator.onLine
+  const mapMetric = online && routeVisible.value && !routeBusy.value && transitMetrics.value[index] && (activeTab.value === 'today' || !from.stop || !to.stop)
+  if (mapMetric) return transitLegs.value.get(index + 1) || []
+  const sourceIndex = dayStops.value.findIndex(stop => stop.id === from.key)
+  if (sourceIndex >= 0 && dayStops.value[sourceIndex + 1]?.id === to.key) {
+    if (online) {
+      const route = independentLegRoutes.get(to.key)
+      return route ? extractOfflineTransitConnections([route], [from.name, to.name]) : []
+    }
+    void offlineRoutesRevision.value
+    const id = trips.currentTrip?.id
+    const saved = id ? loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === 'auto' && row.planSignature === offlinePlanSignature(selectedDay.value)) : undefined
+    const offset = Number(!!fixedAnchor('start', selectedDay.value))
+    const expected = dayStops.value.length - 1 + offset + Number(!!fixedAnchor('end', selectedDay.value))
+    if (saved?.metrics?.length !== expected) return []
+    return (saved.connections || []).filter(connection => connection.section === sourceIndex + 1 + offset)
+  }
+  if (!online && activeTab.value !== 'today') {
+    void offlineRoutesRevision.value
+    const id = trips.currentTrip?.id
+    const saved = id ? loadOfflineRoutes(id).find(row => row.day === selectedDay.value && row.mode === routeMode.value && row.planSignature === offlinePlanSignature(selectedDay.value)) : undefined
+    const keys = [...(fixedAnchor('start', selectedDay.value) ? ['start-' + routeStart.value] : []), ...dayStops.value.map(stop => stop.id), ...(fixedAnchor('end', selectedDay.value) ? ['end-' + routeEnd.value] : [])]
+    const section = keys.indexOf(from.key) + 1
+    if (section > 0 && keys[section] === to.key && saved?.metrics?.length === keys.length - 1) return (saved.connections || []).filter(connection => connection.section === section)
+  }
+  return []
+}
+async function reloadAgendaTransitLeg(index: number) {
+  if (offlineVisible.value || !navigator.onLine || independentLegBusy.value || routeBusy.value) return
+  const from = routeAgendaStops.value[index]
+  const to = routeAgendaStops.value[index + 1]
+  if (!from || !to) return
+  const day = selectedDay.value
+  const trip = trips.currentTrip?.id
+  const sourceIndex = dayStops.value.findIndex(stop => stop.id === from.key)
+  if (sourceIndex >= 0 && dayStops.value[sourceIndex + 1]?.id === to.key) await calculateIndependentLegs(to.key)
+  if (day !== selectedDay.value || trip !== trips.currentTrip?.id) return
+  if (routeVisible.value) {
+    cachedRoute = null
+    await showWalkingRoute()
+  }
 }
 const forecastLegMetrics = computed<RouteLegMetric[]>(() => {
   if (!offlineVisible.value) return transitMetrics.value
@@ -1342,6 +1395,7 @@ function extractOfflineTransitConnections(segments: ComputedRoute[], stopNames: 
       from: details.departureStop?.name || '',
       to: details.arrivalStop?.name || '',
       departure: transitClock(details.departureTime),
+      departureEpoch: details.departureTime ? new Date(details.departureTime).getTime() : undefined,
       arrival: transitClock(details.arrivalTime),
       stops: details.stopCount || 0
     }]
@@ -4014,13 +4068,13 @@ onUnmounted(() => {
                   <span class="today-leg__expand">Details <span aria-hidden="true">⌄</span></span>
                 </summary>
                 <div class="today-leg__connections"><p v-if="transitChangeWarnings[index + 1]" class="today-transit-warning" role="status">{{ transitChangeWarnings[index + 1] }}</p>
-                  <div v-for="(connection, connectionIndex) in transitLegs.get(index + 1) || []" :key="connectionIndex" class="today-leg__connection">
+                  <div v-for="(connection, connectionIndex) in agendaTransitConnections(index)" :key="`${entry.key}-${routeAgendaStops[index + 1]?.key}-${connectionIndex}-${connection.line}-${connection.from}-${connection.headsign}-${connection.departure}`" class="today-leg__connection">
                     <strong>{{ connection.icon }} {{ connection.line }}<span v-if="connection.headsign"> · {{ connection.headsign }}</span></strong>
                     <small v-if="connection.departure || connection.arrival">{{ connection.departure || '–' }}–{{ connection.arrival || '–' }} Uhr<span v-if="connection.stops"> · {{ connection.stops }} Haltestellen</span></small>
                     <small>📍 {{ connection.from || 'Einstieg' }} → {{ connection.to || 'Ausstieg' }}</small>
                     <TransitLiveHint :connection="connection" :country="destinationCountry" />
                   </div>
-                  <p v-if="!transitLegs.get(index + 1)?.length" class="muted">Keine gespeicherten Linien- oder Haltestellendetails verfügbar.</p><a v-if="!offlineVisible" :href="transitMapsUrl(index)" target="_blank" rel="noopener noreferrer" class="today-transit-maplink">🚇 Aktuelle Verbindung in Google Maps öffnen ↗</a>
+                  <div v-if="!agendaTransitConnections(index).length"><p class="muted">{{ independentLegBusy || routeBusy ? 'Verbindungsdetails werden berechnet …' : 'Keine Linien- oder Haltestellendetails verfügbar.' }}</p><button v-if="!offlineVisible" type="button" class="place-add-button" :disabled="independentLegBusy || routeBusy" @click="reloadAgendaTransitLeg(index)">Verbindung neu berechnen</button></div><a v-if="!offlineVisible" :href="transitMapsUrl(index)" target="_blank" rel="noopener noreferrer" class="today-transit-maplink">🚇 Aktuelle Verbindung in Google Maps öffnen ↗</a>
                 </div>
               </details>
             </div>
