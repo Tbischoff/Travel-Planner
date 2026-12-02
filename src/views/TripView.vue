@@ -17,6 +17,8 @@ const trips = useTripStore()
 const auth = useAuthStore()
 const router = useRouter()
 const workspaceRoute = useRoute()
+type WorkspaceTab = 'plan' | 'places' | 'today' | 'tools'
+const activeTab = ref<WorkspaceTab>(workspaceRoute.query.tab === 'tools' ? 'tools' : 'plan')
 const places = ref<TripPlace[]>([])
 const tripDays = ref<TripDay[]>([])
 const destinationCrestUrl = ref('')
@@ -2016,8 +2018,7 @@ async function onStopPointerEnd(event: PointerEvent, cancelled = false) {
 }
 const searchQuery = ref('')
 const mobilePlacesOpen = ref(workspaceRoute.query.tab === 'tools')
-type WorkspaceTab = 'plan' | 'places' | 'today' | 'tools'
-const activeTab = ref<WorkspaceTab>(workspaceRoute.query.tab === 'tools' ? 'tools' : 'plan')
+
 let lastPlanDay = 'unplanned'
 let lastTodayDay: string | null = null
 let restoreTodayRoute = false
