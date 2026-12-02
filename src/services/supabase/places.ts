@@ -26,12 +26,14 @@ export interface TripPlace {
 export interface TripDay {
   id: string
   day_date: string
+  start_place_id?: string | null
+  end_place_id?: string | null
 }
 
 export async function listTripDays(tripId: string): Promise<TripDay[]> {
   const { data, error } = await supabase
     .from('trip_days')
-    .select('id,day_date')
+    .select('id,day_date,start_place_id,end_place_id')
     .eq('trip_id', tripId)
     .order('day_date')
   if (error) throw error
@@ -182,4 +184,9 @@ export async function addTripPlace(tripId: string, input: NewTripPlaceInput): Pr
     throw relationError
   }
   return place.id
+}
+
+export async function updateDayAnchor(tripId: string, dayId: string, role: 'start' | 'end', placeId: string | null): Promise<void> {
+  const { error } = await supabase.from('trip_days').update(role === 'start' ? { start_place_id: placeId } : { end_place_id: placeId }).eq('trip_id', tripId).eq('id', dayId)
+  if (error) throw error
 }
