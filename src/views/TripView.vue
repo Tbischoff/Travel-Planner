@@ -3410,10 +3410,11 @@ async function restoreTrip() {
 
 const availableVersion = ref('')
 const appUpdateChecking = ref(false)
+const appUpdateApplying = ref(false)
 const appUpdateAvailable = ref(false)
 const appUpdateMessage = ref('')
 async function checkWorkspaceUpdate(automatic = false) {
-  if (appUpdateChecking.value) return
+  if (appUpdateChecking.value || appUpdateApplying.value) return
   appUpdateChecking.value = true
   appUpdateAvailable.value = false
   appUpdateMessage.value = ''
@@ -3436,12 +3437,14 @@ async function checkWorkspaceUpdate(automatic = false) {
   finally { appUpdateChecking.value = false }
 }
 async function applyWorkspaceUpdate() {
+  if (appUpdateApplying.value || appUpdateChecking.value) return
   if (tripSwitchBlocked.value || stopModeWrites > 0) { appUpdateMessage.value = 'Bitte laufende Speichervorgänge abwarten.'; return }
   const registration = await navigator.serviceWorker?.getRegistration()
-  if (!registration?.waiting) { appUpdateMessage.value = 'Bitte erneut nach Updates suchen.'; return }
+  if (!registration?.waiting) { appUpdateAvailable.value = false; appUpdateMessage.value = 'Bitte erneut nach Updates suchen.'; return }
+  appUpdateApplying.value = true
   offlinePreparationPaused = true
   const reload = () => { window.clearTimeout(timeout); window.location.reload() }
-  const timeout = window.setTimeout(() => { navigator.serviceWorker.removeEventListener('controllerchange', reload); offlinePreparationPaused = false; appUpdateMessage.value = 'Aktivierung dauert länger. Bitte erneut prüfen.' }, 20000)
+  const timeout = window.setTimeout(() => { navigator.serviceWorker.removeEventListener('controllerchange', reload); offlinePreparationPaused = false; appUpdateApplying.value = false; appUpdateAvailable.value = false; appUpdateMessage.value = 'Aktivierung dauert länger. Bitte erneut prüfen.' }, 20000)
   navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true })
   registration.waiting.postMessage({ type: 'SKIP_WAITING' })
 }
@@ -3908,10 +3911,9 @@ onUnmounted(() => {
 <section class="backup-export-panel">
             <h3>🔄 App aktualisieren</h3>
             <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v{{ appVersion }}</button> · Prüft, ob ein neuer App-Build zur Installation bereitsteht.</p>
-            <button type="button" class="place-sort-button" :disabled="appUpdateChecking" @click="checkWorkspaceUpdate()">{{ appUpdateChecking ? 'Suche läuft …' : 'Nach Updates suchen' }}</button>
+            <button type="button" class="place-sort-button" :disabled="appUpdateChecking || appUpdateApplying || (appUpdateAvailable && tripSwitchBlocked)" @click="appUpdateAvailable ? applyWorkspaceUpdate() : checkWorkspaceUpdate()">{{ appUpdateApplying ? 'Version wird geladen …' : appUpdateChecking ? 'Suche nach Updates …' : appUpdateAvailable ? 'Neue Version laden' : 'Nach Updates suchen' }}</button>
             <p v-if="availableVersion && availableVersion !== appVersion">Verfügbar: v{{ availableVersion }}</p>
             <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
-            <button v-if="appUpdateAvailable" type="button" class="place-sort-button" :disabled="tripSwitchBlocked" @click="applyWorkspaceUpdate">Neue Version laden <span v-if="availableVersion">(v{{ availableVersion }})</span></button>
           </section>
 
           </div>
