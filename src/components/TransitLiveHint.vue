@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import {ref,watch,onUnmounted,computed} from 'vue'
+import {searchStations,resolveStops,stationBoard} from '../services/transit/service'
+import {exactStations,matchDbConnection,tflCandidates,type PlannedConnection} from '../services/transit/match'
+import type {Movement,Station} from '../services/transit/model'
+const props=defineProps<{connection:PlannedConnection;country:string}>()
+const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
+const supported=computed(()=>['DE','GB'].includes(props.country))
+let generation=0
+function reset(){generation++;busy.value=false;message.value='';rows.value=[];updated.value=''}
+watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.headsign,props.connection.departureEpoch],reset)
+onUnmounted(reset)
+async function load(){
+ reset();const id=generation;busy.value=true
+ try{
+ if(!navigator.onLine)throw new Error('Keine Internetverbindung.')
+ const c={...props.connection},provider=props.country==='DE'?'db':'tfl'
+ if(!c.from||!c.headsign||!c.line)throw new Error('Verbindungsdetails fehlen.')
+ if(provider==='db'&&(!c.departureEpoch||c.departureEpoch<Date.now()-60000||c.departureEpoch>Date.now()+3600000))throw new Error('DB-Live-Abfrage nur für bevorstehende Abfahrten innerhalb einer Stunde.')
+ const result=await searchStations(provider,c.from)
+ if(id!==generation)return
+ const stations=exactStations(c.from,result.stations)
+ if(stations.length!==1){message.value='Einstiegsstation nicht eindeutig gefunden.';return}
+ let station:Station=stations[0]
+ if(provider==='tfl'&&station.id.startsWith('HUB')){
+ const children=await resolveStops(station)
+ if(id!==generation)return
+ const rail=children.filter(s=>s.id.startsWith('940GZZ')&&s.modes.includes('tube'))
+ if(rail.length!==1){message.value='Teilstation nicht eindeutig gefunden. Live-Fahrplan unter Werkzeuge nutzen.';return}
+ station=rail[0]
+ }
+ const board=await stationBoard(station,provider==='db'?'departure':'arrival')
+ if(id!==generation)return
+ if(provider==='db'){const m=matchDbConnection(c,board.filter(m=>station.evaNumbers.includes(m.stationId)));rows.value=m?[m]:[]}
+ else rows.value=tflCandidates(c,station.id,board).slice(0,3)
+ updated.value=new Date().toISOString()
+ if(!rows.value.length)message.value='Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
+ }catch(e){if(id===generation)message.value=e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.'}
+ finally{if(id===generation)busy.value=false}
+}
+function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:props.country==='DE'?'Europe/Berlin':'Europe/London'}).format(new Date(v)):'–'}
+</script>
+<template>
+<div v-if="supported" class="live-hint" @click.stop>
+<button type="button" :disabled="busy" @click="load">{{busy?'Live-Daten werden geladen …':'Live-Daten prüfen'}}</button>
+<small v-if="message" role="status">{{message}}</small>
+<template v-if="rows.length">
+<small>{{country==='DE'?'DB · Zugeordnete Verbindung':'TfL · Passende Ankunftsprognosen, keine Zugzuordnung'}}</small>
+<small v-for="m in rows" :key="m.id">{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · Gleis/Bahnsteig {{m.platform}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
+<small>Stand {{clock(updated)}} Uhr · Momentaufnahme</small>
+</template></div>
+</template>
+<style scoped>
+.live-hint{display:grid;gap:4px;margin:6px 0}.live-hint button{font:inherit;font-size:12px;border:1px solid #c9d9d4;background:white;color:#2f625d;border-radius:6px;padding:5px 8px;justify-self:start}.live-hint small{display:block}
+</style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const appVersion = import.meta.env.VITE_APP_VERSION
+import TransitLiveHint from '../components/TransitLiveHint.vue'
 import TransitBoard from '../components/TransitBoard.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -2318,7 +2319,7 @@ function updateNavigationProgress(position: RoutePoint, accuracy: number) {
   navigationDynamicZoom()
 }
 const navigationTransitSteps = ref<{ line: string; direction: string; from: string; to: string; time: string }[]>([])
-const navigationTransitItinerary = ref<{ type: 'walk' | 'transit'; label: string; description: string; time: string; endMeters: number; departureTimeMs?: number; arrivalTimeMs?: number; nextTransitStop?: string }[]>([])
+const navigationTransitItinerary = ref<{ type: 'walk' | 'transit'; label: string; description: string; time: string; endMeters: number; departureTimeMs?: number; arrivalTimeMs?: number; nextTransitStop?: string; liveConnection?: {line:string;from:string;headsign:string;departureEpoch?:number} }[]>([])
 const navigationCurrentTransitIndex = computed(() => {
   const index = navigationTransitItinerary.value.findIndex(step => navigationProgressMeters.value < step.endMeters - 12)
   return index < 0 ? Math.max(0, navigationTransitItinerary.value.length - 1) : index
@@ -2590,6 +2591,7 @@ async function updateNavigationRouteV3(force = false) {
           label: (details.transitLine?.shortName || details.transitLine?.name || 'ÖPNV') + (details.headsign ? ' Richtung ' + details.headsign : ''),
           description: (details.departureStop?.name || 'Einstieg') + ' → ' + (details.arrivalStop?.name || 'Ausstieg'),
           time: [clock(details.departureTime), clock(details.arrivalTime)].filter(Boolean).join('–'),
+          liveConnection: {line:details.transitLine?.shortName || details.transitLine?.name || '',from:details.departureStop?.name || '',headsign:details.headsign || '',departureEpoch:details.departureTime ? new Date(details.departureTime).getTime() : undefined},
           departureTimeMs: details.departureTime ? new Date(details.departureTime).getTime() : undefined,
           arrivalTimeMs: details.arrivalTime ? new Date(details.arrivalTime).getTime() : undefined,
           endMeters,
@@ -4006,6 +4008,7 @@ onUnmounted(() => {
                     <strong>{{ connection.icon }} {{ connection.line }}<span v-if="connection.headsign"> · {{ connection.headsign }}</span></strong>
                     <small v-if="connection.departure || connection.arrival">{{ connection.departure || '–' }}–{{ connection.arrival || '–' }} Uhr<span v-if="connection.stops"> · {{ connection.stops }} Haltestellen</span></small>
                     <small>📍 {{ connection.from || 'Einstieg' }} → {{ connection.to || 'Ausstieg' }}</small>
+                    <TransitLiveHint v-if="!offlineVisible" :connection="connection" :country="destinationCountry" />
                   </div>
                   <p v-if="!transitLegs.get(index + 1)?.length" class="muted">Keine gespeicherten Linien- oder Haltestellendetails verfügbar.</p><a v-if="!offlineVisible" :href="transitMapsUrl(index)" target="_blank" rel="noopener noreferrer" class="today-transit-maplink">🚇 Aktuelle Verbindung in Google Maps öffnen ↗</a>
                 </div>
@@ -4128,7 +4131,7 @@ onUnmounted(() => {
             <div v-if="navigationTransitItinerary.length" class="navigation-transit-cards">
               <article v-for="(step, index) in navigationTransitItinerary" :key="index">
                 <strong>{{ step.type === 'transit' ? '🚉' : '🚶' }} {{ step.label }} {{ index === navigationCurrentTransitIndex ? '· Aktuell' : index < navigationCurrentTransitIndex ? '· Erledigt' : '' }}</strong>
-                <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small>
+                <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small><TransitLiveHint v-if="step.liveConnection && index === navigationCurrentTransitIndex && !offlineVisible" :connection="step.liveConnection" :country="destinationCountry" />
               </article>
             </div>
             <div v-else-if="navigationTransitSteps.length" class="navigation-transit-cards"><article v-for="(step, index) in navigationTransitSteps" :key="index"><strong>🚉 {{ step.line }} {{ step.direction ? 'Richtung ' + step.direction : '' }}</strong><small>{{ step.time }}</small><span>{{ step.from }} → {{ step.to }}</span></article></div>
