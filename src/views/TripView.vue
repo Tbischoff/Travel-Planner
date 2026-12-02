@@ -3643,19 +3643,20 @@ async function renderMap() {
   const mapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID
   if (!mapId) throw new Error('Google-Maps-Karten-ID fehlt.')
   map = new googleMaps.Map(mapHost.value, {
-    center, zoom: 12, mapId, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
+    center, zoom: 12, mapId, clickableIcons: true, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
   })
   infoWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
-  const poiWindow = new googleMaps.InfoWindow()
+  const poiWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
   let poiRequest = 0
   map.addListener('click', (event?: { placeId?: string; stop?: () => void; latLng?: { lat: () => number; lng: () => number } }) => {
-    closePlacePopup(); mobilePlacesOpen.value = false
+    if (event?.placeId) event.stop?.()
     const request = ++poiRequest
     poiWindow.close()
+    closePlacePopup(); mobilePlacesOpen.value = false
     if (!event?.placeId || !event.latLng) return
-    event.stop?.()
     const tripId = trips.currentTrip?.id
     const position = { lat: event.latLng.lat(), lng: event.latLng.lng() }
+    console.info('[Travel Planner] Kartenort ausgewählt', event.placeId)
     const content = document.createElement('div')
     content.style.cssText = 'max-width:260px;padding:4px;color:#172923'
     content.textContent = 'Ort wird geladen …'
@@ -3685,7 +3686,8 @@ async function renderMap() {
           else void openAddPlace(place)
         }
         content.append(name, address, button)
-      } catch {
+      } catch (error) {
+        console.warn('[Travel Planner] Kartenort konnte nicht geladen werden', error)
         if (request === poiRequest) content.textContent = 'Ortsdetails konnten nicht geladen werden. Bitte + Ort verwenden.'
       }
     })()
