@@ -4092,7 +4092,7 @@ onUnmounted(() => {
                     <strong>{{ connection.icon }} {{ connection.line }}<span v-if="connection.headsign"> · {{ connection.headsign }}</span></strong>
                     <small v-if="connection.departure || connection.arrival">{{ connection.departure || '–' }}–{{ connection.arrival || '–' }} Uhr<span v-if="connection.stops"> · {{ connection.stops }} Haltestellen</span></small>
                     <small>📍 {{ connection.from || 'Einstieg' }} → {{ connection.to || 'Ausstieg' }}</small>
-                    <TransitLiveHint :connection="connection" :country="destinationCountry" :context-key="JSON.stringify([auth.user?.id, trips.currentTrip?.id, selectedDay, entry.key, routeAgendaStops[index + 1]?.key])" />
+                    <TransitLiveHint :connection="connection" :country="destinationCountry" :trip-preview="todayPreview" :context-key="JSON.stringify([auth.user?.id, trips.currentTrip?.id, selectedDay, entry.key, routeAgendaStops[index + 1]?.key])" />
                   </div>
                   <div v-if="!agendaTransitConnections(index).length"><p class="muted">{{ independentLegBusy || routeBusy ? 'Verbindungsdetails werden berechnet …' : 'Keine Linien- oder Haltestellendetails verfügbar.' }}</p><button v-if="!offlineVisible" type="button" class="place-add-button" :disabled="independentLegBusy || routeBusy" @click="reloadAgendaTransitLeg(index)">Verbindung neu berechnen</button></div><a v-if="!offlineVisible" :href="transitMapsUrl(index)" target="_blank" rel="noopener noreferrer" class="today-transit-maplink">🚇 Aktuelle Verbindung in Google Maps öffnen ↗</a>
                 </div>
@@ -4215,7 +4215,7 @@ onUnmounted(() => {
             <div v-if="navigationTransitItinerary.length" class="navigation-transit-cards">
               <article v-for="(step, index) in navigationTransitItinerary" :key="index">
                 <strong>{{ step.type === 'transit' ? '🚉' : '🚶' }} {{ step.label }} {{ index === navigationCurrentTransitIndex ? '· Aktuell' : index < navigationCurrentTransitIndex ? '· Erledigt' : '' }}</strong>
-                <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small><TransitLiveHint v-if="step.liveConnection && index >= navigationCurrentTransitIndex" :connection="step.liveConnection" :country="destinationCountry" :context-key="JSON.stringify([auth.user?.id, trips.currentTrip?.id, selectedDay, navigationTarget?.id, 'navigation'])" />
+                <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small><TransitLiveHint v-if="step.liveConnection && index >= navigationCurrentTransitIndex" :connection="step.liveConnection" :country="destinationCountry" :trip-preview="todayPreview" :context-key="JSON.stringify([auth.user?.id, trips.currentTrip?.id, selectedDay, navigationTarget?.id, 'navigation'])" />
               </article>
             </div>
             <div v-else-if="navigationTransitSteps.length" class="navigation-transit-cards"><article v-for="(step, index) in navigationTransitSteps" :key="index"><strong>🚉 {{ step.line }} {{ step.direction ? 'Richtung ' + step.direction : '' }}</strong><small>{{ step.time }}</small><span>{{ step.from }} → {{ step.to }}</span></article></div>
