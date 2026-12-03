@@ -19,6 +19,7 @@ import type { StopTravelMode } from '../utils/stopTravelModes'
 import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/stopTravelModes'
 import { calculateScheduleForecast } from '../utils/scheduleForecast'
 import { freeTimeSuggestion } from '../utils/freeTime'
+import { NavigationWakeLock } from '../utils/navigationWakeLock'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
@@ -2374,6 +2375,18 @@ function normalizedTime(value: string): string {
 
 const userLocation = ref<{ lat: number; lng: number } | null>(null)
 const navigationState = ref<'idle' | 'active' | 'paused'>('idle')
+const navigationScreenAwake = ref(false)
+const navigationWakeLock = new NavigationWakeLock(
+  navigator.wakeLock ? () => navigator.wakeLock.request('screen') : undefined,
+  held => { navigationScreenAwake.value = held },
+)
+function syncNavigationWakeLock() {
+  void navigationWakeLock.setWanted(navigationState.value === 'active' && document.visibilityState === 'visible')
+}
+function releaseNavigationWakeLock() {
+  void navigationWakeLock.setWanted(false)
+}
+watch(navigationState, syncNavigationWakeLock, { flush: 'sync' })
 const navigationTargetIndex = ref(0)
 const navigationAccuracy = ref<number | null>(null)
 const navigationMessage = ref('')
@@ -3908,6 +3921,7 @@ function switchWorkspaceTrip(trip: Trip) {
   if (!navigator.onLine && !hasTripSnapshot(trip.id)) { tripSwitchError.value = 'Diese Reise ist offline nicht verfügbar.'; return }
   // Restart the workspace rather than reusing map, subscriptions or trip-specific state.
   localStorage.setItem('travelPlannerLastTripId', trip.id)
+  releaseNavigationWakeLock()
   offlinePreparationPaused = true
   window.location.reload()
 }
@@ -4077,6 +4091,9 @@ onMounted(async () => {
   window.addEventListener('online', handleOfflineConnectivity)
   window.addEventListener('offline', handleOfflineConnectivity)
   document.addEventListener('visibilitychange', handleRealtimeResume)
+  document.addEventListener('visibilitychange', syncNavigationWakeLock)
+  window.addEventListener('pagehide', releaseNavigationWakeLock)
+  window.addEventListener('pageshow', syncNavigationWakeLock)
   window.addEventListener('focus', handleRealtimeResume)
   openingClockTimer = setInterval(() => { openingClockTick.value++; refreshMarkerAppearances() }, 60_000)
   requestUserLocation()
@@ -4129,6 +4146,10 @@ onUnmounted(() => {
   window.removeEventListener('offline', handleOfflineConnectivity)
   realtimeDisposed = true
   document.removeEventListener('visibilitychange', handleRealtimeResume)
+  document.removeEventListener('visibilitychange', syncNavigationWakeLock)
+  window.removeEventListener('pagehide', releaseNavigationWakeLock)
+  window.removeEventListener('pageshow', syncNavigationWakeLock)
+  void navigationWakeLock.dispose()
   window.removeEventListener('focus', handleRealtimeResume)
   hideOfflineMap()
   if (offlineToastTimer) clearTimeout(offlineToastTimer)
@@ -4490,7 +4511,7 @@ onUnmounted(() => {
             aria-label="Tagesnavigation"
           >
             <strong>🧭 Tagesnavigation</strong>
-            <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span></p>
+            <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span><span v-if="navigationScreenAwake"> · Bildschirm bleibt aktiv</span></p>
             <p v-if="navigationTarget">
               Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ dayStops.length }})
             </p><p v-if="navigationDistance !== null && navigationDuration !== null">

@@ -121,3 +121,7 @@ Erster Browser-CI-Lauf 47216527142: Quality erfolgreich, Browserinstallation auf
 ### P04-F – freie Zeit (V2-Migration)
 
 Beta 9.6.4 Entwicklung: in Heute nur am aktuellen Reisetag und mit Standort; nächster noch offener fester Termin, keine Empfehlung bei laufendem Termin, Hin- und Weiterweg, geschätzte Gehzeit, mindestens 15 Min. Reserve, mindestens 25 Min. Aufenthalt, bestätigte regelmäßige Öffnungszeiten begrenzen Besuchsdauer. Unbekannte oder nicht fußläufige Wege verlangen Routenprüfung. Keine Änderung der Planung durch Vorschlag. 10 automatisierte Unit-Fälle ergänzt; Geräte- und CI-Nachtest offen. Browser-CI des Vorgängercommits erfolgreich (47218825720).
+
+### N01-W – Screen Wake Lock (V2-Migration)
+
+Beta 9.6.5 Entwicklung: aktive Navigation bei sichtbarer Seite fordert Screen Wake Lock an; Pause/Ende/Tageswechsel/Reisewechsel/pagehide/Unmount geben frei; Rückkehr oder Fortsetzen fordert neu an. Fehler und fehlende API blockieren Navigation nicht. 8 Unit-Fälle ergänzt; echter Display-Test auf Smartphone und neuer CI-Lauf ausstehend. Beta 9.6.4 CI grün (47219882767).

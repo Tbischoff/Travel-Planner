@@ -29,3 +29,7 @@ Weitere Test- und Freigabekriterien: V3_REGRESSION_TEST.md, V3_TEST_AUTOMATION.m
 - Browser-CI auf Ubuntu 24.04 erfolgreich (Run 47218825720, Quality und Desktop/Mobil grün); Übernahme QA-Lockfile noch offen.
 - Freie Zeit/Zwischenstopps in Beta 9.6.4 Entwicklung implementiert: Gehzeit konservativ geschätzt, max. 2 km Luftlinie je Teilweg, mindestens 15 Min. Reserve, mindestens 25 Min. Aufenthalt, Öffnungszeiten bei Ankunft und bis zum Aufbruch. Unbekannte Öffnungszeiten ausgeschlossen; keine ÖPNV-/Auto-Schätzung. CI und Geräteabnahme noch offen.
 - Wake Lock, persistente Navigation und übrige Release-Prüfungen offen. Produktivstand unverändert.
+
+## Fortschritt: Navigation Wake Lock
+
+Beta 9.6.4 CI vollständig grün (Run 47219882767), Geräteabnahme P04-F offen. Beta 9.6.5 Entwicklung: Screen Wake Lock implementiert, 8 Unit-Fälle für Lebenszyklus, OS-Freigabe, fehlende API, Fehler und konkurrierende Anforderungen; CI und echte Smartphone-PWA-Prüfung offen. Persistente Navigationssitzung nächster Schritt. QA-Lockfile noch offen. Produktion unverändert.
