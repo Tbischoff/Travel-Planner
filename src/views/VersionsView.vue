@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.8.6.13 · Dezember 2026', changes: ['Build-Korrektur: reaktiver Drag-and-drop-Status für die integrierten ÖPNV-Streckendetails.'] },
   { title: 'v3.0.0-beta.8.6.12 · Dezember 2026', changes: ['ÖPNV- und Live-Details direkt an den Strecken in Plan und Heute, einschließlich besonderer Start- und Zielabschnitte.', 'Tagesprognose auf Zeitinformationen fokussiert; technische Live-Diagnose aus Oberfläche entfernt.', 'Einheitlicher sichtbarer App-Titel Travel Planner.'] },
   { title: 'v3.0.0-beta.8.6.11 · Dezember 2026', changes: ['Kompaktere TfL-Live-Beschriftung; Reisetag-Hinweis nur in der Vorschau; Aktualisierungszeit mit Londoner Ortszeit.', 'Produktivfreigabe des getesteten ÖPNV-Funktionsstands.'] },
   { title: 'v3.0.0-beta.8.6.10 · Dezember 2026', changes: ['TfL-Live-Aktivierung bleibt bei Routen-Neuberechnung und erneutem Öffnen desselben Reiseabschnitts im laufenden App-Speicher erhalten.', 'Abgelaufene Prognosen werden als veraltet gekennzeichnet; automatische Wiederholung bei fehlenden gültigen Daten.'] },
