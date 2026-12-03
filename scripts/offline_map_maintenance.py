@@ -28,7 +28,24 @@ class Api:
     def rpc(self,name,**args):
         return self.request("/rest/v1/rpc/"+name,"POST",args)
     def pending(self):
-        return self.request("/rest/v1/offline_map_cleanup_queue?select=object_key,staged_at,reason,size_bytes&deleted_at=is.null&order=staged_at.asc,object_key.asc&limit=100")
+        return self.rpc("offline_map_cleanup_ready")
+    def stale_processing(self):
+        return self.request("/rest/v1/offline_map_jobs?select=id,github_run_id,started_at,created_at&status=eq.processing&github_run_id=not.is.null&limit=100")
+    def terminal_run(self,run_id):
+        # No privileged Supabase credentials are sent to GitHub.
+        token=os.environ.get("GITHUB_TOKEN")
+        repo=os.environ.get("GITHUB_REPOSITORY")
+        if not token or not repo or not isinstance(run_id,int) or run_id<=0:
+            return False
+        req=urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/runs/{run_id}",
+            headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"Travel-Planner-maintenance"})
+        try:
+            with urllib.request.urlopen(req,timeout=30) as res:
+                data=json.load(res)
+        except (urllib.error.URLError,TimeoutError,ValueError):
+            return False
+        return (data.get("id")==run_id and data.get("status")=="completed"
+            and data.get("path","").split("@",1)[0]==".github/workflows/build-offline-map.yml")
     def remove(self,key):
         return self.request("/storage/v1/object/offline-maps/"+urllib.parse.quote(safe_key(key),safe="/"),"DELETE")
 
@@ -40,6 +57,9 @@ def maintain(api,apply=False):
     if not apply:
         return
     print("Expired queued jobs:",api.rpc("expire_offline_map_queue"))
+    for r in api.stale_processing():
+        if api.terminal_run(r["github_run_id"]):
+            print("Reconcile processing",r["id"],api.rpc("expire_offline_map_processing",p_job=r["id"],p_run=r["github_run_id"]))
     for r in candidates[:100]:
         key=safe_key(r["object_key"])
         print("Stage",key,api.rpc("stage_offline_map_cleanup",p_key=key))

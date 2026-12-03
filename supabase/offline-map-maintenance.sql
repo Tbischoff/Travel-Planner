@@ -135,6 +135,16 @@ begin
   return found;
 end $$;
 
+-- Only eligible or already absent queue entries, so protected entries cannot starve the batch.
+create or replace function public.offline_map_cleanup_ready()
+returns table(object_key text,reason text,size_bytes bigint,staged_at timestamptz)
+language sql stable security definer set search_path='' as $
+select q.object_key,q.reason,q.size_bytes,q.staged_at from public.offline_map_cleanup_queue q
+where q.deleted_at is null and (public.offline_map_cleanup_allowed(q.object_key)
+  or not exists(select 1 from storage.objects o where o.bucket_id='offline-maps' and o.name=q.object_key))
+order by q.staged_at,q.object_key limit 100;
+$;
+
 -- After guarded generator is active, a late workflow cannot claim a failed queued job.
 -- Processing jobs require a separate GitHub terminal-state check; age alone is insufficient.
 create or replace function public.expire_offline_map_queue()
@@ -146,6 +156,20 @@ begin
   get diagnostics n = row_count;
   return n;
 end $$;
+
+-- Called only after the trusted maintenance runner verified a completed GitHub run.
+create or replace function public.expire_offline_map_processing(p_job uuid,p_run bigint)
+returns boolean language plpgsql security definer set search_path='' as $
+begin
+  update public.offline_map_jobs set status='failed',completed_at=now(),
+    error_message='GitHub-Workflow abgeschlossen, Kartenauftrag nicht erfolgreich beendet.'
+  where id=p_job and status='processing' and github_run_id=p_run
+    and coalesce(started_at,created_at)<now()-interval '60 minutes';
+  return found;
+end $;
+
+revoke all on function public.offline_map_cleanup_ready(),public.expire_offline_map_processing(uuid,bigint) from public,anon,authenticated;
+grant execute on function public.offline_map_cleanup_ready(),public.expire_offline_map_processing(uuid,bigint) to service_role;
 
 revoke all on function public.claim_offline_map_job(uuid,uuid,double precision,double precision,double precision,double precision,integer,bigint),
   public.finish_offline_map_job(uuid,uuid,bigint,bigint),public.offline_map_has_replacement(jsonb),

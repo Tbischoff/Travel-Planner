@@ -10,6 +10,7 @@ on:
     - cron: '17 3 * * *'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: offline-map-maintenance
   cancel-in-progress: false
@@ -21,6 +22,7 @@ jobs:
       SUPABASE_URL: https://fjlezfzninkltblcctds.supabase.co
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       OFFLINE_MAP_CLEANUP_ENABLED: ${{ vars.OFFLINE_MAP_CLEANUP_ENABLED }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REQUEST_APPLY: ${{ inputs.apply }}
       EVENT_NAME: ${{ github.event_name }}
     steps:

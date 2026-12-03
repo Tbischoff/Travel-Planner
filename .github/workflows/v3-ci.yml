@@ -40,5 +40,8 @@ jobs:
       - name: Test
         run: npm run test
 
+      - name: Offline maintenance unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_offline_map_maintenance.py'
+
       - name: Build
         run: npm run build
