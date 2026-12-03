@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.9.3.1 · Dezember 2026', changes: ['Build-Korrektur: Passwort-Zurücksetzen-Ansicht korrekt per Lazy Loading eingebunden.'] },
   { title: 'v3.0.0-beta.9.3 · Dezember 2026', changes: ['Gemeinsamer begrenzter Routencache, weniger doppelte TfL-Stammdatenabfragen und bedarfsgerecht geladene Ansichten. Live-Abfahrten und GPS-Navigation bleiben direkt.'] },
   { title: 'v3.0.0-beta.9.2.1 · Dezember 2026', changes: ['Build-Korrektur: eindeutiger Variablenname für das bisherige Offline-Routenpaket.'] },
   { title: 'v3.0.0-beta.9.2 · Dezember 2026', changes: ['Offline-Routen je Verkehrsart getrennt gespeichert und auf Vollständigkeit geprüft; sichere Zuordnung zu Stopppaaren, verbesserte Wiederverbindung und Download-Sicherheit.'] },
