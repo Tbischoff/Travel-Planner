@@ -55,7 +55,7 @@ Soll: Bei übereinstimmendem Namen, Reiseziel, Start- und Enddatum wird ein Dupl
 
 Nachtest: eigenes Duplikat, Duplikat eines anderen Kontos ohne Mitgliedschaft, unterschiedliche Schreibweise/Leerzeichen, abweichender Zeitraum, Bearbeitung ohne Selbsttreffer, parallele Anlage, Zugriffsschutz und bestehende V2-Funktionalität prüfen.
 
-Status: offen; noch nicht implementiert.
+Status: App-Anpassung und SQL-Migration in Beta 9.4.1 vorbereitet. Datenbankinstallation und Nachtest ausstehend. Die Datenbank speichert bei bestehenden Reisen keinen separaten Ersteller; deshalb wird der Benutzername des Besitzers (initial der Ersteller) angezeigt, nicht als historischer Ersteller behauptet. Keine E-Mail-Fallbacks. Siehe [SQL-Migration](../supabase/trip-duplicate-guard.sql).
 
 ## Freigabekriterien
 - GitHub CI: Typecheck, ESLint (0 Fehler / 0 Warnungen), Tests und Build erfolgreich.

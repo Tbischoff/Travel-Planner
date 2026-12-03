@@ -1,6 +1,10 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import AgendaRouteLeg from './AgendaRouteLeg.vue'
+
+// Mock the imported module before evaluation: a mount stub alone does not prevent
+// the real child from importing the Supabase client in CI.
+vi.mock('./TransitLiveHint.vue', () => ({ default: { template: '<span data-test="live-hint">Live-Daten</span>' } }))
 
 const connection={line:'Circle',headsign:'Hammersmith',from:'South Kensington',to:'Embankment',icon:'🚇',departure:'10:00',arrival:'10:15',stops:5}
 const props={metric:{mode:'transit' as const,distanceMeters:3000,durationMillis:900000},duration:'15 Min.',distance:'3 km',connections:[connection],busy:false,offline:false,mapsUrl:'https://www.google.com/maps/dir/?api=1',country:'GB',tripPreview:true,contextKey:'test-trip-leg'}

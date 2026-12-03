@@ -25,6 +25,8 @@ const selectedRole = ref<'editor' | 'viewer'>('editor')
 const membersMessage = ref('')
 const busy = ref(false)
 const destinationMessage = ref('')
+const saveMessage = ref('')
+watch(() => [form.name, form.destination, form.startDate, form.endDate], () => { saveMessage.value = '' })
 
 const SORT_KEY = 'travelPlannerTripSortModeV1'
 const sortMode = ref<'date' | 'manual'>(localStorage.getItem(SORT_KEY) === 'manual' ? 'manual' : 'date')
@@ -172,12 +174,15 @@ function openEditor(trip?: Trip): void {
   form.startDate = trip?.start_date ?? ''
   form.endDate = trip?.end_date ?? trip?.start_date ?? ''
   destinationMessage.value = ''
+  saveMessage.value = ''
   editorOpen.value = true
 }
 function syncEndDate(): void { if (!form.endDate || form.endDate < form.startDate) form.endDate = form.startDate }
 async function saveTrip(): Promise<void> {
-  if (!auth.user) return
-  if (form.endDate < form.startDate) { message.value = 'Das Enddatum darf nicht vor dem Startdatum liegen.'; return }
+  if (!auth.user || busy.value) return
+  saveMessage.value = ''
+  if (!form.name.trim()) { saveMessage.value = 'Bitte einen Reisenamen eingeben.'; return }
+  if (form.endDate < form.startDate) { saveMessage.value = 'Das Enddatum darf nicht vor dem Startdatum liegen.'; return }
   busy.value = true
   destinationMessage.value = 'Reiseziel wird geprüft …'
   try {
@@ -193,13 +198,16 @@ async function saveTrip(): Promise<void> {
       return
     }
     destinationMessage.value = ''
-    const input = { ...form, destination }
+    const input = { ...form, name: form.name.trim(), destination }
     if (editing.value) await trips.update(editing.value.id, input, auth.user.id)
     else await trips.create(input, auth.user.id)
     editorOpen.value = false
     if (tripFilter.value !== 'all') tripFilter.value = form.endDate < today.value ? 'past' : 'active'
     message.value = editing.value ? 'Reise wurde aktualisiert.' : 'Reise wurde angelegt.'
-  } catch(e) { message.value = `Speichern fehlgeschlagen: ${errorMessage(e)}` } finally { busy.value = false }
+  } catch(e) {
+    const detail = errorMessage(e)
+    saveMessage.value = detail.startsWith('Diese Reise existiert bereits.') ? detail : `Speichern fehlgeschlagen: ${detail}`
+  } finally { busy.value = false }
 }
 async function deleteTrip(trip: Trip): Promise<void> {
   if (!auth.user) return
@@ -478,7 +486,7 @@ onUnmounted(clearTripDrag)
       <div
         v-if="editorOpen"
         class="app-modal-backdrop"
-        @click.self="editorOpen=false"
+        @click.self="!busy && (editorOpen=false)"
       >
         <form
           class="dialog-card"
@@ -487,9 +495,11 @@ onUnmounted(clearTripDrag)
           <h2>{{ editing ? 'Reise bearbeiten' : 'Neue Reise' }}</h2>
           <label>Name<input
             v-model="form.name"
+            :disabled="busy"
             required
           ></label><label>Reiseziel<input
             v-model="form.destination"
+            :disabled="busy"
             required
           ></label><p
             v-if="destinationMessage"
@@ -498,19 +508,29 @@ onUnmounted(clearTripDrag)
             {{ destinationMessage }}
           </p><label>Startdatum<input
             v-model="form.startDate"
+            :disabled="busy"
             type="date"
             required
             @change="syncEndDate"
           ></label><label>Enddatum<input
             v-model="form.endDate"
+            :disabled="busy"
             type="date"
             :min="form.startDate"
             required
           ></label>
+          <p
+            v-if="saveMessage"
+            class="trip-save-message"
+            role="alert"
+          >
+            {{ saveMessage }}
+          </p>
           <div class="dialog-actions">
             <button
               type="button"
               class="secondary-button"
+              :disabled="busy"
               @click="editorOpen=false"
             >
               Abbrechen
@@ -626,4 +646,8 @@ onUnmounted(clearTripDrag)
 
 <style scoped>
 .trip-offline-summary{display:grid;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid #dce5e9;font-size:12px;line-height:1.4;color:#526a65}.trip-offline-summary strong{font-size:12px;color:#193d37}.trip-offline-summary small{font-size:11px}
+</style>
+
+<style scoped>
+.trip-save-message { padding: 10px 12px; border: 1px solid #e6c16d; border-radius: 10px; background: #fff6df; color: #704b0d; overflow-wrap: anywhere; }
 </style>
