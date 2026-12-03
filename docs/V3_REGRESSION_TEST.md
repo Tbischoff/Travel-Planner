@@ -44,7 +44,7 @@
 
 - A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
 - R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
-- R02–R04: noch nicht geprüft bzw. nicht bestätigt.
+- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03–R04 offen.
 - Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
 
 ### R01-D – Duplikatprüfung (offener Zusatzbefund)
@@ -69,3 +69,7 @@ Ursache: Realtime lädt die Liste neu, aber die bisherige Markerpflege aktualisi
 - Kritische Abnahmefälle zu Authentifizierung, Datenintegrität, Routing, PWA und Offline-Modus bestanden.
 - Keine offenen blockierenden Fehler; nicht geprüfte Fälle ausdrücklich dokumentiert.
 - Produktiv-Branch erst nach ausdrücklicher Freigabe aktualisieren.
+
+### R02 – Produktiv-Nachtest Beta 9.6.1 (03.12.2026)
+
+Nutzer bestätigt 11/11 ohne Auffälligkeiten: Version auf Smartphone und Desktop, gleiche Testreise, Ort auf Smartphone hinzugefügt, automatische Desktop-Liste und Kartenmarker, Kategorieänderung und Übernahme, geplante Uhrzeit Desktop und Übernahme Smartphone, Testort gelöscht und Liste/Marker auf beiden Geräten entfernt. R02-M geschlossen. Produktivversion auf beiden Geräten bestätigt. R03 als nächster manueller Testblock. Ausschließlich Testreisen verwenden; tatsächliche automatische Storage-Löschung separat noch zu bestätigen.
