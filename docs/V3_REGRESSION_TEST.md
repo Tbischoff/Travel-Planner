@@ -44,7 +44,7 @@
 
 - A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
 - R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
-- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04 offen.
+- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01 offen.
 - Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
 
 ### R01-D – Duplikatprüfung (offener Zusatzbefund)
@@ -81,3 +81,7 @@ Beta 9.6.1 Produktion: 5/11 bestätigt (Suche, Hinzufügen Suche/Karte, Karten-P
 ### R03 – Geräte-Nachtest Beta 9.6.2 (03.12.2026)
 
 Nutzer meldet 23/23 bestanden, keine Auffälligkeiten: Version und Testreise auf beiden Geräten, Name/Kategorie/Notiz in beide Richtungen, automatische Ortsliste, Kartenmarker/Markerfarbe und geöffnetes Popup, Suche und Hinzufügen über Suche/Karte, Duplikaterkennung, Besuchsstatus setzen/zurücksetzen, Persistenz, Löschen, geplante Uhrzeit, Wiederverbindung nach Offline-Betrieb und aktualisierte Offline-Ortsdaten. Realtime-Publikation für alle vier Tabellen per SQL bestätigt; Replica Identity unauffällig. Separate RLS-Rollenprüfung bleibt offen. R03 geschlossen; R04 Karte als nächster manueller Testblock. Keine allgemeine Produktivfreigabe.
+
+### R04 – Kartenfunktionen, Produktion Beta 9.6.2 (03.12.2026)
+
+Nutzer bestätigt Produktivversion geladen und 29/29 Prüffälle bestanden, keine Auffälligkeiten. Grundfunktionen 5/5 (Karte, Marker, Zoom, Clustering); Tagesauswahl und Filter 9/9 (Alle, nicht zugeordnete Orte, Kategorie, unbesuchte Orte, lokale Tipps, Kombination, Reset, Suche); Unterkunft und Marker 5/5 (Tagesanzeige, Filter-/Suchausnahme, kein Clustering, Besuchsstatus und Reset); Interaktion und Ansichten 6/6 (Popup, Fokus, Tabs, Smartphone und Desktop); Realtime bei aktiven Filtern 4/4 (Kategorie, Besuchsstatus, Anlage, Löschung). R04 geschlossen. P01 Tagesplanung als nächster manueller Testblock in Produktion. Offline-Kartentests und separate RLS-/Rollenprüfung weiterhin offen. Keine allgemeine Produktivfreigabe.
