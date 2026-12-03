@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {ref,watch,onUnmounted,computed} from 'vue'
+import {ref,watch,onMounted,onUnmounted,computed} from 'vue'
 import {searchStations,resolveStops,stationBoard,tflStopLetterFor,nearbyTflStops,tflLineStops,tflRouteSequence} from '../services/transit/service'
 import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,rankNearbyStops,tflLineKey,tflRouteLineId,tflReachableCandidates,type TflRouteSequence,type PlannedConnection} from '../services/transit/match'
 import type {Movement,Station} from '../services/transit/model'
@@ -13,13 +13,36 @@ const providerChoice=computed(()=>countryCode.value==='DE'?'db':countryCode.valu
 watch(()=>props.country,()=>{manualProvider.value=''})
 watch(manualProvider,reset)
 let generation=0
-let countdownTimer:ReturnType<typeof setInterval>|undefined
+const root=ref<HTMLElement|null>(null)
+const autoEnabled=ref(false)
+const verifiedIds=ref<string[]>([])
 const countdownNow=ref(Date.now())
-function reset(){if(countdownTimer!==undefined){clearInterval(countdownTimer);countdownTimer=undefined}generation++;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[]}
+let lastAttempt=0
+let timer:ReturnType<typeof setInterval>|undefined
+function reset(){generation++;autoEnabled.value=false;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[];verifiedIds.value=[];lastAttempt=0}
+function isVisible(){
+ const el=root.value
+ if(!el||document.visibilityState!=='visible'||!el.getClientRects().length)return false
+ for(let parent=el.parentElement;parent;parent=parent.parentElement){
+  if(parent instanceof HTMLDetailsElement&&!parent.open)return false
+ }
+ return true
+}
+const visibleRows=computed(()=>providerChoice.value==='tfl'?rows.value.filter(m=>Date.parse(m.expected||'')>=countdownNow.value&&Date.parse(m.expiresAt||'')>countdownNow.value):rows.value)
+onMounted(()=>{timer=setInterval(()=>{
+ countdownNow.value=Date.now()
+ if(autoEnabled.value&&providerChoice.value==='tfl'&&!busy.value&&navigator.onLine&&isVisible()&&countdownNow.value-lastAttempt>=30000)void load(true)
+},1000)})
+onUnmounted(()=>{if(timer!==undefined)clearInterval(timer);reset()})
 watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.to,props.connection.headsign,props.connection.departureEpoch,props.connection.position?.lat,props.connection.position?.lng,props.connection.vehicleType],reset)
-onUnmounted(reset)
-async function load(){
- reset();const id=generation;busy.value=true
+async function load(automatic=false){
+ if(busy.value)return
+ if(!automatic)autoEnabled.value=providerChoice.value==='tfl'
+ const id=++generation
+ lastAttempt=Date.now()
+ busy.value=true;message.value='';diagnostics.value=[]
+ if(!automatic){rows.value=[];verifiedIds.value=[];updated.value=''}
+
  try{
  if(!navigator.onLine)throw new Error('Keine Internetverbindung.')
  const c={...props.connection},provider=providerChoice.value
@@ -122,46 +145,71 @@ async function load(){
   const exact=tflCandidates(c,station.id,board)
   const isRail=/SUBWAY|METRO|TRAIN|RAIL/i.test(c.vehicleType||'')||station.modes.some(m=>['tube','dlr','overground','elizabeth-line'].includes(m))
   const lineId=tflRouteLineId(c.line)
+  const matched:Movement[]=[]
+  const verified:string[]=[]
   if(isRail&&c.to&&lineId){
-   const sequences:TflRouteSequence[]=[]
-   const results=await Promise.allSettled((['inbound','outbound'] as const).map(direction=>tflRouteSequence(lineId,direction)))
+   const plannedKey=tflLineKey(c.line)
+   const alternatives=[...new Set(board.filter(m=>m.mode==='tube'&&station.id===m.stationId&&Date.parse(m.expected||'')>=Date.now()).map(m=>tflRouteLineId(m.lineId||m.line)).filter(v=>v&&tflLineKey(v)!==plannedKey))].slice(0,4)
+   const railLines=[lineId,...alternatives]
+   const results=await Promise.all(railLines.map(async candidateLine=>{
+    const sequences:TflRouteSequence[]=[]
+    const errors:string[]=[]
+    const directions=await Promise.allSettled((['inbound','outbound'] as const).map(direction=>tflRouteSequence(candidateLine,direction)))
+    for(const result of directions){
+     if(result.status==='fulfilled')sequences.push(result.value)
+     else errors.push(candidateLine+': '+(result.reason instanceof Error?result.reason.message:'unbekannter Fehler'))
+    }
+    const planned=tflLineKey(candidateLine)===plannedKey
+    const relevant=planned?board:board.filter(m=>m.mode==='tube')
+    const candidates=sequences.length?tflReachableCandidates({...c,line:candidateLine},station.id,relevant,sequences):planned?exact:[]
+    return {candidateLine,sequences,errors,candidates}
+   }))
    if(id!==generation)return
    for(const result of results){
-    if(result.status==='fulfilled')sequences.push(result.value)
-    else diagnostics.value.push('Streckenprüfung fehlgeschlagen: '+(result.reason instanceof Error?result.reason.message:'unbekannter Fehler'))
+    diagnostics.value.push(...result.errors.map(e=>'Streckenprüfung fehlgeschlagen: '+e))
+    diagnostics.value.push(result.candidateLine+' · Geordnete Strecken: '+result.sequences.reduce((sum,seq)=>sum+seq.routes.length,0)+' · Ausstieg: '+c.to+' · Treffer: '+result.candidates.length)
+    matched.push(...result.candidates)
+    if(result.sequences.length)verified.push(...result.candidates.map(m=>m.id))
    }
-   if(sequences.length){
-    diagnostics.value.push('Geordnete Strecken: '+sequences.reduce((sum,seq)=>sum+seq.routes.length,0)+' · Ausstieg: '+c.to)
-    rows.value=tflReachableCandidates(c,station.id,board,sequences).slice(0,3)
-   }else rows.value=exact.slice(0,3)
-  }else rows.value=exact.slice(0,3)
+  }else matched.push(...exact)
+  rows.value=[...new Map(matched.map(m=>[m.id,m])).values()].sort((a,b)=>Date.parse(a.expected||'')-Date.parse(b.expected||'')).slice(0,3)
+  verifiedIds.value=verified
  }
  updated.value=new Date().toISOString()
  countdownNow.value=Date.now()
- if(provider==='tfl'&&rows.value.length)countdownTimer=setInterval(()=>{countdownNow.value=Date.now()},1000)
  if(!rows.value.length)message.value=provider==='tfl'?'Haltestelle erkannt, aber aktuell keine eindeutig passende Ankunftsprognose. Siehe Diagnose.':'Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
- }catch(e){if(id===generation)message.value=e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.'}
+ }catch(e){if(id===generation)message.value=(e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.')+(automatic&&rows.value.length?' · Letzte Prognosen bleiben bis zum Ablauf sichtbar.':'')}
  finally{if(id===generation)busy.value=false}
 }
-function waiting(m:Movement){const t=Date.parse(m.expected||'');const at=countdownNow.value;return Number.isFinite(t)&&t>=at?'in '+Math.ceil((t-at)/60000)+' Min.':'Zeit verstrichen'}
+function waiting(m:Movement){const t=Date.parse(m.expected||'');const at=countdownNow.value;return Number.isFinite(t)&&t>=at?Math.ceil((t-at)/60000)+' Min.':'–'}
 function platformText(m:Movement){const value=m.platform||'';if(m.provider==='tfl'&&m.mode==='bus')return 'Haltestelle '+value.replace(/^stop\s+/i,'');if(m.provider==='tfl')return value.replace(/Eastbound\s*-\s*/i,'Ostwärts · ').replace(/Westbound\s*-\s*/i,'Westwärts · ').replace(/Northbound\s*-\s*/i,'Nordwärts · ').replace(/Southbound\s*-\s*/i,'Südwärts · ').replace(/Platform\s*/i,'Bahnsteig ');return 'Gleis '+value}
 function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:providerChoice.value==='db'?'Europe/Berlin':'Europe/London'}).format(new Date(v)):'–'}
 </script>
 <template>
-<div class="live-hint" @click.stop>
+<div ref="root" class="live-hint" @click.stop>
 <label v-if="!['DE','GB','UK'].includes(countryCode)">Verkehrsanbieter ({{countryCode || 'Reiseland unbekannt'}})<select v-model="manualProvider"><option value="">Bitte auswählen</option><option value="db">Deutschland – DB</option><option value="tfl">London – TfL</option></select></label>
-<button type="button" :disabled="busy" @click="load">{{busy?'Live-Daten werden geladen …':'Live-Daten prüfen'}}</button>
 <small v-if="message" role="status">{{message}}</small>
-<details v-if="diagnostics.length" :open="!!message"><summary>Diagnose der Live-Daten</summary><small v-for="(entry,i) in diagnostics" :key="i" style="overflow-wrap:anywhere">{{entry}}</small></details>
-<template v-if="rows.length">
-<small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Aktuelle Ankunftsprognosen (Ortszeit London), nicht für den geplanten Reisetag'}}</small>
-<div v-for="m in rows" :key="m.id" class="live-prediction">
-<strong v-if="providerChoice==='tfl'">Richtung {{m.destination}}</strong>
-<small>{{m.cancelled?'Halt fällt aus':m.expected?'Prognose '+clock(m.expected):'Soll '+clock(m.scheduled)}}<span v-if="providerChoice==='tfl' && waiting(m)"> · {{waiting(m)}}</span><span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · {{platformText(m)}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
+<template v-if="visibleRows.length">
+<small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Nächste Ankunftsprognosen · Ortszeit London'}}</small>
+<small v-if="providerChoice==='tfl'">Aktuelle Daten, nicht für den geplanten Reisetag.</small>
+<div v-for="(m,i) in visibleRows" :key="m.id" class="live-prediction" :class="{'live-prediction--next':i===0&&providerChoice==='tfl'}">
+ <div class="live-prediction__info">
+  <strong>{{providerChoice==='tfl'?m.line+' · '+m.destination:(m.cancelled?'Halt fällt aus':m.line+' · '+m.destination)}}</strong>
+  <small>{{m.cancelled?'Halt fällt aus':m.expected?clock(m.expected)+' Uhr':'Soll '+clock(m.scheduled)}}<span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · {{platformText(m)}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
+  <small v-if="verifiedIds.includes(m.id)" class="live-verified">✓ Hält in {{connection.to}}<span v-if="tflLineKey(m.lineId||m.line)!==tflLineKey(connection.line)"> · Alternative Linie</span></small>
+ </div>
+ <strong v-if="providerChoice==='tfl'" class="live-prediction__wait">{{waiting(m)}}</strong>
 </div>
-<small>Stand {{clock(updated)}} Uhr · Momentaufnahme<span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
-</template></div>
+</template>
+<small v-else-if="updated && !message">Keine noch gültigen Prognosen vorhanden.</small>
+<small v-if="updated">Stand {{clock(updated)}} Uhr · Momentaufnahme<span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
+<div class="live-actions">
+<button type="button" :disabled="busy" @click="load()">{{busy?'Live-Daten werden geladen …':updated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen'}}</button>
+<label v-if="providerChoice==='tfl' && (updated || autoEnabled)" class="live-auto"><input v-model="autoEnabled" type="checkbox"> Automatisch alle 30 Sek.</label>
+</div>
+<details v-if="diagnostics.length" :open="!!message"><summary>Diagnose der Live-Daten</summary><small v-for="(entry,i) in diagnostics" :key="i" style="overflow-wrap:anywhere">{{entry}}</small></details>
+</div>
 </template>
 <style scoped>
-.live-hint{display:grid;gap:4px;margin:6px 0}.live-hint button{font:inherit;font-size:12px;border:1px solid #c9d9d4;background:white;color:#2f625d;border-radius:6px;padding:5px 8px;justify-self:start}.live-hint small{display:block}.live-prediction{padding:6px 0;border-bottom:1px solid #dce5e1}.live-prediction strong{font-size:.85em}
+.live-hint{display:grid;gap:6px;margin:6px 0}.live-hint button{font:inherit;font-size:12px;border:1px solid #c9d9d4;background:white;color:#2f625d;border-radius:6px;padding:6px 9px;justify-self:start}.live-hint small{display:block}.live-prediction{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 8px;border-bottom:1px solid #dce5e1}.live-prediction--next{border:1px solid #c9d9d4;border-radius:8px;background:var(--surface,#fff)}.live-prediction__info{min-width:0;flex:1;overflow-wrap:anywhere}.live-prediction__info strong{font-size:.85em}.live-prediction__wait{font-size:1.15em;white-space:nowrap;font-variant-numeric:tabular-nums}.live-prediction--next .live-prediction__wait,.live-verified{color:#2f625d}.live-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.live-auto{font-size:.75rem;display:flex;gap:5px;align-items:center}
 </style>
