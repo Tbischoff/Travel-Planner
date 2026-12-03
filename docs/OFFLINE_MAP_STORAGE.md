@@ -74,3 +74,7 @@ Deployment order: SQL migration, guarded generator on main, verify new test job 
 ## Beta 9.6.1 – migration syntax and map coverage regression
 
 User reported syntax error line 141 and coverage warning on London and Budapest. Corrected both malformed dollar-quoted function bodies (lines 141/146 and 162/169), standard PL/pgSQL END delimiters. Previous migration transaction failed; rerun complete corrected migration, then verify RPCs. V3 permits only negligible 1e-12 degree serialization differences, not materially smaller extents or lower zoom. When a returned ready job fails coverage, make at most one new atomic reservation; never force dispatch or accept inadequate coverage. Failed existing downloads fall back to authoritative server reservation (missing Storage object can be regenerated; accessible existing file is reused). Regression tests added. Exact live cause of coverage mismatch not confirmed until device retest. No main workflow promotion or cleanup activation in this patch.
+
+### Manueller Nachtest Beta 9.6.1 (03.12.2026)
+
+4/5 bestätigt: Budapest Offline-Vorbereitung, London Offline-Vorbereitung und erneute Aktualisierung, Kartenanzeige im Flugmodus bestanden. Budapest erneute Aktualisierung nicht bestätigt (kein expliziter Fehlerbericht). Korrigierte SQL-Migration noch nicht ausdrücklich als erfolgreich bestätigt. Storage-Zähler nach Test noch offen; keine Aktivierung der automatischen Löschung oder Promotion des Generators.
