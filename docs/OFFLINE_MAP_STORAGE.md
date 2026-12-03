@@ -77,4 +77,4 @@ User reported syntax error line 141 and coverage warning on London and Budapest.
 
 ### Manueller Nachtest Beta 9.6.1 (03.12.2026)
 
-4/5 bestätigt: Budapest Offline-Vorbereitung, London Offline-Vorbereitung und erneute Aktualisierung, Kartenanzeige im Flugmodus bestanden. Budapest erneute Aktualisierung nicht bestätigt (kein expliziter Fehlerbericht). Korrigierte SQL-Migration noch nicht ausdrücklich als erfolgreich bestätigt. Storage-Zähler nach Test noch offen; keine Aktivierung der automatischen Löschung oder Promotion des Generators.
+5/5 bestätigt: Budapest Offline-Vorbereitung, London Offline-Vorbereitung und erneute Aktualisierung, Kartenanzeige im Flugmodus bestanden. Budapest erneute Aktualisierung im ergänzenden Nachtest ebenfalls bestanden. Korrigierte SQL-Migration noch nicht ausdrücklich als erfolgreich bestätigt. Storage-Zähler nach Test noch offen; keine Aktivierung der automatischen Löschung oder Promotion des Generators.
