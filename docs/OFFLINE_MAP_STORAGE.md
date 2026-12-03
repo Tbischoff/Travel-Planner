@@ -15,7 +15,23 @@ Originalfunktion vom Nutzer geprüft: jeder Aufruf insertierte einen neuen queue
 5. Alte queued/processing Jobs werden bewusst nicht automatisch als fehlgeschlagen markiert. Erst konkrete GitHub-Runs prüfen. Fertige ausreichend große Karten haben Vorrang. Falls kein passender Ready-Job existiert, blockiert ein alter offener Job weitere Erstellung, bis der Status geklärt ist.
 6. Beide Versionen verwenden dieselbe Edge Function; Installation wirkt produktiv. Keine Frontend-Produktivfreigabe in diesem Schritt. GitHub-Workflow auf main ist unverändert. Separate Absicherung gegen manuell doppelt gestartete Workflow-Runs folgt vor der Bereinigung.
 
-Installation und Live-Nachtest ausstehend; SQL und Edge-Code wurden nicht in Supabase ausgeführt. Vor Änderung die vollständige bestehende SQL-Signatur und Tabellenstruktur prüfen, falls eine Migration bereits installiert wurde.
+Installation der SQL-Funktion und Deployment der Edge Function durch Nutzer bestätigt. Cloudflare Preview Beta 9.5 (f42cfb3) laut Nutzerscreenshot erfolgreich; Produktiv-Frontend weiterhin Beta 9.4.1.
+
+## Erster Live-Nachtest (03.12.2026)
+
+Produktiv-Frontend Beta 9.4.1, Budapest, Vergleich der vom Nutzer übermittelten SQL-Auswertungen vor und nach der angeforderten wiederholten Offline-Aktualisierung:
+
+| Reiseziel | Ready vorher | Ready nachher | MiB vorher/nachher |
+|---|---:|---:|---:|
+| Budapest | 44 | 44 | 621,68 |
+| Durbach | 5 | 5 | 128,26 |
+| Florenz | 2 | 2 | 7,64 |
+| Frankfurt | 3 | 3 | 15,04 |
+| Frankfurt am Main | 3 | 3 | 15,10 |
+| London | 58 | 58 | 1.780,10 |
+| Gesamt | 115 | 115 | 2.567,82 |
+
+Auch failed (1) und queued (2) unverändert. Insgesamt 118 Jobs vor/nach. Keine zusätzlichen Aufträge oder Dateigrößen laut Jobinventar. OFF-01: Zählervergleich erfolgreich; vollständiger Download-/Offline-Funktionstest und tatsächliches Storage-Inventar sowie GitHub-Dispatch-Anzahl noch separat bestätigen. Keine Löschfreigabe. Weitere Tests: Beta 9.5, lokale Wiederverwendung, größere Abdeckung, zweites Gerät, parallele Anfragen und gezielte Prüfung der zwei London-Altjobs.
 
 ## Read-only Dry Run
 Exportiere vollständige Inventare als CSV (SQL Editor; ausschließlich SELECT):
