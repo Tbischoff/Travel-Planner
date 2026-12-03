@@ -1,5 +1,6 @@
 import { parseTflRouteSequence, type TflRouteSequence } from './match'
 import { supabase } from '../supabase/client'
+import { RequestCache } from '../../utils/requestCache'
 import type { Provider, Station, Movement, LineNotice } from './model'
 import { dbStations, tflStations, dbMovements, tflMovements, tflNotices } from './normalize'
 
@@ -22,7 +23,13 @@ async function request(name: string, body: Record<string, unknown>, provider: st
   return data
 }
 
+const searchCache = new RequestCache<{stations:Station[];hasMore:boolean}>(100)
+const stopCache = new RequestCache<Station[]>(150)
+const letterCache = new RequestCache<string>(150)
 export async function searchStations(provider: Provider, query: string): Promise<{ stations: Station[]; hasMore: boolean }> {
+  return searchCache.get(JSON.stringify([provider,query.trim()]),300000,()=>fetchStations(provider,query),{valid:value=>value.stations.length>0})
+}
+async function fetchStations(provider: Provider, query: string): Promise<{ stations: Station[]; hasMore: boolean }> {
   if (provider === 'db') {
     const data = await request('db-openstation', { query }, 'db-openstation')
     if (!Array.isArray(data.stations)) throw new Error('Ungültige Bahnhofsliste.')
@@ -59,6 +66,9 @@ export async function londonLineStatus(): Promise<LineNotice[]> {
 
 export async function resolveStops(station: Station): Promise<Station[]> {
   if (station.provider !== 'tfl' || !(station.id.startsWith('HUB') || station.id.startsWith('490G'))) return [station]
+  return stopCache.get('details:'+station.id,900000,()=>fetchResolvedStops(station),{valid:rows=>rows.length>0}).then(rows=>rows.map(row=>({...row,modes:[...row.modes],evaNumbers:[...row.evaNumbers]})))
+}
+async function fetchResolvedStops(station:Station):Promise<Station[]> {
   const data = await request('tfl-live', { action: 'stop-details', stopId: station.id }, 'tfl', 'stop-details')
   if (!Array.isArray(data.stops)) throw new Error('Ungültige Stationsdetails.')
   return (data.stops as unknown[]).map(record).flatMap((s):Station[] => typeof s.id === 'string' ? [{provider:'tfl',id:s.id,name:typeof s.name==='string'&&s.name?s.name:s.id,modes:strings(s.modes),evaNumbers:[],latitude:null,longitude:null}] : [])
@@ -66,8 +76,10 @@ export async function resolveStops(station: Station): Promise<Station[]> {
 
 export async function tflStopLetterFor(station:Station):Promise<string>{
  if(station.stopLetter)return station.stopLetter.toUpperCase()
- const data=await request('tfl-live',{action:'stop-details',stopId:station.id},'tfl','stop-details')
- return typeof data.result?.stopLetter==='string'?data.result.stopLetter.toUpperCase():''
+ return letterCache.get(station.id,900000,async()=>{
+  const data=await request('tfl-live',{action:'stop-details',stopId:station.id},'tfl','stop-details')
+  return typeof data.result?.stopLetter==='string'?data.result.stopLetter.toUpperCase():''
+ },{valid:value=>!!value})
 }
 
 export async function nearbyTflStops(position:{lat:number;lng:number}):Promise<Station[]>{
@@ -83,6 +95,9 @@ export async function nearbyTflStops(position:{lat:number;lng:number}):Promise<S
 
 /** StopPoints returned by the line endpoint already belong to the requested line. */
 export async function tflLineStops(lineId:string):Promise<Station[]>{
+ return stopCache.get('line:'+lineId,3600000,()=>fetchLineStops(lineId),{valid:rows=>rows.length>0}).then(rows=>rows.map(row=>({...row,modes:[...row.modes],evaNumbers:[...row.evaNumbers],lines:row.lines?[...row.lines]:undefined})))
+}
+async function fetchLineStops(lineId:string):Promise<Station[]>{
  const data=await request('tfl-live',{action:'line-stops',lineId},'tfl','line-stops')
  if(!Array.isArray(data.result))throw new Error('Ungültige TfL-Linienhaltestellen.')
  const stations:Station[]=[]

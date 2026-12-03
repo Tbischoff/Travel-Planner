@@ -2,6 +2,7 @@
 const appVersion = import.meta.env.VITE_APP_VERSION
 import TransitLiveHint from '../components/TransitLiveHint.vue'
 import AgendaRouteLeg from '../components/AgendaRouteLeg.vue'
+import { RequestCache, plannedRouteKey } from '../utils/requestCache'
 import { offlineModes, offlineSchema, offlineLegMode, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
@@ -1049,7 +1050,20 @@ function independentLegComparison(id: string): string {
 }
 const independentLegErrors = ref<Record<string, string>>({})
 let independentLegRequest = 0
-const independentRouteCache = new Map<string, { expires: number; promise: Promise<ComputedRoute | null> }>()
+const plannedRouteCache = new RequestCache<ComputedRoute|null>(500)
+function requestPlannedRoute(library:RoutesClass,request:Record<string,unknown>,day:string,force=false):Promise<ComputedRoute|null> {
+  const scope=JSON.stringify([trips.currentTrip?.id,day,transitTimeZone()])
+  const key=plannedRouteKey(request,scope)
+  const ttl=request.travelMode==='WALKING'?86400000:request.travelMode==='DRIVING'?300000:120000
+  return plannedRouteCache.get(key,ttl,()=>library.computeRoutes(request).then(result=>result.routes?.[0]||null),{force,valid:route=>!!route&&Number.isFinite(route.durationMillis)&&!!route.path?.length&&(request.travelMode!=='TRANSIT'||!expiredTransitRoute(route))})
+}
+function setPlannedTransitRequest(request:Record<string,unknown>,day:string,arrivalClock?:string|null,departureClock?:string|null,dynamic=false) {
+  request.transitPreference={allowedTransitModes:['BUS','SUBWAY','TRAIN','LIGHT_RAIL','RAIL'],routingPreference:'FEWER_TRANSFERS'}
+  const arrival=arrivalClock?tripWallTime(day,arrivalClock):null
+  const departure=departureClock?tripWallTime(day,departureClock):null
+  if(!dynamic&&arrival&&arrival.getTime()>Date.now()+60000)request.arrivalTime=arrival
+  else request.departureTime=!dynamic&&departure&&departure.getTime()>Date.now()?departure:new Date(Date.now()+60000)
+}
 function independentLeg(stopId: string): RouteLegMetric | undefined { return plannedLegMetric(stopId) }
 async function calculateIndependentLegs(forceTarget?: string) {
   if (forceTarget && independentLegBusy.value) return
@@ -1076,31 +1090,8 @@ async function calculateIndependentLegs(forceTarget?: string) {
       const selected = stopTravelMode(target.id)
       const compute = async (mode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
         const query: Record<string, unknown> = { origin: from, destination: to, travelMode: mode, fields: ['path', 'distanceMeters', 'durationMillis', 'legs'] }
-        if (mode === 'TRANSIT') {
-          const arrival = plannedTransitTime(target.start_time)
-          const departure = plannedTransitTime(stops[i - 1]!.end_time)
-          if (arrival && arrival.getTime() > Date.now() + 60000) query.arrivalTime = arrival
-          else query.departureTime = departure && departure.getTime() > Date.now() ? departure : new Date(Date.now() + 60000)
-        }
-        const key = JSON.stringify([selectedDay.value, transitTimeZone(), from, to, mode, mode === 'TRANSIT' ? [target.start_time, stops[i - 1]!.end_time] : null])
-        const cached = independentRouteCache.get(key)
-        if (!forceTarget && cached && cached.expires > Date.now()) return cached.promise
-        const promise = library.Route!.computeRoutes(query).then(result => result.routes?.[0] || null)
-        independentRouteCache.set(key, { expires: Date.now() + (mode === 'WALKING' ? 86400000 : 300000), promise })
-        if (independentRouteCache.size > 500) {
-          const oldest = independentRouteCache.keys().next().value
-          if (oldest !== undefined) independentRouteCache.delete(oldest)
-        }
-        try {
-          const route = await promise
-          if (!route || route.durationMillis == null) {
-            if (independentRouteCache.get(key)?.promise === promise) independentRouteCache.delete(key)
-          }
-          return route
-        } catch (error) {
-          if (independentRouteCache.get(key)?.promise === promise) independentRouteCache.delete(key)
-          throw error
-        }
+        if (mode === 'TRANSIT') setPlannedTransitRequest(query,selectedDay.value,target.start_time||target.end_time,stops[i-1]!.end_time||stops[i-1]!.start_time)
+        return requestPlannedRoute(library.Route!,query,selectedDay.value,Boolean(forceTarget))
       }
       let walk: ComputedRoute | null = null, transit: ComputedRoute | null = null, car: ComputedRoute | null = null
       if (selected === 'car') { try { car = await compute('DRIVING') } catch { /* show leg error below */ } }
@@ -1253,7 +1244,7 @@ async function reloadAgendaTransitLeg(index: number) {
   if (day !== selectedDay.value || trip !== trips.currentTrip?.id) return
   if (routeVisible.value) {
     cachedRoute = null
-    await showWalkingRoute()
+    await showWalkingRoute(true)
   }
 }
 const todaySafetyMinutes = ref(10)
@@ -1613,22 +1604,8 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
                 travelMode,
                 fields: ['path', 'distanceMeters', 'durationMillis', 'legs']
               }
-              if (travelMode === 'TRANSIT') {
-                request.transitPreference = { allowedTransitModes: ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'], routingPreference: 'FEWER_TRANSFERS' }
-                const clock = to.start || to.end || from.end || from.start
-                if (clock && /^\d{1,2}:\d{2}/.test(clock)) {
-                  const planned = tripWallTime(day.day_date,clock)
-                  if (Number.isFinite(planned.getTime()) && planned.getTime() > Date.now()) {
-                    if (to.start || to.end) request.arrivalTime = planned
-                    else request.departureTime = planned
-                  } else request.departureTime = new Date()
-                } else request.departureTime = new Date()
-              }
-              const key = JSON.stringify([day.day_date, transitTimeZone(), { lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }, travelMode, travelMode === 'TRANSIT' ? [to.start, from.end] : null])
-              const cached = independentRouteCache.get(key)
-              if (cached && cached.expires > Date.now()) { const route = await cached.promise.catch(() => null); if (route?.durationMillis != null && route.path?.length) return route }
-              const result = await library.Route!.computeRoutes(request)
-              return result.routes?.[0] || null
+              if (travelMode === 'TRANSIT') setPlannedTransitRequest(request,day.day_date,to.start||to.end,from.end||from.start)
+              return requestPlannedRoute(library.Route!,request,day.day_date)
               })()
               computed.set(localKey,promise)
               return promise
@@ -1763,7 +1740,7 @@ async function refreshTransitConnections() {
   cachedRoute = null
   routeVisible.value = true
   try {
-    await showWalkingRoute()
+    await showWalkingRoute(true)
     if (routeError.value || !cachedRoute) {
       cachedRoute = snapshot
       transitConnections.value = currentTransitConnections(snapshot.connections)
@@ -1829,7 +1806,7 @@ function hideWalkingRoute() {
     try { renderOfflineRoute(offlineMapInstance) } catch (error) { console.warn('Offline-Route konnte nicht ausgeblendet werden', error) }
   }
 }
-async function showWalkingRoute() {
+async function showWalkingRoute(forceTransit=false) {
   if (offlineVisible.value || !navigator.onLine) {
     routeBusy.value = false
     routeError.value = ''
@@ -1848,7 +1825,7 @@ async function showWalkingRoute() {
   transitMetrics.value = []
   clearRoutePolylines()
   const key = routeCacheKey()
-  if (cachedRoute?.key === key) {
+  if (!forceTransit && cachedRoute?.key === key && !cachedRoute.segments.some((segment,index)=>cachedRoute?.metrics[index]?.mode==='transit'&&expiredTransitRoute(segment))) {
     saveOfflineRoute(cachedRoute.segments, cachedRoute.metrics, cachedRoute.connections)
     renderRoute(cachedRoute.segments, cachedRoute.metrics, cachedRoute.connections, cachedRoute.summary)
     routeBusy.value = false
@@ -1903,21 +1880,14 @@ async function showWalkingRoute() {
       const compute = async (travelMode: 'WALKING' | 'TRANSIT' | 'DRIVING'): Promise<ComputedRoute | null> => {
         const request: Record<string, unknown> = {
           origin: from, destination: to, travelMode,
-          fields: travelMode === 'TRANSIT' ? ['path', 'distanceMeters', 'durationMillis', 'legs'] : ['path', 'distanceMeters', 'durationMillis'],
+          fields: ['path', 'distanceMeters', 'durationMillis', 'legs'],
         }
         if (travelMode === 'TRANSIT') {
-          request.transitPreference = { allowedTransitModes: ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'], routingPreference: 'FEWER_TRANSFERS' }
-          // Current GPS origin: always request an upcoming departure, not a scheduled arrival.
           const targetStop = activeRouteStops.value[index + (routeStart.value === 'first' ? 1 : 0)]
           const sourceStop = activeRouteStops.value[index - (routeStart.value === 'first' ? 0 : 1)]
-          const arrival = plannedTransitTime(targetStop?.start_time || targetStop?.end_time)
-          const departure = plannedTransitTime(sourceStop?.end_time || sourceStop?.start_time)
-          if (routeStart.value === 'location' && index === 0) request.departureTime = new Date(Date.now() + 60000)
-          else if (arrival && arrival.getTime() > Date.now() + 60000) request.arrivalTime = arrival
-          else request.departureTime = departure && departure.getTime() > Date.now() ? departure : new Date(Date.now() + 60000)
+          setPlannedTransitRequest(request,selectedDay.value,targetStop?.start_time||targetStop?.end_time,sourceStop?.end_time||sourceStop?.start_time,routeStart.value==='location'&&index===0)
         }
-        const { routes } = await routesLibrary.Route!.computeRoutes(request)
-        return routes?.[0] || null
+        return requestPlannedRoute(routesLibrary.Route!,request,selectedDay.value,forceTransit&&travelMode==='TRANSIT')
       }
       // The selector describes the journey TO a stop. A hotel/location start
       // has no preceding day stop, so its first leg uses the global route mode.
@@ -1928,7 +1898,7 @@ async function showWalkingRoute() {
       const adjacent = plannedTarget && dayStops.value.findIndex(stop => stop.id === plannedTarget.id) === dayStops.value.findIndex(stop => stop.id === activeRouteStops.value[targetIndex - 1]?.id) + 1
       const plannedRoute = plannedTarget && adjacent && (override !== 'auto' || mode === 'auto') ? independentLegRoutes.get(plannedTarget.id) : undefined
       const plannedMetric = plannedTarget ? independentLegMetrics.value[plannedTarget.id] : undefined
-      if (plannedRoute && plannedMetric && !(plannedMetric.mode === 'transit' && expiredTransitRoute(plannedRoute))) {
+      if (plannedRoute && plannedMetric && !(plannedMetric.mode === 'transit' && (forceTransit || expiredTransitRoute(plannedRoute)))) {
         segments.push(plannedRoute)
         metrics.push(plannedMetric)
         continue
@@ -2003,10 +1973,15 @@ function toggleWalkingRoute() {
   if (routeVisible.value) hideWalkingRoute()
   else { routeVisible.value = true; void showWalkingRoute() }
 }
+let routeRefreshTimer: ReturnType<typeof setTimeout> | null = null
 watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab, destinationCountry], () => {
   if (offlineVisible.value && offlineMapInstance) {
     try { renderOfflineRoute(offlineMapInstance) } catch (error) { console.warn('Offline-Routenwechsel fehlgeschlagen', error) }
-  } else if (routeVisible.value && navigator.onLine) void showWalkingRoute()
+  } else if (routeVisible.value && navigator.onLine) {
+    routeRequestId++
+    if (routeRefreshTimer) clearTimeout(routeRefreshTimer)
+    routeRefreshTimer=setTimeout(()=>{routeRefreshTimer=null;if(routeVisible.value&&navigator.onLine)void showWalkingRoute()},120)
+  }
 })
 
 const dayPlanList = ref<HTMLElement | null>(null)
@@ -3997,6 +3972,8 @@ onUnmounted(() => {
   hideOfflineMap()
   if (offlineToastTimer) clearTimeout(offlineToastTimer)
   if (offlineRefreshTimer) clearTimeout(offlineRefreshTimer)
+  plannedRouteCache.clear()
+  if (routeRefreshTimer) clearTimeout(routeRefreshTimer)
   stopNavigationTracking()
   clearNavigationPositionMarker()
   hideWalkingRoute()
