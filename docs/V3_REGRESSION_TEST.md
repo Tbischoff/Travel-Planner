@@ -40,6 +40,23 @@
 | B01 | Backup | Testreise exportieren und in dieselbe Testreise wiederherstellen; Daten und Zuordnungen vergleichen. |
 | E01 | Performance | App-Kaltstart und Reisewechsel beobachten; bei wiederholter gleicher Strecke keine unnötigen API-Abfragen. |
 
+## Testergebnisse und Befunde (03.12.2026)
+
+- A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
+- R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
+- R02–R04: noch nicht geprüft bzw. nicht bestätigt.
+- Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
+
+### R01-D – Duplikatprüfung (offener Zusatzbefund)
+
+Ist: Identische Reisen können mehrfach angelegt werden.
+
+Soll: Bei übereinstimmendem Namen, Reiseziel, Start- und Enddatum wird ein Duplikat erkannt, auch wenn der angemeldete Nutzer nicht Mitglied der vorhandenen Reise ist. Groß-/Kleinschreibung und äußere bzw. wiederholte Leerzeichen sollen normalisiert werden. Prüfung beim Anlegen und Bearbeiten; beim Bearbeiten die eigene Reise ausschließen. Speichern eines Duplikats verhindern; verständlichen Hinweis direkt im Dialog anzeigen. Gewünscht ist zusätzlich der Erstellername; bei Nichtmitgliedern darf ein Anzeigename nur nach einer geeigneten Freigaberegel offengelegt werden, keine E-Mail, IDs oder sonstigen privaten Reisedaten. Keine Erweiterung allgemeiner RLS-Leserechte. Serverseitige Prüfung mit Schutz gegen gleichzeitige Anlage; bestehende Duplikate nicht automatisch löschen. Gemeinsame V2/V3-Datenbank vor Migration berücksichtigen.
+
+Nachtest: eigenes Duplikat, Duplikat eines anderen Kontos ohne Mitgliedschaft, unterschiedliche Schreibweise/Leerzeichen, abweichender Zeitraum, Bearbeitung ohne Selbsttreffer, parallele Anlage, Zugriffsschutz und bestehende V2-Funktionalität prüfen.
+
+Status: offen; noch nicht implementiert.
+
 ## Freigabekriterien
 - GitHub CI: Typecheck, ESLint (0 Fehler / 0 Warnungen), Tests und Build erfolgreich.
 - Cloudflare Preview erfolgreich; Version auf Gerät bestätigt.
