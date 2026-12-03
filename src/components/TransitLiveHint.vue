@@ -123,7 +123,7 @@ async function load(automatic=false){
     diagnostics.value.push('Lokaler Entfernungsfilter 150 m: '+ranked.length+' Treffer')
     diagnostics.value.push(...ranked.slice(0,20).map(x=>x.station.name+' · '+x.station.id+' · '+Math.round(x.distance)+' m · Stop '+(x.station.stopLetter||'–')+' · Linien '+(x.station.lines||[]).join(', ')+' · '+(x.eligible?'passend':'Name '+(x.sameName?'✓':'✗')+' / Buchstabe '+(x.sameLetter?'✓':'✗')+' / Linie '+(x.sameLine?'✓':'✗')+' / Verkehrsmittel '+(x.sameMode?'✓':'✗'))))
     const matches=ranked.filter(x=>x.eligible)
-    if(matches.length!==1){message.value='TfL: '+matches.length+' eindeutig passende Haltestellen. Details unter Diagnose.';return}
+    if(matches.length!==1){message.value='TfL: '+matches.length+' eindeutig passende Haltestellen. Bitte später erneut versuchen.';return}
     station=matches[0].station
     stationCache.set(cacheKey,{station,until:Date.now()+15*60000})
    }
@@ -157,7 +157,7 @@ async function load(automatic=false){
    const tube=matching.filter(s=>/^940GZZLU[A-Z]{3}$/.test(s.id)&&s.modes.includes('tube'))
    candidates=tube.length?tube:matching
   }
-  if(candidates.length!==1){message.value='TfL-Einstiegsstation nicht eindeutig gefunden. Bitte Live-Fahrplan unter Werkzeuge nutzen.';return}
+  if(candidates.length!==1){message.value='Einstiegsstation nicht eindeutig gefunden. Bitte Live-Fahrplan unter Werkzeuge nutzen.';return}
   station=candidates[0]
   }
   diagnostics.value.push('Gewählte TfL-ID: '+station.id+' · '+station.name)
@@ -205,7 +205,7 @@ async function load(automatic=false){
  updated.value=new Date().toISOString()
  countdownNow.value=Date.now()
  if(provider==='tfl')saveTflLiveSnapshot(scope,query,{rows:rows.value,verifiedIds:verifiedIds.value,updated:updated.value})
- if(!rows.value.length)message.value=provider==='tfl'?'Haltestelle erkannt, aber aktuell keine eindeutig passende Ankunftsprognose. Siehe Diagnose.':'Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
+ if(!rows.value.length)message.value=provider==='tfl'?'Haltestelle erkannt, aber aktuell keine eindeutig passende Live-Verbindung.':'Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
  }catch(e){if(id===generation)message.value=(e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.')+(automatic&&rows.value.length?' · Letzte Prognosen bleiben bis zum Ablauf sichtbar.':'')}
  finally{if(id===generation)busy.value=false}
 }
@@ -242,7 +242,7 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
 <button type="button" :disabled="busy" @click="load()">{{busy?'Live-Daten werden geladen …':updated||activated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen'}}</button>
 <label v-if="providerChoice==='tfl' && activated" class="live-auto"><input :checked="autoEnabled" type="checkbox" @change="setAuto"> Automatisch alle 30 Sek.</label>
 </div>
-<details v-if="diagnostics.length" :open="!!message"><summary>Diagnose der Live-Daten</summary><small v-for="(entry,i) in diagnostics" :key="i" style="overflow-wrap:anywhere">{{entry}}</small></details>
+
 </div>
 </template>
 <style scoped>
