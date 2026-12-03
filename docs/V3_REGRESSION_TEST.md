@@ -44,7 +44,7 @@
 
 - A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
 - R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
-- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01: Beta 9.6.2 Produktion bestanden (33/33); P02 offen.
+- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01: Beta 9.6.2 Produktion bestanden (33/33); P02: Beta 9.6.2 Produktion bestanden (31/31); P03 offen.
 - Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
 
 ### R01-D – Duplikatprüfung (offener Zusatzbefund)
@@ -89,3 +89,7 @@ Nutzer bestätigt Produktivversion geladen und 29/29 Prüffälle bestanden, kein
 ### P01 – Tagesplanung, Produktion Beta 9.6.2 (03.12.2026)
 
 Nutzer bestätigt 33/33 bestanden, keine Auffälligkeiten. Grundfunktionen 6/6; Tagesplanung bearbeiten 8/8 (Tageszuordnung, Start-/Endzeiten, Tagesanker); Drag & Drop 6/6 (Desktop und Smartphone, Animation, Schriftbild, Reihenfolge und Route); automatische Speicherung/Persistenz 6/6; geräteübergreifende Synchronisierung 7/7 (Reihenfolge in beide Richtungen, Tageszuordnungen und Uhrzeiten, Heute-Ansicht, keine doppelten oder verschwundenen Stopps). P01 geschlossen. P02 Termine und Aktivitäten als nächster manueller Testblock in Produktion. Detailtests für Routing, Prognose, Offline und Rollen bleiben offen. Keine allgemeine Produktivfreigabe.
+
+### P02 – Termine und Aktivitäten, Produktion Beta 9.6.2 (03.12.2026)
+
+Nutzer bestätigt 31/31 bestanden, keine Auffälligkeiten. Anlage 8/8 (Titel, Beschreibung, Tageszuordnung, feste Start-/Endzeit, Start-/Zielort, Anzeige); Bearbeitung und Persistenz 6/6; Integration in Tagesplanung 5/5 (zeitliche Reihenfolge, Heute, Routenanker, Dauer/Prognose, benachbarte Orte); Zeitkonflikte 6/6 (konfliktfreier Fall, Termin-/Stoppüberschneidung, unzureichende Wegezeit, verständlicher Hinweis und Auflösung); Synchronisierung und Löschen 6/6 (Anlage, Änderung, Uhrzeiten, Löschung auf beiden Geräten und Tagesplanung). P02 geschlossen. P03 Routenberechnung als nächster manueller Testblock in Produktion. Offline-Routing, Rollen und allgemeine Freigabe weiterhin separat offen.
