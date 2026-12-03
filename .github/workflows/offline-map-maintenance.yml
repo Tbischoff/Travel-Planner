@@ -1,0 +1,25 @@
+name: Offline map maintenance
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: offline-map-maintenance
+  cancel-in-progress: false
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://fjlezfzninkltblcctds.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      OFFLINE_MAP_CLEANUP_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Maintenance unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_offline_map_maintenance.py'
+      - name: Inspect candidates (read-only)
+        run: python3 scripts/offline_map_maintenance.py
