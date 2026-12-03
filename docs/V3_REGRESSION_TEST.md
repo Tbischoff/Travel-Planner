@@ -44,7 +44,7 @@
 
 - A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
 - R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
-- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01: Beta 9.6.2 Produktion bestanden (33/33); P02: Beta 9.6.2 Produktion bestanden (31/31); P03 offen.
+- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01: Beta 9.6.2 Produktion bestanden (33/33); P02: Beta 9.6.2 Produktion bestanden (31/31); P03: Beta 9.6.2 Produktion bestanden (46/46); P04 offen.
 - Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
 
 ### R01-D – Duplikatprüfung (offener Zusatzbefund)
@@ -93,3 +93,7 @@ Nutzer bestätigt 33/33 bestanden, keine Auffälligkeiten. Grundfunktionen 6/6; 
 ### P02 – Termine und Aktivitäten, Produktion Beta 9.6.2 (03.12.2026)
 
 Nutzer bestätigt 31/31 bestanden, keine Auffälligkeiten. Anlage 8/8 (Titel, Beschreibung, Tageszuordnung, feste Start-/Endzeit, Start-/Zielort, Anzeige); Bearbeitung und Persistenz 6/6; Integration in Tagesplanung 5/5 (zeitliche Reihenfolge, Heute, Routenanker, Dauer/Prognose, benachbarte Orte); Zeitkonflikte 6/6 (konfliktfreier Fall, Termin-/Stoppüberschneidung, unzureichende Wegezeit, verständlicher Hinweis und Auflösung); Synchronisierung und Löschen 6/6 (Anlage, Änderung, Uhrzeiten, Löschung auf beiden Geräten und Tagesplanung). P02 geschlossen. P03 Routenberechnung als nächster manueller Testblock in Produktion. Offline-Routing, Rollen und allgemeine Freigabe weiterhin separat offen.
+
+### P03 – Routenberechnung, Produktion Beta 9.6.2 (03.12.2026)
+
+Nutzer bestätigt 46/46 bestanden, keine Auffälligkeiten. Grundfunktionen 7/7 (Tagesroute, Geometrie, Reihenfolge, Start-/Endanker, Distanz, Dauer und Abschnitte); Fußroute 4/4; ÖPNV 6/6 (Haltestellen, Linien, Ein-/Ausstieg, Umstiege und Fußwege); Kombi 5/5; individuelle Verkehrsmittel 8/8 (Fuß/ÖPNV/Auto, abschnittsbezogene Änderung, Erhalt bei Moduswechsel und Neustart); dynamische Aktualisierung 7/7 (Reihenfolge, Anlage/Löschung, Start-/Endpunkt, Modus- und Tageswechsel); Heute/Plan 5/5 (Darstellung, Modi, Abschnitte, Distanz/Dauer); Speicherung und Fehlerbehandlung 4/4 (Persistenz, geräteübergreifende Synchronisierung, Kennzeichnung fehlender Abschnitte, plausible Werte). P03 geschlossen. P04 Heute-Ansicht als nächster manueller Testblock in Produktion. Offline-Routing, Live-Verkehrsdaten und GPS-Navigation weiterhin separat offen.
