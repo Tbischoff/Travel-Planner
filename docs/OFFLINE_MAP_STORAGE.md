@@ -58,3 +58,7 @@ Vor späterer Löschung: vollständige aktuelle Referenzen und aktive Jobs prüf
 5. Zwei Geräte gleichzeitig: serverseitig genau ein Dispatch (erst nach Integration).
 6. Queued/processing Altjobs, fehlende Storage-Datei, niedrigere Zoomstufe und Netzabbruch prüfen.
 7. Dry Run mit vollständigem Inventar prüfen; erst danach Storage-API-Bereinigung gesondert freigeben.
+
+## Reset des Kartenbestands (03.12.2026)
+
+Nutzer bestätigte Preview-Test Beta 9.5 einschließlich lokaler Wiederverwendung. Vollständiges Inventar: 151 Storage-Objekte, 118 Jobs (115 ready, 2 queued, 1 failed), 6 Reisen. Referenzsuche in zehn anderen public-Tabellen ohne Treffer. Nutzer bestätigte keine laufende Kartenerstellung und entschied sich für vollständige Neuerstellung statt selektiver Löschung. Bucket offline-maps durch Nutzer geleert, anschließend ausschließlich offline_map_jobs bereinigt. Kontrollabfrage: 0 Jobs, 0 Kartendateien, 6 Reisen. Nach angeforderter zweimaliger Offline-Aktualisierung Budapest auf Produktivversion Beta 9.4.1: genau 1 ready Job, 14,86 MB (dezimal). Neuerstellung und Job-Wiederverwendung erfolgreich laut Nutzerabfrage; tatsächliches neues Storage-Inventar separat kontrollieren. Weitere fünf Reisen noch nicht bestätigt. Kein automatischer Löschmechanismus installiert. Produktiv-Frontend nicht geändert. Größere Coverage, parallele Anfragen und dauerhafte Bereinigung bleiben offen.
