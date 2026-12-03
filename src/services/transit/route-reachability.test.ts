@@ -26,3 +26,19 @@ describe('TfL route reachability',()=>{
   expect(tflReachableCandidates(connection,'SK',[movement('TH','inbound',2)],[],now)).toEqual([])
  })
 })
+
+describe('alternative tube lines',()=>{
+ it('accepts a verified Circle train for the same destination stop',()=>{
+  const circle={...movement('TH','inbound',2),line:'Circle',lineId:'circle'}
+  expect(tflReachableCandidates({...connection,line:'circle'},'SK',[circle],[inbound],now).map(m=>m.id)).toEqual(['TH'])
+ })
+ it('does not accept an alternative without a reachable exit',()=>{
+  const circle={...movement('TH','inbound',2),line:'Circle',lineId:'circle'}
+  const route=sequence('inbound',[['SK','TH','EM']])
+  expect(tflReachableCandidates({...connection,line:'circle'},'SK',[circle],[route],now)).toEqual([])
+ })
+ it('does not mix trains from different lines during verification',()=>{
+  const district=movement('TH','inbound',2)
+  expect(tflReachableCandidates({...connection,line:'circle'},'SK',[district],[inbound],now)).toEqual([])
+ })
+})
