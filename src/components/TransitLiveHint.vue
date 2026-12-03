@@ -3,7 +3,8 @@ import {ref,watch,onMounted,onUnmounted,computed} from 'vue'
 import {searchStations,resolveStops,stationBoard,tflStopLetterFor,nearbyTflStops,tflLineStops,tflRouteSequence} from '../services/transit/service'
 import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,rankNearbyStops,tflLineKey,tflRouteLineId,tflReachableCandidates,type TflRouteSequence,type PlannedConnection} from '../services/transit/match'
 import type {Movement,Station} from '../services/transit/model'
-const props=defineProps<{connection:PlannedConnection;country:string}>()
+import {tflLiveScope,tflLiveQuery,getTflLiveSession,setTflLiveActivation,saveTflLiveSnapshot,freshTflRows,shouldRefreshTfl} from '../services/transit/live-session'
+const props=defineProps<{connection:PlannedConnection;country:string;contextKey?:string}>()
 const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
 const diagnostics=ref<string[]>([])
 const stationCache=new Map<string,{station:Station;until:number}>()
@@ -11,15 +12,35 @@ const manualProvider=ref<'db'|'tfl'|''>('')
 const countryCode=computed(()=>props.country.trim().toUpperCase())
 const providerChoice=computed(()=>countryCode.value==='DE'?'db':countryCode.value==='GB'||countryCode.value==='UK'?'tfl':manualProvider.value)
 watch(()=>props.country,()=>{manualProvider.value=''})
-watch(manualProvider,reset)
 let generation=0
 const root=ref<HTMLElement|null>(null)
 const autoEnabled=ref(false)
+const activated=ref(false)
 const verifiedIds=ref<string[]>([])
 const countdownNow=ref(Date.now())
+const scopeKey=computed(()=>tflLiveScope(props.contextKey||'',props.connection))
+const queryKey=computed(()=>tflLiveQuery(props.connection))
 let lastAttempt=0
 let timer:ReturnType<typeof setInterval>|undefined
-function reset(){generation++;autoEnabled.value=false;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[];verifiedIds.value=[];lastAttempt=0}
+function reset(){generation++;activated.value=false;autoEnabled.value=false;busy.value=false;message.value='';rows.value=[];updated.value='';diagnostics.value=[];verifiedIds.value=[];lastAttempt=0}
+function restore(){
+ reset()
+ if(providerChoice.value!=='tfl')return
+ const saved=getTflLiveSession(scopeKey.value,queryKey.value)
+ if(!saved)return
+ activated.value=saved.activated;autoEnabled.value=saved.auto
+ if(saved.snapshot){
+  rows.value=saved.snapshot.rows
+  verifiedIds.value=saved.snapshot.verifiedIds
+  updated.value=saved.snapshot.updated
+ }
+ countdownNow.value=Date.now()
+}
+function setAuto(event:Event){
+ autoEnabled.value=(event.target as HTMLInputElement).checked
+ if(providerChoice.value==='tfl'&&activated.value)setTflLiveActivation(scopeKey.value,autoEnabled.value)
+ if(autoEnabled.value)lastAttempt=0
+}
 function isVisible(){
  const el=root.value
  if(!el||document.visibilityState!=='visible'||!el.getClientRects().length)return false
@@ -28,24 +49,30 @@ function isVisible(){
  }
  return true
 }
-const visibleRows=computed(()=>providerChoice.value==='tfl'?rows.value.filter(m=>Date.parse(m.expected||'')>=countdownNow.value&&Date.parse(m.expiresAt||'')>countdownNow.value):rows.value)
-onMounted(()=>{timer=setInterval(()=>{
+const visibleRows=computed(()=>providerChoice.value==='tfl'?freshTflRows(rows.value,countdownNow.value):rows.value)
+const staleRows=computed(()=>providerChoice.value==='tfl'&&!visibleRows.value.length?rows.value.filter(m=>Date.parse(m.expected||'')>=countdownNow.value):[])
+onMounted(()=>{restore();timer=setInterval(()=>{
  countdownNow.value=Date.now()
- if(autoEnabled.value&&providerChoice.value==='tfl'&&!busy.value&&navigator.onLine&&isVisible()&&countdownNow.value-lastAttempt>=30000)void load(true)
+ if(autoEnabled.value&&providerChoice.value==='tfl'&&!busy.value&&navigator.onLine&&isVisible()&&shouldRefreshTfl(lastAttempt,visibleRows.value.length>0,countdownNow.value))void load(true)
 },1000)})
 onUnmounted(()=>{if(timer!==undefined)clearInterval(timer);reset()})
-watch(()=>[props.country,props.connection.line,props.connection.from,props.connection.to,props.connection.headsign,props.connection.departureEpoch,props.connection.position?.lat,props.connection.position?.lng,props.connection.vehicleType],reset)
+watch(()=>[providerChoice.value,scopeKey.value,queryKey.value,providerChoice.value==='db'?props.connection.departureEpoch:undefined],restore)
 async function load(automatic=false){
  if(busy.value)return
- if(!automatic)autoEnabled.value=providerChoice.value==='tfl'
+ if(!automatic&&providerChoice.value==='tfl'){
+  if(!activated.value)autoEnabled.value=true
+  activated.value=true
+  setTflLiveActivation(scopeKey.value,autoEnabled.value)
+ }
  const id=++generation
  lastAttempt=Date.now()
  busy.value=true;message.value='';diagnostics.value=[]
- if(!automatic){rows.value=[];verifiedIds.value=[];updated.value=''}
+ if(providerChoice.value!=='tfl'&&!automatic){rows.value=[];verifiedIds.value=[];updated.value=''}
 
  try{
  if(!navigator.onLine)throw new Error('Keine Internetverbindung.')
  const c={...props.connection},provider=providerChoice.value
+ const scope=scopeKey.value,query=queryKey.value
  if(!provider)throw new Error('Bitte einen Verkehrsanbieter auswählen. DB und TfL werden unterstützt.')
  if(!c.from||!c.headsign||!c.line)throw new Error('Verbindungsdetails fehlen.')
  if(provider==='db'&&(!c.departureEpoch||c.departureEpoch<Date.now()-60000||c.departureEpoch>Date.now()+3600000))throw new Error('DB-Live-Abfrage nur für bevorstehende Abfahrten innerhalb einer Stunde.')
@@ -177,6 +204,7 @@ async function load(automatic=false){
  }
  updated.value=new Date().toISOString()
  countdownNow.value=Date.now()
+ if(provider==='tfl')saveTflLiveSnapshot(scope,query,{rows:rows.value,verifiedIds:verifiedIds.value,updated:updated.value})
  if(!rows.value.length)message.value=provider==='tfl'?'Haltestelle erkannt, aber aktuell keine eindeutig passende Ankunftsprognose. Siehe Diagnose.':'Keine eindeutig passenden Live-Daten verfügbar. Google-Route bleibt unverändert.'
  }catch(e){if(id===generation)message.value=(e instanceof Error?e.message:'Live-Abfrage fehlgeschlagen.')+(automatic&&rows.value.length?' · Letzte Prognosen bleiben bis zum Ablauf sichtbar.':'')}
  finally{if(id===generation)busy.value=false}
@@ -201,15 +229,22 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
  <strong v-if="providerChoice==='tfl'" class="live-prediction__wait">{{waiting(m)}}</strong>
 </div>
 </template>
+<template v-else-if="providerChoice==='tfl' && activated">
+ <small role="status">{{busy?'Neue Live-Daten werden geladen …':autoEnabled?'Keine gültige Prognose. Automatische Aktualisierung bleibt aktiv.':'Keine gültige Prognose. Bitte aktualisieren.'}}</small>
+ <div v-if="staleRows.length" class="live-stale">
+  <small>Letzte bekannte Prognosen · nicht mehr aktuell</small>
+  <small v-for="m in staleRows" :key="m.id">{{m.line}} · {{m.destination}} · {{clock(m.expected)}} Uhr</small>
+ </div>
+</template>
 <small v-else-if="updated && !message">Keine noch gültigen Prognosen vorhanden.</small>
 <small v-if="updated">Stand {{clock(updated)}} Uhr · Momentaufnahme<span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
 <div class="live-actions">
-<button type="button" :disabled="busy" @click="load()">{{busy?'Live-Daten werden geladen …':updated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen'}}</button>
-<label v-if="providerChoice==='tfl' && (updated || autoEnabled)" class="live-auto"><input v-model="autoEnabled" type="checkbox"> Automatisch alle 30 Sek.</label>
+<button type="button" :disabled="busy" @click="load()">{{busy?'Live-Daten werden geladen …':updated||activated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen'}}</button>
+<label v-if="providerChoice==='tfl' && activated" class="live-auto"><input :checked="autoEnabled" type="checkbox" @change="setAuto"> Automatisch alle 30 Sek.</label>
 </div>
 <details v-if="diagnostics.length" :open="!!message"><summary>Diagnose der Live-Daten</summary><small v-for="(entry,i) in diagnostics" :key="i" style="overflow-wrap:anywhere">{{entry}}</small></details>
 </div>
 </template>
 <style scoped>
-.live-hint{display:grid;gap:6px;margin:6px 0}.live-hint button{font:inherit;font-size:12px;border:1px solid #c9d9d4;background:white;color:#2f625d;border-radius:6px;padding:6px 9px;justify-self:start}.live-hint small{display:block}.live-prediction{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 8px;border-bottom:1px solid #dce5e1}.live-prediction--next{border:1px solid #c9d9d4;border-radius:8px;background:var(--surface,#fff)}.live-prediction__info{min-width:0;flex:1;overflow-wrap:anywhere}.live-prediction__info strong{font-size:.85em}.live-prediction__wait{font-size:1.15em;white-space:nowrap;font-variant-numeric:tabular-nums}.live-prediction--next .live-prediction__wait,.live-verified{color:#2f625d}.live-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.live-auto{font-size:.75rem;display:flex;gap:5px;align-items:center}
+.live-hint{display:grid;gap:6px;margin:6px 0}.live-hint button{font:inherit;font-size:12px;border:1px solid #c9d9d4;background:white;color:#2f625d;border-radius:6px;padding:6px 9px;justify-self:start}.live-hint small{display:block}.live-prediction{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 8px;border-bottom:1px solid #dce5e1}.live-prediction--next{border:1px solid #c9d9d4;border-radius:8px;background:var(--surface,#fff)}.live-prediction__info{min-width:0;flex:1;overflow-wrap:anywhere}.live-prediction__info strong{font-size:.85em}.live-prediction__wait{font-size:1.15em;white-space:nowrap;font-variant-numeric:tabular-nums}.live-prediction--next .live-prediction__wait,.live-verified{color:#2f625d}.live-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.live-auto{font-size:.75rem;display:flex;gap:5px;align-items:center}.live-stale{opacity:.7;padding:6px;border:1px dashed #c9d9d4;border-radius:6px}
 </style>
