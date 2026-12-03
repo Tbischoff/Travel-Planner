@@ -44,7 +44,7 @@
 
 - A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
 - R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
-- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01 offen.
+- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04: Beta 9.6.2 Produktion bestanden (29/29); P01: Beta 9.6.2 Produktion bestanden (33/33); P02 offen.
 - Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
 
 ### R01-D – Duplikatprüfung (offener Zusatzbefund)
@@ -85,3 +85,7 @@ Nutzer meldet 23/23 bestanden, keine Auffälligkeiten: Version und Testreise auf
 ### R04 – Kartenfunktionen, Produktion Beta 9.6.2 (03.12.2026)
 
 Nutzer bestätigt Produktivversion geladen und 29/29 Prüffälle bestanden, keine Auffälligkeiten. Grundfunktionen 5/5 (Karte, Marker, Zoom, Clustering); Tagesauswahl und Filter 9/9 (Alle, nicht zugeordnete Orte, Kategorie, unbesuchte Orte, lokale Tipps, Kombination, Reset, Suche); Unterkunft und Marker 5/5 (Tagesanzeige, Filter-/Suchausnahme, kein Clustering, Besuchsstatus und Reset); Interaktion und Ansichten 6/6 (Popup, Fokus, Tabs, Smartphone und Desktop); Realtime bei aktiven Filtern 4/4 (Kategorie, Besuchsstatus, Anlage, Löschung). R04 geschlossen. P01 Tagesplanung als nächster manueller Testblock in Produktion. Offline-Kartentests und separate RLS-/Rollenprüfung weiterhin offen. Keine allgemeine Produktivfreigabe.
+
+### P01 – Tagesplanung, Produktion Beta 9.6.2 (03.12.2026)
+
+Nutzer bestätigt 33/33 bestanden, keine Auffälligkeiten. Grundfunktionen 6/6; Tagesplanung bearbeiten 8/8 (Tageszuordnung, Start-/Endzeiten, Tagesanker); Drag & Drop 6/6 (Desktop und Smartphone, Animation, Schriftbild, Reihenfolge und Route); automatische Speicherung/Persistenz 6/6; geräteübergreifende Synchronisierung 7/7 (Reihenfolge in beide Richtungen, Tageszuordnungen und Uhrzeiten, Heute-Ansicht, keine doppelten oder verschwundenen Stopps). P01 geschlossen. P02 Termine und Aktivitäten als nächster manueller Testblock in Produktion. Detailtests für Routing, Prognose, Offline und Rollen bleiben offen. Keine allgemeine Produktivfreigabe.
