@@ -10,6 +10,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useRoute, useRouter } from 'vue-router'
 import { openingStatus, openingDetail } from '../utils/openingStatus'
 import { cacheOfflineMapGlyphs } from '../utils/offlineMapGlyphs'
+import { coversMap, chooseMapJobs, type MapCoverage, type OfflineMapJob } from '../utils/offlineMapReuse'
 import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } from '../utils/destinationCrest'
 import { supabase } from '../services/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
@@ -370,13 +371,17 @@ async function offlineDb() {
     request.onerror = () => reject(request.error)
   })
 }
-async function offlinePackage(id: string, blob?: Blob | null) {
+async function offlinePackage(id: string, blob?: Blob | null, coverage?: MapCoverage) {
   const db = await offlineDb()
   try {
     return await new Promise<unknown>((resolve, reject) => {
       const tx = db.transaction('packages', blob === undefined ? 'readonly' : 'readwrite')
       const store = tx.objectStore('packages')
       const request = blob === undefined ? store.get(id) : blob === null ? store.delete(id) : store.put(blob, id)
+      if (blob !== undefined) {
+        if (blob !== null && coverage) store.put(coverage, id + ':coverage')
+        else store.delete(id + ':coverage')
+      }
       tx.oncomplete = () => resolve(request.result)
       tx.onabort = () => reject(tx.error || new Error('Lokale Speicherung abgebrochen.'))
       tx.onerror = () => reject(tx.error || request.error)
@@ -416,24 +421,78 @@ async function prepareOfflinePackage() {
   const minLon = Math.min(...longitudes), maxLon = Math.max(...longitudes)
   offlineBusy.value = true
   try {
-    offlineStatus.value = 'Kartenauftrag wird gestartet …'
-    const { data, error } = await supabase.functions.invoke('prepare-offline-map', { body: {
-      trip_id: trip.id, destination: trip.destination || trip.name,
+    const requested: MapCoverage = {
       min_lat: Math.max(-90, minLat - Math.max(.02, (maxLat - minLat) * .18)),
       max_lat: Math.min(90, maxLat + Math.max(.02, (maxLat - minLat) * .18)),
       min_lon: Math.max(-180, minLon - Math.max(.025, (maxLon - minLon) * .18)),
       max_lon: Math.min(180, maxLon + Math.max(.025, (maxLon - minLon) * .18)),
       max_zoom: 15
-    } })
-    if (error) throw error
-    if (!data?.job_id) throw new Error(data?.error || 'Kein Kartenauftrag zurückgegeben.')
+    }
+    const current = () => !offlinePreparationPaused && navigator.onLine && trips.currentTrip?.id === trip.id
+    // Keep the existing blob and coverage together, and never discard it on errors.
+    const [local, localCoverage] = await Promise.all([offlinePackage(trip.id), offlinePackage(trip.id + ':coverage')])
+    if (!current()) return
+    if (local instanceof Blob && local.size > 0 && coversMap(localCoverage, requested)) {
+      offlineReady.value = true
+      offlineStatus.value = 'Vorhandene Offline-Karte deckt den Reisebereich ab.'
+      await cacheOfflineMapGlyphs()
+      return
+    }
+    offlineStatus.value = 'Vorhandene Karten und Aufträge werden geprüft …'
+    const { data: jobs, error: jobsError } = await supabase.from('offline_map_jobs')
+      .select('id,status,map_url,error_message,min_lat,max_lat,min_lon,max_lon,max_zoom,created_at,started_at,completed_at')
+      .eq('trip_id', trip.id)
+      .in('status', ['ready', 'queued', 'processing'])
+      .lte('min_lat', requested.min_lat).gte('max_lat', requested.max_lat)
+      .lte('min_lon', requested.min_lon).gte('max_lon', requested.max_lon)
+      .gte('max_zoom', requested.max_zoom)
+      .order('created_at', { ascending: false }).limit(100)
+    if (jobsError) throw jobsError
+    if (!current()) return
+    const candidates = chooseMapJobs((jobs ?? []) as OfflineMapJob[], requested, Date.now())
+    let jobId = candidates.active?.id || ''
+    let completedJob: OfflineMapJob | undefined
     let mapPath = ''
+    let downloaded: Blob | undefined
+    // Try existing ready maps first. A failed download is not permission to
+    // create another file: report it unless another existing map works.
+    for (const candidate of candidates.ready) {
+      if (!current()) return
+      offlineStatus.value = 'Vorhandene Offline-Karte wird heruntergeladen …'
+      const result = await supabase.storage.from('offline-maps').download(candidate.map_url!)
+      if (!current()) return
+      if (!result.error && result.data && result.data.size > 0) {
+        completedJob = candidate
+        downloaded = result.data
+        mapPath = candidate.map_url!
+        break
+      }
+    }
+    if (!downloaded && !jobId && candidates.ready.length) {
+      throw new Error('Vorhandene Offline-Karte konnte nicht geladen werden. Keine neue Karte erstellt; bitte Speicherverfügbarkeit prüfen.')
+    }
+    if (!downloaded && !jobId) {
+      offlineStatus.value = 'Kartenauftrag wird gestartet …'
+      const { data, error } = await supabase.functions.invoke('prepare-offline-map', { body: {
+        trip_id: trip.id, destination: trip.destination || trip.name, ...requested,
+      } })
+      if (error) throw error
+      if (!data?.job_id) throw new Error(data?.error || 'Kein Kartenauftrag zurückgegeben.')
+      jobId = data.job_id
+    } else if (!downloaded) {
+      offlineStatus.value = 'Vorhandener Kartenauftrag wird weiterverwendet …'
+    }
     const started = Date.now()
-    while (!offlinePreparationPaused && navigator.onLine && trips.currentTrip?.id === trip.id && Date.now() - started < 25 * 60 * 1000) {
-      const result = await supabase.from('offline_map_jobs').select('status,map_url,error_message').eq('id', data.job_id).single()
+    while (!downloaded && !mapPath && current() && Date.now() - started < 25 * 60 * 1000) {
+      const result = await supabase.from('offline_map_jobs').select('id,status,map_url,error_message,min_lat,max_lat,min_lon,max_lon,max_zoom,created_at,started_at,completed_at').eq('id', jobId).eq('trip_id', trip.id).single()
       if (result.error) throw result.error
       if (result.data?.status === 'failed') throw new Error(result.data.error_message || 'Kartenerstellung fehlgeschlagen.')
-      if (result.data?.status === 'ready') { mapPath = result.data.map_url || ''; break }
+      if (result.data?.status === 'ready') {
+        if (!coversMap(result.data, requested)) throw new Error('Kartenauftrag deckt den benötigten Reisebereich nicht ab.')
+        completedJob = result.data as OfflineMapJob
+        mapPath = result.data.map_url || ''
+        break
+      }
       offlineStatus.value = result.data?.status === 'processing' ? 'Offline-Karte wird erstellt …' : 'Kartenauftrag wartet …'
       await new Promise(resolve => window.setTimeout(resolve, 1500))
     }
@@ -441,16 +500,21 @@ async function prepareOfflinePackage() {
     if (!navigator.onLine) throw new Error('Karten-Download unterbrochen. Vorhandenes Paket bleibt erhalten.')
     if (trips.currentTrip?.id !== trip.id) return
     if (!mapPath) throw new Error('Kein Kartenpaket verfügbar oder Zeitlimit überschritten.')
-    offlineStatus.value = 'Kartenpaket wird heruntergeladen …'
-    const result = await supabase.storage.from('offline-maps').download(mapPath)
-    if (result.error || !result.data || result.data.size === 0) throw result.error || new Error('Download fehlgeschlagen.')
-    if (offlinePreparationPaused || trips.currentTrip?.id !== trip.id || !navigator.onLine) return
-    await offlinePackage(trip.id, result.data)
+    if (!downloaded) {
+      offlineStatus.value = 'Kartenpaket wird heruntergeladen …'
+      const result = await supabase.storage.from('offline-maps').download(mapPath)
+      if (result.error || !result.data || result.data.size === 0) throw result.error || new Error('Download fehlgeschlagen.')
+      downloaded = result.data
+    }
+    if (!current()) return
+    if (!completedJob || !coversMap(completedJob, requested)) throw new Error('Kartengrenzen konnten nicht bestätigt werden.')
+    const { min_lat, max_lat, min_lon, max_lon, max_zoom } = completedJob
+    await offlinePackage(trip.id, downloaded, { min_lat, max_lat, min_lon, max_lon, max_zoom })
     if (offlinePreparationPaused || trips.currentTrip?.id !== trip.id) return
     offlineReady.value = true
-    offlineStatus.value = 'Kartenpaket gespeichert (' + (result.data.size / 1048576).toFixed(1) + ' MB). Kartenschriften werden zwischengespeichert …'
+    offlineStatus.value = 'Kartenpaket gespeichert (' + (downloaded.size / 1048576).toFixed(1) + ' MB). Kartenschriften werden zwischengespeichert …'
     const glyphs = await cacheOfflineMapGlyphs()
-    offlineStatus.value = 'Kartenpaket gespeichert (' + (result.data.size / 1048576).toFixed(1) + ' MB). Schriftdateien vorgemerkt: ' + glyphs.stored + '/' + glyphs.total + '.'
+    offlineStatus.value = 'Kartenpaket gespeichert (' + (downloaded.size / 1048576).toFixed(1) + ' MB). Schriftdateien vorgemerkt: ' + glyphs.stored + '/' + glyphs.total + '.'
 
   } catch (e) { offlineError.value = e instanceof Error ? e.message : 'Kartenerstellung fehlgeschlagen.' }
   finally { offlineBusy.value = false }

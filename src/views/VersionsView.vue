@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.9.5 · Dezember 2026', changes: ['Offline-Karten: vorhandene lokale Karte, passende Serverkarte und laufenden Auftrag vor Neuerstellung prüfen; Kartengrenzen und Zoom lokal zusammen mit dem Paket speichern. Bereinigung bleibt separat und zunächst schreibgeschützt.'] },
   { title: 'v3.0.0-beta.9.4.3 · Dezember 2026', changes: ['Geräteübergreifende Synchronisierung gleicht jetzt auch Kartenmarker ab: neue, gelöschte und verschobene Orte; unveränderte Marker bleiben erhalten.', 'Regressionstests für Markerabgleich ergänzt.'] },
   { title: 'v3.0.0-beta.9.4.2 · Dezember 2026', changes: ['Individuelle Verkehrsmittelwahl: veraltete Strecken sofort verwerfen; nur passende Routenergebnisse wiederverwenden. Speicherstatus und Fehler direkt am Auswahlfeld; Regressionstest ergänzt.'] },
   { title: 'v3.0.0-beta.9.4.1 · Dezember 2026', changes: ['Reise-Speicherfehler direkt im Dialog; SQL-Migration zur kontenübergreifenden Duplikatprüfung vorbereitet (separat in Supabase auszuführen).', 'Regressionstest für Streckenabschnitte vom realen Supabase-Client entkoppelt.'] },
