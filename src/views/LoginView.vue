@@ -26,7 +26,7 @@ async function submit(): Promise<void> {
 <template>
   <main class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
-      <p class="auth-card__eyebrow">Travel Planner v3</p>
+      <p class="auth-card__eyebrow">Travel Planner</p>
       <h1>Anmelden</h1>
       <label>
         E-Mail
