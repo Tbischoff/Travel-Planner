@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.9.1 · Dezember 2026', changes: ['Vue-Templates mit ESLint formatiert; überflüssigen Template-Container entfernt. Keine neuen Funktionen.'] },
   { title: 'v3.0.0-beta.9 · Dezember 2026', changes: ['Qualitätssicherung: Worker-Umgebungen korrekt konfiguriert, API- und Offline-Kartentypen präzisiert, leere Fehlerbehandlungen dokumentiert.'] },
   { title: 'v3.0.0-beta.8.6.13 · Dezember 2026', changes: ['Build-Korrektur: reaktiver Drag-and-drop-Status für die integrierten ÖPNV-Streckendetails.'] },
   { title: 'v3.0.0-beta.8.6.12 · Dezember 2026', changes: ['ÖPNV- und Live-Details direkt an den Strecken in Plan und Heute, einschließlich besonderer Start- und Zielabschnitte.', 'Tagesprognose auf Zeitinformationen fokussiert; technische Live-Diagnose aus Oberfläche entfernt.', 'Einheitlicher sichtbarer App-Titel Travel Planner.'] },
@@ -43,11 +44,31 @@ function goBack() { void router.push(route.query.from === 'trip' ? { path: '/tri
 </script>
 <template>
   <main class="versions-page">
-    <button class="back" type="button" @click="goBack">← Zurück</button>
+    <button
+      class="back"
+      type="button"
+      @click="goBack"
+    >
+      ← Zurück
+    </button>
     <h1>Versionsinformationen</h1>
     <p>Aktuell geladene Version: <strong>v{{ appVersion }}</strong></p>
-    <p class="note">Entwicklungshistorie · bisher dokumentierte Meilensteine</p>
-    <section v-for="entry in history" :key="entry.title"><h2>{{ entry.title }}</h2><ul><li v-for="change in entry.changes" :key="change">{{ change }}</li></ul></section>
+    <p class="note">
+      Entwicklungshistorie · bisher dokumentierte Meilensteine
+    </p>
+    <section
+      v-for="entry in history"
+      :key="entry.title"
+    >
+      <h2>{{ entry.title }}</h2><ul>
+        <li
+          v-for="change in entry.changes"
+          :key="change"
+        >
+          {{ change }}
+        </li>
+      </ul>
+    </section>
   </main>
 </template>
 <style scoped>

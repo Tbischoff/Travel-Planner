@@ -214,36 +214,72 @@ function platformText(m:Movement){const value=m.platform||'';if(m.provider==='tf
 function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:providerChoice.value==='db'?'Europe/Berlin':'Europe/London'}).format(new Date(v)):'–'}
 </script>
 <template>
-<div ref="root" class="live-hint" @click.stop>
-<label v-if="!['DE','GB','UK'].includes(countryCode)">Verkehrsanbieter ({{countryCode || 'Reiseland unbekannt'}})<select v-model="manualProvider"><option value="">Bitte auswählen</option><option value="db">Deutschland – DB</option><option value="tfl">London – TfL</option></select></label>
-<small v-if="message" role="status">{{message}}</small>
-<template v-if="visibleRows.length">
-<small v-if="providerChoice==='db'">DB · Zugeordnete Verbindung</small>
-<small v-if="providerChoice==='tfl' && tripPreview !== false">Aktuelle Daten, nicht für den geplanten Reisetag.</small>
-<div v-for="(m,i) in visibleRows" :key="m.id" class="live-prediction" :class="{'live-prediction--next':i===0&&providerChoice==='tfl'}">
- <div class="live-prediction__info">
-  <strong>{{providerChoice==='tfl'?m.line+' · '+m.destination:(m.cancelled?'Halt fällt aus':m.line+' · '+m.destination)}}</strong>
-  <small>{{m.cancelled?'Halt fällt aus':m.expected?clock(m.expected)+' Uhr':'Soll '+clock(m.scheduled)}}<span v-if="m.delayMinutes!==null"> · {{m.delayMinutes>0?'+':''}}{{m.delayMinutes}} Min.</span><span v-if="m.platform"> · {{platformText(m)}}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{m.scheduledPlatform}}</span></small>
-  <small v-if="verifiedIds.includes(m.id)" class="live-verified">✓ Hält in {{connection.to}}<span v-if="tflLineKey(m.lineId||m.line)!==tflLineKey(connection.line)"> · Alternative Linie</span></small>
- </div>
- <strong v-if="providerChoice==='tfl'" class="live-prediction__wait">{{waiting(m)}}</strong>
-</div>
-</template>
-<template v-else-if="providerChoice==='tfl' && activated">
- <small role="status">{{busy?'Neue Live-Daten werden geladen …':autoEnabled?'Keine gültige Prognose. Automatische Aktualisierung bleibt aktiv.':'Keine gültige Prognose. Bitte aktualisieren.'}}</small>
- <div v-if="staleRows.length" class="live-stale">
-  <small>Letzte bekannte Prognosen · nicht mehr aktuell</small>
-  <small v-for="m in staleRows" :key="m.id">{{m.line}} · {{m.destination}} · {{clock(m.expected)}} Uhr</small>
- </div>
-</template>
-<small v-else-if="updated && !message">Keine noch gültigen Prognosen vorhanden.</small>
-<small v-if="updated">Aktualisiert: {{clock(updated)}} Uhr<span v-if="providerChoice==='tfl'"> · Ortszeit London</span><span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
-<div class="live-actions">
-<button type="button" :disabled="busy" @click="load()">{{busy?'Live-Daten werden geladen …':updated||activated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen'}}</button>
-<label v-if="providerChoice==='tfl' && activated" class="live-auto"><input :checked="autoEnabled" type="checkbox" @change="setAuto"> Automatisch alle 30 Sek.</label>
-</div>
-
-</div>
+  <div
+    ref="root"
+    class="live-hint"
+    @click.stop
+  >
+    <label v-if="!['DE','GB','UK'].includes(countryCode)">Verkehrsanbieter ({{ countryCode || 'Reiseland unbekannt' }})<select v-model="manualProvider"><option value="">Bitte auswählen</option><option value="db">Deutschland – DB</option><option value="tfl">London – TfL</option></select></label>
+    <small
+      v-if="message"
+      role="status"
+    >{{ message }}</small>
+    <template v-if="visibleRows.length">
+      <small v-if="providerChoice==='db'">DB · Zugeordnete Verbindung</small>
+      <small v-if="providerChoice==='tfl' && tripPreview !== false">Aktuelle Daten, nicht für den geplanten Reisetag.</small>
+      <div
+        v-for="(m,i) in visibleRows"
+        :key="m.id"
+        class="live-prediction"
+        :class="{'live-prediction--next':i===0&&providerChoice==='tfl'}"
+      >
+        <div class="live-prediction__info">
+          <strong>{{ providerChoice==='tfl'?m.line+' · '+m.destination:(m.cancelled?'Halt fällt aus':m.line+' · '+m.destination) }}</strong>
+          <small>{{ m.cancelled?'Halt fällt aus':m.expected?clock(m.expected)+' Uhr':'Soll '+clock(m.scheduled) }}<span v-if="m.delayMinutes!==null"> · {{ m.delayMinutes>0?'+':'' }}{{ m.delayMinutes }} Min.</span><span v-if="m.platform"> · {{ platformText(m) }}</span><span v-if="m.platform && m.scheduledPlatform && m.platform!==m.scheduledPlatform"> statt {{ m.scheduledPlatform }}</span></small>
+          <small
+            v-if="verifiedIds.includes(m.id)"
+            class="live-verified"
+          >✓ Hält in {{ connection.to }}<span v-if="tflLineKey(m.lineId||m.line)!==tflLineKey(connection.line)"> · Alternative Linie</span></small>
+        </div>
+        <strong
+          v-if="providerChoice==='tfl'"
+          class="live-prediction__wait"
+        >{{ waiting(m) }}</strong>
+      </div>
+    </template>
+    <template v-else-if="providerChoice==='tfl' && activated">
+      <small role="status">{{ busy?'Neue Live-Daten werden geladen …':autoEnabled?'Keine gültige Prognose. Automatische Aktualisierung bleibt aktiv.':'Keine gültige Prognose. Bitte aktualisieren.' }}</small>
+      <div
+        v-if="staleRows.length"
+        class="live-stale"
+      >
+        <small>Letzte bekannte Prognosen · nicht mehr aktuell</small>
+        <small
+          v-for="m in staleRows"
+          :key="m.id"
+        >{{ m.line }} · {{ m.destination }} · {{ clock(m.expected) }} Uhr</small>
+      </div>
+    </template>
+    <small v-else-if="updated && !message">Keine noch gültigen Prognosen vorhanden.</small>
+    <small v-if="updated">Aktualisiert: {{ clock(updated) }} Uhr<span v-if="providerChoice==='tfl'"> · Ortszeit London</span><span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
+    <div class="live-actions">
+      <button
+        type="button"
+        :disabled="busy"
+        @click="load()"
+      >
+        {{ busy?'Live-Daten werden geladen …':updated||activated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen' }}
+      </button>
+      <label
+        v-if="providerChoice==='tfl' && activated"
+        class="live-auto"
+      ><input
+        :checked="autoEnabled"
+        type="checkbox"
+        @change="setAuto"
+      > Automatisch alle 30 Sek.</label>
+    </div>
+  </div>
 </template>
 <style scoped>
 .live-hint{display:grid;gap:6px;margin:6px 0}.live-hint button{font:inherit;font-size:12px;border:1px solid #c9d9d4;background:white;color:#2f625d;border-radius:6px;padding:6px 9px;justify-self:start}.live-hint small{display:block}.live-prediction{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 8px;border-bottom:1px solid #dce5e1}.live-prediction--next{border:1px solid #c9d9d4;border-radius:8px;background:var(--surface,#fff)}.live-prediction__info{min-width:0;flex:1;overflow-wrap:anywhere}.live-prediction__info strong{font-size:.85em}.live-prediction__wait{font-size:1.15em;white-space:nowrap;font-variant-numeric:tabular-nums}.live-prediction--next .live-prediction__wait,.live-verified{color:#2f625d}.live-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.live-auto{font-size:.75rem;display:flex;gap:5px;align-items:center}.live-stale{opacity:.7;padding:6px;border:1px dashed #c9d9d4;border-radius:6px}

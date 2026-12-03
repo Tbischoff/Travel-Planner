@@ -3995,403 +3995,2014 @@ onUnmounted(() => {
 
 <template>
   <main class="trip-workspace">
-    <div v-if="offlineToast" role="status" aria-live="polite" style="position:fixed;top:calc(env(safe-area-inset-top, 0px) + 14px);left:50%;transform:translateX(-50%);z-index:9999;max-width:calc(100vw - 32px);width:max-content;padding:12px 18px;border-radius:12px;background:#163d35;color:#fff;box-shadow:0 6px 22px #0003;text-align:center;font-size:14px;font-weight:600;pointer-events:none">{{ offlineToast }}</div>
-    <header class="trip-header" :class="{ 'trip-header--mobile-hidden': mobilePlacesOpen }">
-      <div><p class="auth-card__eyebrow">Travel Planner · Orte & Karte</p><h1>{{ trips.currentTrip?.name }}</h1><p>{{ trips.currentTrip?.destination }} · {{ places.length }} Orte</p></div>
-      <button type="button" class="trip-header__trips-button" @click="openTripSwitch">↔ Reise wechseln</button>
+    <div
+      v-if="offlineToast"
+      role="status"
+      aria-live="polite"
+      style="position:fixed;top:calc(env(safe-area-inset-top, 0px) + 14px);left:50%;transform:translateX(-50%);z-index:9999;max-width:calc(100vw - 32px);width:max-content;padding:12px 18px;border-radius:12px;background:#163d35;color:#fff;box-shadow:0 6px 22px #0003;text-align:center;font-size:14px;font-weight:600;pointer-events:none"
+    >
+      {{ offlineToast }}
+    </div>
+    <header
+      class="trip-header"
+      :class="{ 'trip-header--mobile-hidden': mobilePlacesOpen }"
+    >
+      <div>
+        <p class="auth-card__eyebrow">
+          Travel Planner · Orte & Karte
+        </p><h1>{{ trips.currentTrip?.name }}</h1><p>{{ trips.currentTrip?.destination }} · {{ places.length }} Orte</p>
+      </div>
+      <button
+        type="button"
+        class="trip-header__trips-button"
+        @click="openTripSwitch"
+      >
+        ↔ Reise wechseln
+      </button>
     </header>
-    <p v-if="error" class="trip-error">{{ error }}</p>
-    <nav class="workspace-tabs" aria-label="Reisebereiche">
-      <button v-for="tab in ([{ id: 'today', name: 'Heute', icon: '➤' }, { id: 'plan', name: 'Plan', icon: '▦' }, { id: 'places', name: 'Orte', icon: '⌖' }, { id: 'tools', name: 'Werkzeuge', icon: '⚙' }] as const)" :key="tab.id" type="button" :class="{ 'workspace-tabs__active': activeTab === tab.id }" @click="openWorkspaceTab(tab.id)"><span aria-hidden="true">{{ tab.icon }}</span>{{ tab.name }}</button>
+    <p
+      v-if="error"
+      class="trip-error"
+    >
+      {{ error }}
+    </p>
+    <nav
+      class="workspace-tabs"
+      aria-label="Reisebereiche"
+    >
+      <button
+        v-for="tab in ([{ id: 'today', name: 'Heute', icon: '➤' }, { id: 'plan', name: 'Plan', icon: '▦' }, { id: 'places', name: 'Orte', icon: '⌖' }, { id: 'tools', name: 'Werkzeuge', icon: '⚙' }] as const)"
+        :key="tab.id"
+        type="button"
+        :class="{ 'workspace-tabs__active': activeTab === tab.id }"
+        @click="openWorkspaceTab(tab.id)"
+      >
+        <span aria-hidden="true">{{ tab.icon }}</span>{{ tab.name }}
+      </button>
     </nav>
-    <section class="trip-map-layout" :class="{ 'trip-map-layout--places-open': mobilePlacesOpen }">
-      <aside class="places-panel" :class="{ 'places-panel--open': mobilePlacesOpen }">
-        <div class="mobile-sheet-handle" aria-hidden="true"></div>
+    <section
+      class="trip-map-layout"
+      :class="{ 'trip-map-layout--places-open': mobilePlacesOpen }"
+    >
+      <aside
+        class="places-panel"
+        :class="{ 'places-panel--open': mobilePlacesOpen }"
+      >
+        <div
+          class="mobile-sheet-handle"
+          aria-hidden="true"
+        />
         <div class="mobile-panel-head">
           <strong>{{ activeTab === 'plan' ? 'Tagesplanung' : activeTab === 'places' ? 'Alle Orte' : activeTab === 'today' ? 'Heute' : 'Werkzeuge' }}</strong>
-          <button type="button" class="mobile-close" @click="mobilePlacesOpen = false">✕</button>
+          <button
+            type="button"
+            class="mobile-close"
+            @click="mobilePlacesOpen = false"
+          >
+            ✕
+          </button>
         </div>
         <template v-if="activeTab === 'places'">
-        <div class="places-panel__heading">
-          <h2>Orte <span class="count-badge">{{ visiblePlaces.length }} / {{ places.length }}</span></h2>
-        </div>
-        <input v-model="searchQuery" class="place-search" type="search" placeholder="Orte durchsuchen …">
-        <div class="places-panel__toolbar">
-          <button type="button" class="place-add-button" @click="openAddPlace">＋ Ort hinzufügen</button>
-          <button type="button" class="place-sort-button" :class="{ 'place-sort-button--active': sortByDistance }" @click="sortByDistance = !sortByDistance">{{ sortByDistance ? 'A–Z Alphabetisch sortieren' : '📍 Nach Entfernung sortieren' }}</button>
-          <select v-model="selectedCategory" aria-label="Kategorie filtern">
-            <option value="all">Alle Kategorien</option>
-            <option v-for="category in categories" :key="category" :value="category">{{ label(category) }}</option>
-          </select>
-          <label><input type="checkbox" v-model="unvisitedOnly" /> Nur unbesuchte Orte</label>
-          <label><input type="checkbox" v-model="localOnly" /> Nur lokale Tipps</label>
-        </div>
+          <div class="places-panel__heading">
+            <h2>Orte <span class="count-badge">{{ visiblePlaces.length }} / {{ places.length }}</span></h2>
+          </div>
+          <input
+            v-model="searchQuery"
+            class="place-search"
+            type="search"
+            placeholder="Orte durchsuchen …"
+          >
+          <div class="places-panel__toolbar">
+            <button
+              type="button"
+              class="place-add-button"
+              @click="openAddPlace"
+            >
+              ＋ Ort hinzufügen
+            </button>
+            <button
+              type="button"
+              class="place-sort-button"
+              :class="{ 'place-sort-button--active': sortByDistance }"
+              @click="sortByDistance = !sortByDistance"
+            >
+              {{ sortByDistance ? 'A–Z Alphabetisch sortieren' : '📍 Nach Entfernung sortieren' }}
+            </button>
+            <select
+              v-model="selectedCategory"
+              aria-label="Kategorie filtern"
+            >
+              <option value="all">
+                Alle Kategorien
+              </option>
+              <option
+                v-for="category in categories"
+                :key="category"
+                :value="category"
+              >
+                {{ label(category) }}
+              </option>
+            </select>
+            <label><input
+              v-model="unvisitedOnly"
+              type="checkbox"
+            > Nur unbesuchte Orte</label>
+            <label><input
+              v-model="localOnly"
+              type="checkbox"
+            > Nur lokale Tipps</label>
+          </div>
 
-        <p v-if="loading">Orte werden geladen …</p>
-        <p v-else-if="!visiblePlaces.length" class="muted">Keine Orte gefunden.</p>
-        <button v-for="place in visiblePlaces" :key="place.id" class="place-row" type="button" @click="openPlace(place, true); mobilePlacesOpen = false"><span class="place-row__content"><span class="place-row__title"><strong>{{ place.name }}</strong><span v-if="place.visited" class="badge">Besucht</span></span><small class="place-row__meta">{{ label(place.category || 'other') }} · {{ place.planned_day || 'Noch offen' }}</small></span></button>
+          <p v-if="loading">
+            Orte werden geladen …
+          </p>
+          <p
+            v-else-if="!visiblePlaces.length"
+            class="muted"
+          >
+            Keine Orte gefunden.
+          </p>
+          <button
+            v-for="place in visiblePlaces"
+            :key="place.id"
+            class="place-row"
+            type="button"
+            @click="openPlace(place, true); mobilePlacesOpen = false"
+          >
+            <span class="place-row__content"><span class="place-row__title"><strong>{{ place.name }}</strong><span
+              v-if="place.visited"
+              class="badge"
+            >Besucht</span></span><small class="place-row__meta">{{ label(place.category || 'other') }} · {{ place.planned_day || 'Noch offen' }}</small></span>
+          </button>
         </template>
         <template v-if="activeTab === 'plan' || activeTab === 'today'">
-          <section v-if="selectedDayRecord" class="day-weather" aria-label="Wettervorhersage für den Reisetag">
+          <section
+            v-if="selectedDayRecord"
+            class="day-weather"
+            aria-label="Wettervorhersage für den Reisetag"
+          >
             <strong>Wetter am Reisetag</strong>
-            <p v-if="weatherLoading" class="muted">Wetter wird geladen …</p>
-            <p v-else-if="selectedDayWeather" class="day-weather__details"><span aria-hidden="true">{{ selectedDayWeather.icon }}</span> {{ selectedDayWeather.min ?? '–' }}–{{ selectedDayWeather.max ?? '–' }} °C · Regenwahrscheinlichkeit bis {{ selectedDayWeather.rain ?? '–' }} %</p>
-            <p v-else class="muted">{{ weatherError || 'Für diesen Reisetag liegt noch keine Vorhersage vor (maximal 16 Tage im Voraus).' }}</p>
+            <p
+              v-if="weatherLoading"
+              class="muted"
+            >
+              Wetter wird geladen …
+            </p>
+            <p
+              v-else-if="selectedDayWeather"
+              class="day-weather__details"
+            >
+              <span aria-hidden="true">{{ selectedDayWeather.icon }}</span> {{ selectedDayWeather.min ?? '–' }}–{{ selectedDayWeather.max ?? '–' }} °C · Regenwahrscheinlichkeit bis {{ selectedDayWeather.rain ?? '–' }} %
+            </p>
+            <p
+              v-else
+              class="muted"
+            >
+              {{ weatherError || 'Für diesen Reisetag liegt noch keine Vorhersage vor (maximal 16 Tage im Voraus).' }}
+            </p>
           </section>
 
-          <section v-if="activeTab === 'today' && todayIsTripDay && !todayPreview" class="today-nearby" aria-label="In meiner Nähe">
-            <div class="today-nearby__heading"><strong>📍 In meiner Nähe</strong><span>Spontane Optionen rund um deinen Standort</span></div>
+          <section
+            v-if="activeTab === 'today' && todayIsTripDay && !todayPreview"
+            class="today-nearby"
+            aria-label="In meiner Nähe"
+          >
+            <div class="today-nearby__heading">
+              <strong>📍 In meiner Nähe</strong><span>Spontane Optionen rund um deinen Standort</span>
+            </div>
             <template v-if="!userLocation">
-              <p class="muted">Aktiviere deinen Standort, um nahe Orte zu entdecken.</p>
-              <button type="button" @click="requestUserLocation()">📍 Standort verwenden</button>
-              <p v-if="locationStatus" class="muted">{{ locationStatus }}</p>
+              <p class="muted">
+                Aktiviere deinen Standort, um nahe Orte zu entdecken.
+              </p>
+              <button
+                type="button"
+                @click="requestUserLocation()"
+              >
+                📍 Standort verwenden
+              </button>
+              <p
+                v-if="locationStatus"
+                class="muted"
+              >
+                {{ locationStatus }}
+              </p>
             </template>
             <template v-else-if="nearbySuggestions.length">
-              <button v-for="item in nearbySuggestions" :key="item.place.id" type="button" class="today-nearby__item" @click="openNearbySuggestion(item.place)">
+              <button
+                v-for="item in nearbySuggestions"
+                :key="item.place.id"
+                type="button"
+                class="today-nearby__item"
+                @click="openNearbySuggestion(item.place)"
+              >
                 <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Heute geplant' : 'Spontane Option' }}</small></span>
                 <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
               </button>
             </template>
-            <p v-else class="muted">Keine unbesuchten Orte im Umkreis von 5 km verfügbar.</p>
+            <p
+              v-else
+              class="muted"
+            >
+              Keine unbesuchten Orte im Umkreis von 5 km verfügbar.
+            </p>
           </section>
 
-          <div v-if="activeTab === 'plan'" class="places-panel__toolbar">
-          <select v-model="selectedDay" aria-label="Orte nach Reisetag filtern">
-            <option value="unplanned">Noch offen</option>
-            <option v-for="day in tripDays" :key="day.id" :value="day.day_date">{{ new Date(day.day_date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</option>
-          </select>
-        </div>
-        <div v-if="activeTab === 'today' && todayIsTripDay" class="today-day-navigation" aria-label="Reisetag wechseln"><button type="button" aria-label="Vorheriger Reisetag" title="Vorheriger Reisetag" :disabled="todayDayIndex <= 0" @click="moveTodayDay(-1)">‹</button><div><strong>Tag {{ todayDayIndex + 1 }} von {{ orderedTripDays.length }}</strong><span>{{ new Date(selectedDay + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) }}</span></div><button type="button" aria-label="Nächster Reisetag" title="Nächster Reisetag" :disabled="todayDayIndex < 0 || todayDayIndex >= orderedTripDays.length - 1" @click="moveTodayDay(1)">›</button></div>
-        <div v-if="activeTab === 'today' && todayIsTripDay" class="today-route-controls">
-          <button type="button" class="place-add-button" :aria-pressed="routeVisible" :disabled="routeBusy || (!routeVisible && !remainingDayStops.length)" @click="toggleWalkingRoute">{{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}</button>
-          <small class="muted">Verkehrsmittel: {{ routeMode === 'auto' ? '✨ Kombi' : routeMode === 'walking' ? '🚶 Fuß' : '🚇 ÖPNV' }} · Auswahl aus Plan</small>
-          <p v-if="routeVisible && offlineVisible && offlineRouteNotice" class="muted" role="status">{{ offlineRouteNotice }}</p>
-          <p v-if="routeVisible && routeSummary && !offlineVisible" class="muted">{{ routeSummary }}</p>
-          <p v-if="routeVisible && routeError" class="trip-error" role="alert">{{ routeError }}</p>
-        </div>
-        <section v-if="activeTab === 'today' && todayIsTripDay && navigationState !== 'idle'" class="today-navigation-v3" aria-label="Tagesnavigation">
-          <strong>🧭 Tagesnavigation</strong>
-          <template>
-            <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span></p>
-            <p v-if="navigationTarget">Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ dayStops.length }})</p><p v-if="navigationDistance !== null && navigationDuration !== null">🧭 {{ navigationManeuverDistance === null ? '' : legDistance(navigationManeuverDistance) + ' bis zum Manöver · ' }}{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} verbleibend · {{ legDuration(navigationRemainingDuration ?? navigationDuration) }} · Ankunft ca. {{ new Date(Date.now() + (navigationRemainingDuration ?? navigationDuration)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</p><p v-if="navigationRouting" class="muted">Route zum nächsten Ziel wird berechnet …</p><div v-if="navigationArrived" class="today-navigation-v3__arrival" role="status"><strong>📍 Ziel erreicht!</strong><p>{{ navigationTarget?.name }} ist erreicht.</p><button type="button" @click="confirmNavigationArrivalV3">{{ navigationTargetIndex >= dayStops.length - 1 ? 'Navigation abschließen' : 'Weiter zum nächsten Stopp →' }}</button></div>
-          </template>
-          <div class="today-navigation-v3__actions">
-            <button v-if="navigationState === 'active'" type="button" @click="pauseDayNavigationV3">⏸ Pausieren</button>
-            <button v-if="navigationState === 'paused'" type="button" @click="resumeDayNavigationV3">▶ Fortsetzen</button>
-            <button type="button" :disabled="navigationTargetIndex >= dayStops.length - 1" @click="nextNavigationStopV3">Nächster Stopp →</button>
-            <button type="button" @click="stopDayNavigationV3">■ Beenden</button>
+          <div
+            v-if="activeTab === 'plan'"
+            class="places-panel__toolbar"
+          >
+            <select
+              v-model="selectedDay"
+              aria-label="Orte nach Reisetag filtern"
+            >
+              <option value="unplanned">
+                Noch offen
+              </option>
+              <option
+                v-for="day in tripDays"
+                :key="day.id"
+                :value="day.day_date"
+              >
+                {{ new Date(day.day_date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}
+              </option>
+            </select>
           </div>
-          <p v-if="navigationMessage" class="trip-error" role="status">{{ navigationMessage }}</p>
-        </section>
-        <section v-if="activeTab === 'today' && todayIsTripDay" class="today-companion" aria-label="Tagesbegleiter">
-          <div class="today-what-now-card">
-            <div class="today-companion__head"><div><strong>Was jetzt?</strong><small>{{ todayPreview ? 'Vorschau auf den Reisetag' : 'Situative Empfehlung aus deinem Tagesplan' }}</small></div><span v-if="todayNextStop?.start_time">🕒 {{ todayNextStop.start_time.slice(0, 5) }}<template v-if="todayNextStop.end_time">–{{ todayNextStop.end_time.slice(0, 5) }}</template></span></div>
-            <template v-if="todayNextStop">
-              <div class="today-what-now-status" :class="'today-what-now-status--' + todayRecommendation.tone">{{ todayRecommendation.status }}</div>
-              <button type="button" class="today-companion__next" @click="focusTodayStop(todayNextStop)">
-                <span class="today-companion__next-icon">{{ todayNextStop.activity ? '🎟️' : '📍' }}</span>
-                <span class="today-companion__next-info"><strong>{{ todayNextStop.name }}</strong><small>{{ todayNextStop.place ? label(todayNextStop.place.category || 'other') : 'Aktivität' }}<template v-if="todayStopDistance(todayNextStop)"> · 📍 {{ todayStopDistance(todayNextStop) }} entfernt</template></small><small v-if="stopWeather(todayNextStop)">{{ stopWeather(todayNextStop)?.icon }} {{ stopWeather(todayNextStop)?.temp }} °C · Regen {{ stopWeather(todayNextStop)?.rain ?? '–' }} %</small></span><span aria-hidden="true">›</span>
-              </button>
-              <div v-if="todayNextStop.place" class="today-what-now-status">{{ todayOpeningLabel }}</div><div v-if="todayTravelHint" class="muted">{{ todayTravelHint }}</div><div v-if="todayAdvice" class="today-day-check__item">{{ todayAdvice }}</div><div class="today-companion__actions"><button type="button" class="today-companion__navigate" v-if="navigationState === 'idle'" @click="startDayNavigationV3(todayNextStop.id)">🧭 Navigation starten</button><button type="button" @click="focusTodayStop(todayNextStop)">🗺️ Auf Karte</button></div>
-              <button v-if="todayNextStop.place" type="button" class="today-companion__complete" :disabled="visitedUpdating.includes(todayNextStop.place.id)" @click="toggleTodayVisited(todayNextStop.place)">✓ Als besucht markieren</button>
-              <small v-if="!userLocation" class="today-companion__location-hint">📍 Standort aktivieren, um die Entfernung zum nächsten Ziel zu sehen.</small>
-            </template>
-            <p v-else class="muted">✓ Für heute sind keine offenen Programmpunkte mehr vorhanden.</p>
-          </div>
-          <div class="today-day-check" :class="'today-day-check--' + todayFeasibility.status" role="status"><strong>⏱ Tagesplanung · {{ todayFeasibility.headline }}</strong><span>{{ todayFeasibility.detail }}</span><span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min.</span><div v-if="todayConflictDetails.length" class="today-day-check__details"><div v-for="item in todayConflictDetails" :key="item.key" class="today-day-check__item" :class="'today-day-check__item--' + item.kind"><strong>{{ item.kind === 'conflict' ? '⚠️ Konflikt' : item.kind === 'tight' ? '◷ Knapp' : 'ℹ️ Noch ungeprüft' }}: {{ item.title }}</strong><span>{{ item.explanation }}</span><small>{{ item.suggestion }}</small></div></div><button type="button" @click="openTodayPlan">Zeitplanung anpassen →</button></div>
-          <div class="today-progress-card">
-            <div class="today-companion__head"><strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span></div>
-            <progress class="today-progress-card__bar" :value="todayProgressPercent" max="100"></progress>
-            <div class="today-companion__timeline">
-              <AgendaRouteLeg v-if="routeAgendaStops.length > 1 && !routeAgendaStops[0]?.stop" v-bind="agendaLegProps(0)" @retry="reloadAgendaTransitLeg(0)" />
-              <template v-for="stop in dayStops" :key="stop.id"><div class="today-companion__item" :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }">
-                <button v-if="stop.place" type="button" class="today-companion__check" :disabled="visitedUpdating.includes(stop.place.id)" :aria-label="stop.place?.visited ? stop.name + ' als offen markieren' : stop.name + ' als besucht markieren'" @click="stop.place && toggleTodayVisited(stop.place)">{{ stop.place?.visited ? '✓' : '○' }}</button><span v-else class="today-companion__check" aria-label="Aktivität">🎟️</span>
-                <button type="button" class="today-companion__stop" @click="focusTodayStop(stop)"><span class="today-companion__time">{{ stop.start_time ? stop.start_time.slice(0, 5) : 'offen' }}<template v-if="stop.end_time">–{{ stop.end_time.slice(0, 5) }}</template></span><span class="today-companion__name">{{ stop.name }}</span></button>
-              </div>
-              <AgendaRouteLeg v-if="agendaIndexFromStop(stop.id) >= 0" :key="stop.id + '-leg'" v-bind="agendaLegProps(agendaIndexFromStop(stop.id))" class="today-inline-leg" @retry="reloadAgendaTransitLeg(agendaIndexFromStop(stop.id))" />
-              </template>
-            </div>
-            <button type="button" class="today-companion__open-plan" @click="openTodayPlan">☷ Tagesplan öffnen</button>
-          </div>
-        </section>
-        <button v-if="trips.canEditContent && activeTab === 'plan'" type="button" class="place-add-button" @click="openActivityDialog()">＋ Aktivität hinzufügen</button>
-        <div v-if="selectedDayRecord && activeTab === 'plan'" ref="dayPlanList" class="day-plan-preview"><strong>{{ new Date(selectedDay + "T12:00:00").toLocaleDateString("de-DE", { weekday:"long", day:"2-digit", month:"long" }) }}</strong><p v-if="!dayStops.length" class="muted">Noch keine Stopps geplant.</p><AgendaRouteLeg v-if="routeAgendaStops.length > 1 && !routeAgendaStops[0]?.stop" v-bind="agendaLegProps(0)" @retry="reloadAgendaTransitLeg(0)" /><template v-for="(stop, index) in renderedDayStops" :key="stop.id"><div class="day-plan-stop" :class="{ 'day-plan-stop--dragging': stopDrag?.sourceId === stop.id }" :data-day-stop-id="stop.id"><span class="day-plan-stop__handle" aria-label="Stopp verschieben" @pointerdown="onStopPointerDown($event, stop.id)" @pointermove="onStopPointerMove" @pointerup="onStopPointerEnd($event)" @pointercancel="onStopPointerEnd($event, true)">⠿</span><button type="button" class="day-plan-stop__place" @click="stop.activity ? focusActivity(stop.activity) : (stop.place && focusDayPlace(stop.place)); mobilePlacesOpen = false"><span>{{ index + 1 }}.</span><span>{{ stop.kind === "activity" ? "🎟️ " : "" }}{{ stop.name }}<small v-if="stop.start_time || stop.end_time">{{ stop.start_time || "–" }} – {{ stop.end_time || "–" }}</small><small v-if="stopWeather(stop)" class="stop-weather">{{ stopWeather(stop)?.icon }} {{ stopWeather(stop)?.temp ?? '–' }} °C · Regen {{ stopWeather(stop)?.rain ?? '–' }} % <span class="stop-weather__detail">· gefühlt {{ stopWeather(stop)?.feels ?? '–' }} °C · Wind {{ stopWeather(stop)?.wind ?? '–' }} km/h</span></small></span></button><button v-if="stop.activity && trips.canEditContent" type="button" class="day-plan-stop__edit" title="Aktivität bearbeiten" aria-label="Aktivität bearbeiten" @click="openActivityDialog(stop.activity)">✎</button></div><div v-if="index < renderedDayStops.length - 1" class="day-plan-stop__mobility"><span>Verkehrsmittel zum nächsten Stopp</span><select :value="stopTravelMode(renderedDayStops[index + 1].id)" :disabled="!trips.canEditContent" :aria-label="'Verkehrsmittel von ' + stop.name + ' nach ' + renderedDayStops[index + 1].name" @change="setStopTravelMode(renderedDayStops[index + 1].id, ($event.target as HTMLSelectElement).value as StopTravelMode)"><option value="auto">✨ Automatisch</option><option value="walk">🚶 Zu Fuß</option><option value="transit">🚆 ÖPNV</option><option value="car">🚗 Auto</option></select><div v-if="independentLeg(renderedDayStops[index + 1].id) && (independentLeg(renderedDayStops[index + 1].id)?.mode !== 'transit' || dragOrder !== null || agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) < 0)" class="day-plan-leg-info"><span>{{ independentLeg(renderedDayStops[index + 1].id)?.mode === 'driving' ? '🚗' : independentLeg(renderedDayStops[index + 1].id)?.mode === 'transit' ? '🚇' : '🚶' }}</span><span><strong>{{ legDuration(independentLeg(renderedDayStops[index + 1].id)!.durationMillis) }}</strong><small>{{ legDistance(independentLeg(renderedDayStops[index + 1].id)!.distanceMeters) }} · {{ independentLeg(renderedDayStops[index + 1].id)?.mode === 'driving' ? 'Auto' : independentLeg(renderedDayStops[index + 1].id)?.mode === 'transit' ? 'ÖPNV' : 'Fußweg' }}</small></span></div><small v-else-if="!independentLeg(renderedDayStops[index + 1].id)" class="day-plan-leg-hint">{{ independentLegBusy ? 'Verbindung wird berechnet …' : independentLegErrors[renderedDayStops[index + 1].id] || 'Offline · keine berechnete Verbindung verfügbar' }}</small><AgendaRouteLeg v-if="index < renderedDayStops.length - 1 && dragOrder === null && agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) >= 0 && agendaLegMetric(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))?.mode === 'transit'" v-bind="agendaLegProps(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))" class="day-plan-inline-transit" @retry="reloadAgendaTransitLeg(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))" /><small v-if="independentLegComparison(renderedDayStops[index + 1].id)" class="day-plan-leg-comparison">{{ independentLegComparison(renderedDayStops[index + 1].id) }}</small></div></template><AgendaRouteLeg v-if="routeAgendaStops.length > 1 && !routeAgendaStops[routeAgendaStops.length - 1]?.stop && routeAgendaStops[routeAgendaStops.length - 2]?.stop" v-bind="agendaLegProps(routeAgendaStops.length - 2)" @retry="reloadAgendaTransitLeg(routeAgendaStops.length - 2)" /><p v-if="dayPlanError" class="trip-error">{{ dayPlanError }}</p></div>
-        <div v-if="activeTab === 'plan' && selectedDayRecord" class="today-route-controls"><strong>🗺️ Tagesroute planen</strong><div class="today-mobility-picker" role="group" aria-label="Verkehrsmittel"><button type="button" :class="{ 'today-mobility-picker__active': routeMode === 'auto' }" :aria-pressed="routeMode === 'auto'" @click="routeMode = 'auto'" title="Automatische Kombination aus Fußweg und ÖPNV">✨ Kombi</button><button type="button" :class="{ 'today-mobility-picker__active': routeMode === 'walking' }" :aria-pressed="routeMode === 'walking'" @click="routeMode = 'walking'">🚶 Fuß</button><button type="button" :class="{ 'today-mobility-picker__active': routeMode === 'transit' }" :aria-pressed="routeMode === 'transit'" @click="routeMode = 'transit'">🚇 ÖPNV</button></div><label for="today-route-start">Startpunkt</label><select id="today-route-start" :value="routeStart === 'place' ? 'place:' + selectedDayRecord?.start_place_id : routeStart" :disabled="anchorSaving || !trips.canEditContent || offlineVisible" @change="changeAnchor('start', ($event.target as HTMLSelectElement).value)"><option value="location">Aktueller Standort</option><option value="first">Erster Stopp</option><option value="hotel">Unterkunft</option><optgroup label="Gespeicherte Orte"><option v-for="p in anchorPlaces" :key="p.id" :value="'place:' + p.id">{{ p.name }}</option></optgroup></select><label for="today-route-end">Endpunkt</label><select id="today-route-end" :value="routeEnd === 'place' ? 'place:' + selectedDayRecord?.end_place_id : routeEnd" :disabled="anchorSaving || !trips.canEditContent || offlineVisible" @change="changeAnchor('end', ($event.target as HTMLSelectElement).value)"><option value="location">Aktueller Ort</option><option value="hotel">Unterkunft</option><option value="last">Letzter geplanter Stopp</option><optgroup label="Gespeicherte Orte"><option v-for="p in anchorPlaces" :key="p.id" :value="'place:' + p.id">{{ p.name }}</option></optgroup></select><p v-if="anchorError" class="trip-error" role="alert">{{ anchorError }}</p><button type="button" class="place-add-button" :disabled="routeBusy || anchorSaving" @click="toggleWalkingRoute">{{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Route ausblenden' : routeMode === 'auto' ? 'Automatische Route anzeigen' : routeMode === 'transit' ? 'ÖPNV-Route anzeigen' : 'Fußroute anzeigen' }}</button><p v-if="offlineVisible && offlineRouteNotice" class="muted" role="status">{{ offlineRouteNotice }}</p><p v-if="routeSummary && !offlineVisible" class="muted">{{ routeSummary }}</p><div v-if="routeMode !== 'walking' && transitMetrics.some(metric => metric.mode === 'transit')" class="today-transit-refresh"><button type="button" :disabled="transitRefreshBusy || routeBusy" @click="refreshTransitConnections">{{ transitRefreshBusy ? 'Aktualisiere …' : '↻ ÖPNV aktualisieren' }}</button><small v-if="transitLastUpdated">Zuletzt abgefragt: {{ transitLastUpdated.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</small><small v-if="transitRefreshNotice" role="status">{{ transitRefreshNotice }}</small></div><p v-if="routeError" class="trip-error" role="alert">{{ routeError }}</p></div>
-
-
-
-        <details v-if="selectedDayRecord && (activeTab === 'plan' || activeTab === 'today')" class="day-plan-preview today-route-details"><summary>⏱ Tagesprognose und Zeitpuffer</summary>
-          <strong>{{ new Date(selectedDay + "T12:00:00").toLocaleDateString("de-DE", { weekday:"long", day:"2-digit", month:"long" }) }}</strong>
-          <section class="today-feasibility" :class="'today-feasibility--' + todayFeasibility.status" aria-label="Zeitprognose des Tages">
-            <strong>⏱ Tagesprognose · {{ todayFeasibility.headline }}</strong>
-            <span>{{ todayFeasibility.detail }}</span>
-            <label class="today-feasibility__reserve">Sicherheitsreserve je Übergang <select v-model.number="todaySafetyMinutes" aria-label="Sicherheitsreserve pro Übergang"><option :value="0">0 Min.</option><option :value="5">5 Min.</option><option :value="10">10 Min.</option><option :value="15">15 Min.</option><option :value="20">20 Min.</option></select></label>
-            <span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min. · Durchschnitt: {{ todayFeasibility.averageBuffer }} Min.</span>
-            <small v-if="offlineVisible">Offline-Prognose: {{ offlineForecastEstimated ? 'Geschätzte Fußwegzeiten (Luftlinie mit Umwegfaktor), keine exakten Routingzeiten.' : 'Gespeicherte Fahrzeiten, keine Live-Verkehrsdaten.' }}</small><small>Berechnung aus geplanten Zeiten und Routenfahrzeiten. Die Reserve ist ein frei gewählter Zuschlag für Unvorhergesehenes, keine Live-Verspätungsprognose. Fehlende Zeitangaben bleiben ungeprüft.</small>
-          </section>
-          <p v-if="!dayStops.length" class="muted">Noch keine Stopps geplant.</p>
-          <template v-for="(entry, index) in routeAgendaStops" :key="entry.key">
-            <div class="day-plan-stop">
-              <span>{{ entry.stop?.place?.visited ? '✓' : index + 1 + '.' }}</span>
-              <button v-if="entry.stop" type="button" class="day-plan-stop__place" @click="focusTodayStop(entry.stop)"><span>{{ entry.stop.kind === 'activity' ? '🎟️ ' : '' }}{{ entry.name }}<small v-if="entry.stop.start_time || entry.stop.end_time">{{ entry.stop.start_time || '–' }} – {{ entry.stop.end_time || '–' }}</small><small v-if="stopWeather(entry.stop)" class="stop-weather">{{ stopWeather(entry.stop)?.icon }} {{ stopWeather(entry.stop)?.temp ?? '–' }} °C · Regen {{ stopWeather(entry.stop)?.rain ?? '–' }} % <span class="stop-weather__detail">· gefühlt {{ stopWeather(entry.stop)?.feels ?? '–' }} °C · Wind {{ stopWeather(entry.stop)?.wind ?? '–' }} km/h</span></small><small v-if="entry.stop.start_time && !todayScheduleForecast[entry.stop.id] && index > 0 && transitMetrics[index - 1]" class="today-stop-forecast today-stop-forecast--unknown">Späteste Abfahrt am vorherigen Stopp: {{ new Date((dayScheduleTimestamp(entry.stop.start_time) || 0) - transitMetrics[index - 1].durationMillis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr · tatsächliche Ankunft noch offen</small><small v-if="todayScheduleForecast[entry.stop.id]" class="today-stop-forecast" :class="{ 'today-stop-forecast--late': todayScheduleForecast[entry.stop.id].deltaMinutes > 2 }">Prognose {{ todayScheduleForecast[entry.stop.id].arrival }} Uhr · {{ todayScheduleForecast[entry.stop.id].deltaMinutes > 2 ? todayScheduleForecast[entry.stop.id].deltaMinutes + ' Min. später' : todayScheduleForecast[entry.stop.id].deltaMinutes < -2 ? Math.abs(todayScheduleForecast[entry.stop.id].deltaMinutes) + ' Min. Puffer' : 'im Zeitplan' }}</small></span></button>
-              <span v-else class="day-plan-stop__place">{{ entry.name }}</span>
-              <button v-if="entry.stop?.place" type="button" class="today-visited-toggle" :class="{ 'today-visited-toggle--active': entry.stop.place.visited }" :disabled="visitedUpdating.includes(entry.stop.place.id)" :aria-pressed="Boolean(entry.stop.place.visited)" :aria-label="entry.stop.place.visited ? entry.name + ' als nicht besucht markieren' : entry.name + ' als besucht markieren'" @click.stop="toggleTodayVisited(entry.stop.place)">{{ entry.stop.place.visited ? '✓ Besucht' : '○ Besucht?' }}</button>
-            </div>
-            <div v-if="todayLegBuffers[index]" class="today-leg-buffer" :class="'today-leg-buffer--' + todayLegBuffers[index].kind" role="status">
-              <span>{{ todayLegBuffers[index].kind === 'conflict' ? '⚠' : todayLegBuffers[index].kind === 'tight' ? '◷' : todayLegBuffers[index].kind === 'ok' ? '✓' : 'ℹ' }} {{ todayLegBuffers[index].text }}</span>
-              <small v-if="todayLegBuffers[index].recommendation" class="today-leg-buffer__recommendation">{{ todayLegBuffers[index].recommendation }}</small>
-            </div>
-            
-          </template>
-        </details>
-        <p v-if="loading">Orte werden geladen …</p>
-        <p v-else-if="activeTab === 'today' && !selectedDayRecord" class="muted">Für diese Reise sind noch keine Reisetage angelegt.</p>
-        <p v-else-if="activeTab === 'plan' && !selectedDayRecord && !visiblePlaces.length" class="muted">Keine Orte in dieser Auswahl.</p>
-        <button v-for="place in (activeTab === 'today' || selectedDayRecord ? [] : visiblePlaces)" :key="place.id" class="place-row" :class="{ 'place-row--active': selectedPlaceId === place.id }" type="button" @click="openPlace(place, true); mobilePlacesOpen = false">
-          <span class="place-row__content">
-            <span class="place-row__title"><strong>{{ place.name }}</strong><span v-if="place.visited" class="badge">Besucht</span></span>
-            <small class="place-row__meta">{{ label(place.category || 'other') }}<template v-if="place.address"> · {{ place.address }}</template></small>
-            <small v-if="place.note" class="place-row__note">{{ place.note }}</small>
-          </span>
-        </button>
-          <template v-if="activeTab === 'plan'">
-          <section class="try-panel" aria-label="Probierliste">
-            <button type="button" class="try-panel__toggle" :aria-expanded="tryListExpanded" aria-controls="try-list-content" @click="tryListExpanded = !tryListExpanded">
-              <span><strong>🍴 In {{ trips.currentTrip?.destination || 'der Reise' }} probieren</strong><small>{{ tryCompletedCount }} von {{ tryItems.length }} probiert</small></span>
-              <span aria-hidden="true">{{ tryListExpanded ? '⌃' : '⌄' }}</span>
+          <div
+            v-if="activeTab === 'today' && todayIsTripDay"
+            class="today-day-navigation"
+            aria-label="Reisetag wechseln"
+          >
+            <button
+              type="button"
+              aria-label="Vorheriger Reisetag"
+              title="Vorheriger Reisetag"
+              :disabled="todayDayIndex <= 0"
+              @click="moveTodayDay(-1)"
+            >
+              ‹
+            </button><div><strong>Tag {{ todayDayIndex + 1 }} von {{ orderedTripDays.length }}</strong><span>{{ new Date(selectedDay + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) }}</span></div><button
+              type="button"
+              aria-label="Nächster Reisetag"
+              title="Nächster Reisetag"
+              :disabled="todayDayIndex < 0 || todayDayIndex >= orderedTripDays.length - 1"
+              @click="moveTodayDay(1)"
+            >
+              ›
             </button>
-            <div v-if="tryListExpanded" id="try-list-content" class="try-panel__content">
-              <button v-if="trips.canEditContent" type="button" class="try-panel__add" @click="editTryItem()">＋ Hinzufügen</button>
-            <progress :value="tryCompletedCount" :max="Math.max(1, tryItems.length)" class="try-panel__progress"></progress>
-            <p v-if="tryLoading" class="muted">Probierliste wird geladen …</p>
-            <p v-else-if="!tryItems.length" class="muted">Noch nichts vorgemerkt.</p>
-            <div v-for="item in tryItems" :key="item.id" class="try-panel__row">
-              <input type="checkbox" :checked="item.tried" :disabled="!trips.canEditContent" :aria-label="item.name + ' probiert'" @change="setTryItemTried(item, ($event.target as HTMLInputElement).checked)">
-              <div class="try-panel__details"><strong :class="{ 'try-panel__done': item.tried }">{{ item.name }}</strong><small>{{ item.category === 'drink' ? '🥤 Getränk' : item.category === 'other' ? '✨ Sonstiges' : '🍴 Essen' }}</small><small v-if="item.note">{{ item.note }}</small></div>
-              <button v-if="trips.canEditContent" type="button" aria-label="Eintrag bearbeiten" @click="editTryItem(item)">✎</button>
+          </div>
+          <div
+            v-if="activeTab === 'today' && todayIsTripDay"
+            class="today-route-controls"
+          >
+            <button
+              type="button"
+              class="place-add-button"
+              :aria-pressed="routeVisible"
+              :disabled="routeBusy || (!routeVisible && !remainingDayStops.length)"
+              @click="toggleWalkingRoute"
+            >
+              {{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}
+            </button>
+            <small class="muted">Verkehrsmittel: {{ routeMode === 'auto' ? '✨ Kombi' : routeMode === 'walking' ? '🚶 Fuß' : '🚇 ÖPNV' }} · Auswahl aus Plan</small>
+            <p
+              v-if="routeVisible && offlineVisible && offlineRouteNotice"
+              class="muted"
+              role="status"
+            >
+              {{ offlineRouteNotice }}
+            </p>
+            <p
+              v-if="routeVisible && routeSummary && !offlineVisible"
+              class="muted"
+            >
+              {{ routeSummary }}
+            </p>
+            <p
+              v-if="routeVisible && routeError"
+              class="trip-error"
+              role="alert"
+            >
+              {{ routeError }}
+            </p>
+          </div>
+          <section
+            v-if="activeTab === 'today' && todayIsTripDay && navigationState !== 'idle'"
+            class="today-navigation-v3"
+            aria-label="Tagesnavigation"
+          >
+            <strong>🧭 Tagesnavigation</strong>
+            <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span></p>
+            <p v-if="navigationTarget">
+              Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ dayStops.length }})
+            </p><p v-if="navigationDistance !== null && navigationDuration !== null">
+              🧭 {{ navigationManeuverDistance === null ? '' : legDistance(navigationManeuverDistance) + ' bis zum Manöver · ' }}{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} verbleibend · {{ legDuration(navigationRemainingDuration ?? navigationDuration) }} · Ankunft ca. {{ new Date(Date.now() + (navigationRemainingDuration ?? navigationDuration)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr
+            </p><p
+              v-if="navigationRouting"
+              class="muted"
+            >
+              Route zum nächsten Ziel wird berechnet …
+            </p><div
+              v-if="navigationArrived"
+              class="today-navigation-v3__arrival"
+              role="status"
+            >
+              <strong>📍 Ziel erreicht!</strong><p>{{ navigationTarget?.name }} ist erreicht.</p><button
+                type="button"
+                @click="confirmNavigationArrivalV3"
+              >
+                {{ navigationTargetIndex >= dayStops.length - 1 ? 'Navigation abschließen' : 'Weiter zum nächsten Stopp →' }}
+              </button>
             </div>
-            <form v-if="tryFormOpen && trips.canEditContent" class="try-panel__form" @submit.prevent="saveTryItem">
-              <strong>{{ tryEditingId ? 'Eintrag bearbeiten' : 'Zum Probieren hinzufügen' }}</strong>
-              <label>Name<input v-model="tryName" type="text" required maxlength="120"></label>
-              <label>Kategorie<select v-model="tryCategory"><option value="food">🍴 Essen</option><option value="drink">🥤 Getränk</option><option value="other">✨ Sonstiges</option></select></label>
-              <label>Notiz<textarea v-model="tryNote" rows="2"></textarea></label>
-              <label class="try-panel__checkbox"><input v-model="tryTried" type="checkbox"> Schon probiert</label>
-              <div class="try-panel__actions"><button type="submit" :disabled="trySaving || !tryName.trim()">Speichern</button><button type="button" @click="tryFormOpen = false">Abbrechen</button><button v-if="tryEditingId" type="button" :disabled="trySaving" @click="deleteTryItem">Löschen</button></div>
-            </form>
-            <p v-if="tryError" class="trip-error">{{ tryError }}</p>
+            <div class="today-navigation-v3__actions">
+              <button
+                v-if="navigationState === 'active'"
+                type="button"
+                @click="pauseDayNavigationV3"
+              >
+                ⏸ Pausieren
+              </button>
+              <button
+                v-if="navigationState === 'paused'"
+                type="button"
+                @click="resumeDayNavigationV3"
+              >
+                ▶ Fortsetzen
+              </button>
+              <button
+                type="button"
+                :disabled="navigationTargetIndex >= dayStops.length - 1"
+                @click="nextNavigationStopV3"
+              >
+                Nächster Stopp →
+              </button>
+              <button
+                type="button"
+                @click="stopDayNavigationV3"
+              >
+                ■ Beenden
+              </button>
+            </div>
+            <p
+              v-if="navigationMessage"
+              class="trip-error"
+              role="status"
+            >
+              {{ navigationMessage }}
+            </p>
+          </section>
+          <section
+            v-if="activeTab === 'today' && todayIsTripDay"
+            class="today-companion"
+            aria-label="Tagesbegleiter"
+          >
+            <div class="today-what-now-card">
+              <div class="today-companion__head">
+                <div><strong>Was jetzt?</strong><small>{{ todayPreview ? 'Vorschau auf den Reisetag' : 'Situative Empfehlung aus deinem Tagesplan' }}</small></div><span v-if="todayNextStop?.start_time">🕒 {{ todayNextStop.start_time.slice(0, 5) }}<template v-if="todayNextStop.end_time">–{{ todayNextStop.end_time.slice(0, 5) }}</template></span>
+              </div>
+              <template v-if="todayNextStop">
+                <div
+                  class="today-what-now-status"
+                  :class="'today-what-now-status--' + todayRecommendation.tone"
+                >
+                  {{ todayRecommendation.status }}
+                </div>
+                <button
+                  type="button"
+                  class="today-companion__next"
+                  @click="focusTodayStop(todayNextStop)"
+                >
+                  <span class="today-companion__next-icon">{{ todayNextStop.activity ? '🎟️' : '📍' }}</span>
+                  <span class="today-companion__next-info"><strong>{{ todayNextStop.name }}</strong><small>{{ todayNextStop.place ? label(todayNextStop.place.category || 'other') : 'Aktivität' }}<template v-if="todayStopDistance(todayNextStop)"> · 📍 {{ todayStopDistance(todayNextStop) }} entfernt</template></small><small v-if="stopWeather(todayNextStop)">{{ stopWeather(todayNextStop)?.icon }} {{ stopWeather(todayNextStop)?.temp }} °C · Regen {{ stopWeather(todayNextStop)?.rain ?? '–' }} %</small></span><span aria-hidden="true">›</span>
+                </button>
+                <div
+                  v-if="todayNextStop.place"
+                  class="today-what-now-status"
+                >
+                  {{ todayOpeningLabel }}
+                </div><div
+                  v-if="todayTravelHint"
+                  class="muted"
+                >
+                  {{ todayTravelHint }}
+                </div><div
+                  v-if="todayAdvice"
+                  class="today-day-check__item"
+                >
+                  {{ todayAdvice }}
+                </div><div class="today-companion__actions">
+                  <button
+                    v-if="navigationState === 'idle'"
+                    type="button"
+                    class="today-companion__navigate"
+                    @click="startDayNavigationV3(todayNextStop.id)"
+                  >
+                    🧭 Navigation starten
+                  </button><button
+                    type="button"
+                    @click="focusTodayStop(todayNextStop)"
+                  >
+                    🗺️ Auf Karte
+                  </button>
+                </div>
+                <button
+                  v-if="todayNextStop.place"
+                  type="button"
+                  class="today-companion__complete"
+                  :disabled="visitedUpdating.includes(todayNextStop.place.id)"
+                  @click="toggleTodayVisited(todayNextStop.place)"
+                >
+                  ✓ Als besucht markieren
+                </button>
+                <small
+                  v-if="!userLocation"
+                  class="today-companion__location-hint"
+                >📍 Standort aktivieren, um die Entfernung zum nächsten Ziel zu sehen.</small>
+              </template>
+              <p
+                v-else
+                class="muted"
+              >
+                ✓ Für heute sind keine offenen Programmpunkte mehr vorhanden.
+              </p>
+            </div>
+            <div
+              class="today-day-check"
+              :class="'today-day-check--' + todayFeasibility.status"
+              role="status"
+            >
+              <strong>⏱ Tagesplanung · {{ todayFeasibility.headline }}</strong><span>{{ todayFeasibility.detail }}</span><span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min.</span><div
+                v-if="todayConflictDetails.length"
+                class="today-day-check__details"
+              >
+                <div
+                  v-for="item in todayConflictDetails"
+                  :key="item.key"
+                  class="today-day-check__item"
+                  :class="'today-day-check__item--' + item.kind"
+                >
+                  <strong>{{ item.kind === 'conflict' ? '⚠️ Konflikt' : item.kind === 'tight' ? '◷ Knapp' : 'ℹ️ Noch ungeprüft' }}: {{ item.title }}</strong><span>{{ item.explanation }}</span><small>{{ item.suggestion }}</small>
+                </div>
+              </div><button
+                type="button"
+                @click="openTodayPlan"
+              >
+                Zeitplanung anpassen →
+              </button>
+            </div>
+            <div class="today-progress-card">
+              <div class="today-companion__head">
+                <strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span>
+              </div>
+              <progress
+                class="today-progress-card__bar"
+                :value="todayProgressPercent"
+                max="100"
+              />
+              <div class="today-companion__timeline">
+                <AgendaRouteLeg
+                  v-if="routeAgendaStops.length > 1 && !routeAgendaStops[0]?.stop"
+                  v-bind="agendaLegProps(0)"
+                  @retry="reloadAgendaTransitLeg(0)"
+                />
+                <template
+                  v-for="stop in dayStops"
+                  :key="stop.id"
+                >
+                  <div
+                    class="today-companion__item"
+                    :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }"
+                  >
+                    <button
+                      v-if="stop.place"
+                      type="button"
+                      class="today-companion__check"
+                      :disabled="visitedUpdating.includes(stop.place.id)"
+                      :aria-label="stop.place?.visited ? stop.name + ' als offen markieren' : stop.name + ' als besucht markieren'"
+                      @click="stop.place && toggleTodayVisited(stop.place)"
+                    >
+                      {{ stop.place?.visited ? '✓' : '○' }}
+                    </button><span
+                      v-else
+                      class="today-companion__check"
+                      aria-label="Aktivität"
+                    >🎟️</span>
+                    <button
+                      type="button"
+                      class="today-companion__stop"
+                      @click="focusTodayStop(stop)"
+                    >
+                      <span class="today-companion__time">{{ stop.start_time ? stop.start_time.slice(0, 5) : 'offen' }}<template v-if="stop.end_time">–{{ stop.end_time.slice(0, 5) }}</template></span><span class="today-companion__name">{{ stop.name }}</span>
+                    </button>
+                  </div>
+                  <AgendaRouteLeg
+                    v-if="agendaIndexFromStop(stop.id) >= 0"
+                    :key="stop.id + '-leg'"
+                    v-bind="agendaLegProps(agendaIndexFromStop(stop.id))"
+                    class="today-inline-leg"
+                    @retry="reloadAgendaTransitLeg(agendaIndexFromStop(stop.id))"
+                  />
+                </template>
+              </div>
+              <button
+                type="button"
+                class="today-companion__open-plan"
+                @click="openTodayPlan"
+              >
+                ☷ Tagesplan öffnen
+              </button>
             </div>
           </section>
+          <button
+            v-if="trips.canEditContent && activeTab === 'plan'"
+            type="button"
+            class="place-add-button"
+            @click="openActivityDialog()"
+          >
+            ＋ Aktivität hinzufügen
+          </button>
+          <div
+            v-if="selectedDayRecord && activeTab === 'plan'"
+            ref="dayPlanList"
+            class="day-plan-preview"
+          >
+            <strong>{{ new Date(selectedDay + "T12:00:00").toLocaleDateString("de-DE", { weekday:"long", day:"2-digit", month:"long" }) }}</strong><p
+              v-if="!dayStops.length"
+              class="muted"
+            >
+              Noch keine Stopps geplant.
+            </p><AgendaRouteLeg
+              v-if="routeAgendaStops.length > 1 && !routeAgendaStops[0]?.stop"
+              v-bind="agendaLegProps(0)"
+              @retry="reloadAgendaTransitLeg(0)"
+            /><template
+              v-for="(stop, index) in renderedDayStops"
+              :key="stop.id"
+            >
+              <div
+                class="day-plan-stop"
+                :class="{ 'day-plan-stop--dragging': stopDrag?.sourceId === stop.id }"
+                :data-day-stop-id="stop.id"
+              >
+                <span
+                  class="day-plan-stop__handle"
+                  aria-label="Stopp verschieben"
+                  @pointerdown="onStopPointerDown($event, stop.id)"
+                  @pointermove="onStopPointerMove"
+                  @pointerup="onStopPointerEnd($event)"
+                  @pointercancel="onStopPointerEnd($event, true)"
+                >⠿</span><button
+                  type="button"
+                  class="day-plan-stop__place"
+                  @click="stop.activity ? focusActivity(stop.activity) : (stop.place && focusDayPlace(stop.place)); mobilePlacesOpen = false"
+                >
+                  <span>{{ index + 1 }}.</span><span>{{ stop.kind === "activity" ? "🎟️ " : "" }}{{ stop.name }}<small v-if="stop.start_time || stop.end_time">{{ stop.start_time || "–" }} – {{ stop.end_time || "–" }}</small><small
+                    v-if="stopWeather(stop)"
+                    class="stop-weather"
+                  >{{ stopWeather(stop)?.icon }} {{ stopWeather(stop)?.temp ?? '–' }} °C · Regen {{ stopWeather(stop)?.rain ?? '–' }} % <span class="stop-weather__detail">· gefühlt {{ stopWeather(stop)?.feels ?? '–' }} °C · Wind {{ stopWeather(stop)?.wind ?? '–' }} km/h</span></small></span>
+                </button><button
+                  v-if="stop.activity && trips.canEditContent"
+                  type="button"
+                  class="day-plan-stop__edit"
+                  title="Aktivität bearbeiten"
+                  aria-label="Aktivität bearbeiten"
+                  @click="openActivityDialog(stop.activity)"
+                >
+                  ✎
+                </button>
+              </div><div
+                v-if="index < renderedDayStops.length - 1"
+                class="day-plan-stop__mobility"
+              >
+                <span>Verkehrsmittel zum nächsten Stopp</span><select
+                  :value="stopTravelMode(renderedDayStops[index + 1].id)"
+                  :disabled="!trips.canEditContent"
+                  :aria-label="'Verkehrsmittel von ' + stop.name + ' nach ' + renderedDayStops[index + 1].name"
+                  @change="setStopTravelMode(renderedDayStops[index + 1].id, ($event.target as HTMLSelectElement).value as StopTravelMode)"
+                >
+                  <option value="auto">
+                    ✨ Automatisch
+                  </option><option value="walk">
+                    🚶 Zu Fuß
+                  </option><option value="transit">
+                    🚆 ÖPNV
+                  </option><option value="car">
+                    🚗 Auto
+                  </option>
+                </select><div
+                  v-if="independentLeg(renderedDayStops[index + 1].id) && (independentLeg(renderedDayStops[index + 1].id)?.mode !== 'transit' || dragOrder !== null || agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) < 0)"
+                  class="day-plan-leg-info"
+                >
+                  <span>{{ independentLeg(renderedDayStops[index + 1].id)?.mode === 'driving' ? '🚗' : independentLeg(renderedDayStops[index + 1].id)?.mode === 'transit' ? '🚇' : '🚶' }}</span><span><strong>{{ legDuration(independentLeg(renderedDayStops[index + 1].id)!.durationMillis) }}</strong><small>{{ legDistance(independentLeg(renderedDayStops[index + 1].id)!.distanceMeters) }} · {{ independentLeg(renderedDayStops[index + 1].id)?.mode === 'driving' ? 'Auto' : independentLeg(renderedDayStops[index + 1].id)?.mode === 'transit' ? 'ÖPNV' : 'Fußweg' }}</small></span>
+                </div><small
+                  v-else-if="!independentLeg(renderedDayStops[index + 1].id)"
+                  class="day-plan-leg-hint"
+                >{{ independentLegBusy ? 'Verbindung wird berechnet …' : independentLegErrors[renderedDayStops[index + 1].id] || 'Offline · keine berechnete Verbindung verfügbar' }}</small><AgendaRouteLeg
+                  v-if="index < renderedDayStops.length - 1 && dragOrder === null && agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) >= 0 && agendaLegMetric(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))?.mode === 'transit'"
+                  v-bind="agendaLegProps(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))"
+                  class="day-plan-inline-transit"
+                  @retry="reloadAgendaTransitLeg(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))"
+                /><small
+                  v-if="independentLegComparison(renderedDayStops[index + 1].id)"
+                  class="day-plan-leg-comparison"
+                >{{ independentLegComparison(renderedDayStops[index + 1].id) }}</small>
+              </div>
+            </template><AgendaRouteLeg
+              v-if="routeAgendaStops.length > 1 && !routeAgendaStops[routeAgendaStops.length - 1]?.stop && routeAgendaStops[routeAgendaStops.length - 2]?.stop"
+              v-bind="agendaLegProps(routeAgendaStops.length - 2)"
+              @retry="reloadAgendaTransitLeg(routeAgendaStops.length - 2)"
+            /><p
+              v-if="dayPlanError"
+              class="trip-error"
+            >
+              {{ dayPlanError }}
+            </p>
+          </div>
+          <div
+            v-if="activeTab === 'plan' && selectedDayRecord"
+            class="today-route-controls"
+          >
+            <strong>🗺️ Tagesroute planen</strong><div
+              class="today-mobility-picker"
+              role="group"
+              aria-label="Verkehrsmittel"
+            >
+              <button
+                type="button"
+                :class="{ 'today-mobility-picker__active': routeMode === 'auto' }"
+                :aria-pressed="routeMode === 'auto'"
+                title="Automatische Kombination aus Fußweg und ÖPNV"
+                @click="routeMode = 'auto'"
+              >
+                ✨ Kombi
+              </button><button
+                type="button"
+                :class="{ 'today-mobility-picker__active': routeMode === 'walking' }"
+                :aria-pressed="routeMode === 'walking'"
+                @click="routeMode = 'walking'"
+              >
+                🚶 Fuß
+              </button><button
+                type="button"
+                :class="{ 'today-mobility-picker__active': routeMode === 'transit' }"
+                :aria-pressed="routeMode === 'transit'"
+                @click="routeMode = 'transit'"
+              >
+                🚇 ÖPNV
+              </button>
+            </div><label for="today-route-start">Startpunkt</label><select
+              id="today-route-start"
+              :value="routeStart === 'place' ? 'place:' + selectedDayRecord?.start_place_id : routeStart"
+              :disabled="anchorSaving || !trips.canEditContent || offlineVisible"
+              @change="changeAnchor('start', ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="location">
+                Aktueller Standort
+              </option><option value="first">
+                Erster Stopp
+              </option><option value="hotel">
+                Unterkunft
+              </option><optgroup label="Gespeicherte Orte">
+                <option
+                  v-for="p in anchorPlaces"
+                  :key="p.id"
+                  :value="'place:' + p.id"
+                >
+                  {{ p.name }}
+                </option>
+              </optgroup>
+            </select><label for="today-route-end">Endpunkt</label><select
+              id="today-route-end"
+              :value="routeEnd === 'place' ? 'place:' + selectedDayRecord?.end_place_id : routeEnd"
+              :disabled="anchorSaving || !trips.canEditContent || offlineVisible"
+              @change="changeAnchor('end', ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="location">
+                Aktueller Ort
+              </option><option value="hotel">
+                Unterkunft
+              </option><option value="last">
+                Letzter geplanter Stopp
+              </option><optgroup label="Gespeicherte Orte">
+                <option
+                  v-for="p in anchorPlaces"
+                  :key="p.id"
+                  :value="'place:' + p.id"
+                >
+                  {{ p.name }}
+                </option>
+              </optgroup>
+            </select><p
+              v-if="anchorError"
+              class="trip-error"
+              role="alert"
+            >
+              {{ anchorError }}
+            </p><button
+              type="button"
+              class="place-add-button"
+              :disabled="routeBusy || anchorSaving"
+              @click="toggleWalkingRoute"
+            >
+              {{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Route ausblenden' : routeMode === 'auto' ? 'Automatische Route anzeigen' : routeMode === 'transit' ? 'ÖPNV-Route anzeigen' : 'Fußroute anzeigen' }}
+            </button><p
+              v-if="offlineVisible && offlineRouteNotice"
+              class="muted"
+              role="status"
+            >
+              {{ offlineRouteNotice }}
+            </p><p
+              v-if="routeSummary && !offlineVisible"
+              class="muted"
+            >
+              {{ routeSummary }}
+            </p><div
+              v-if="routeMode !== 'walking' && transitMetrics.some(metric => metric.mode === 'transit')"
+              class="today-transit-refresh"
+            >
+              <button
+                type="button"
+                :disabled="transitRefreshBusy || routeBusy"
+                @click="refreshTransitConnections"
+              >
+                {{ transitRefreshBusy ? 'Aktualisiere …' : '↻ ÖPNV aktualisieren' }}
+              </button><small v-if="transitLastUpdated">Zuletzt abgefragt: {{ transitLastUpdated.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</small><small
+                v-if="transitRefreshNotice"
+                role="status"
+              >{{ transitRefreshNotice }}</small>
+            </div><p
+              v-if="routeError"
+              class="trip-error"
+              role="alert"
+            >
+              {{ routeError }}
+            </p>
+          </div>
+
+
+
+          <details
+            v-if="selectedDayRecord && (activeTab === 'plan' || activeTab === 'today')"
+            class="day-plan-preview today-route-details"
+          >
+            <summary>⏱ Tagesprognose und Zeitpuffer</summary>
+            <strong>{{ new Date(selectedDay + "T12:00:00").toLocaleDateString("de-DE", { weekday:"long", day:"2-digit", month:"long" }) }}</strong>
+            <section
+              class="today-feasibility"
+              :class="'today-feasibility--' + todayFeasibility.status"
+              aria-label="Zeitprognose des Tages"
+            >
+              <strong>⏱ Tagesprognose · {{ todayFeasibility.headline }}</strong>
+              <span>{{ todayFeasibility.detail }}</span>
+              <label class="today-feasibility__reserve">Sicherheitsreserve je Übergang <select
+                v-model.number="todaySafetyMinutes"
+                aria-label="Sicherheitsreserve pro Übergang"
+              ><option :value="0">0 Min.</option><option :value="5">5 Min.</option><option :value="10">10 Min.</option><option :value="15">15 Min.</option><option :value="20">20 Min.</option></select></label>
+              <span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min. · Durchschnitt: {{ todayFeasibility.averageBuffer }} Min.</span>
+              <small v-if="offlineVisible">Offline-Prognose: {{ offlineForecastEstimated ? 'Geschätzte Fußwegzeiten (Luftlinie mit Umwegfaktor), keine exakten Routingzeiten.' : 'Gespeicherte Fahrzeiten, keine Live-Verkehrsdaten.' }}</small><small>Berechnung aus geplanten Zeiten und Routenfahrzeiten. Die Reserve ist ein frei gewählter Zuschlag für Unvorhergesehenes, keine Live-Verspätungsprognose. Fehlende Zeitangaben bleiben ungeprüft.</small>
+            </section>
+            <p
+              v-if="!dayStops.length"
+              class="muted"
+            >
+              Noch keine Stopps geplant.
+            </p>
+            <template
+              v-for="(entry, index) in routeAgendaStops"
+              :key="entry.key"
+            >
+              <div class="day-plan-stop">
+                <span>{{ entry.stop?.place?.visited ? '✓' : index + 1 + '.' }}</span>
+                <button
+                  v-if="entry.stop"
+                  type="button"
+                  class="day-plan-stop__place"
+                  @click="focusTodayStop(entry.stop)"
+                >
+                  <span>{{ entry.stop.kind === 'activity' ? '🎟️ ' : '' }}{{ entry.name }}<small v-if="entry.stop.start_time || entry.stop.end_time">{{ entry.stop.start_time || '–' }} – {{ entry.stop.end_time || '–' }}</small><small
+                    v-if="stopWeather(entry.stop)"
+                    class="stop-weather"
+                  >{{ stopWeather(entry.stop)?.icon }} {{ stopWeather(entry.stop)?.temp ?? '–' }} °C · Regen {{ stopWeather(entry.stop)?.rain ?? '–' }} % <span class="stop-weather__detail">· gefühlt {{ stopWeather(entry.stop)?.feels ?? '–' }} °C · Wind {{ stopWeather(entry.stop)?.wind ?? '–' }} km/h</span></small><small
+                    v-if="entry.stop.start_time && !todayScheduleForecast[entry.stop.id] && index > 0 && transitMetrics[index - 1]"
+                    class="today-stop-forecast today-stop-forecast--unknown"
+                  >Späteste Abfahrt am vorherigen Stopp: {{ new Date((dayScheduleTimestamp(entry.stop.start_time) || 0) - transitMetrics[index - 1].durationMillis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr · tatsächliche Ankunft noch offen</small><small
+                    v-if="todayScheduleForecast[entry.stop.id]"
+                    class="today-stop-forecast"
+                    :class="{ 'today-stop-forecast--late': todayScheduleForecast[entry.stop.id].deltaMinutes > 2 }"
+                  >Prognose {{ todayScheduleForecast[entry.stop.id].arrival }} Uhr · {{ todayScheduleForecast[entry.stop.id].deltaMinutes > 2 ? todayScheduleForecast[entry.stop.id].deltaMinutes + ' Min. später' : todayScheduleForecast[entry.stop.id].deltaMinutes < -2 ? Math.abs(todayScheduleForecast[entry.stop.id].deltaMinutes) + ' Min. Puffer' : 'im Zeitplan' }}</small></span>
+                </button>
+                <span
+                  v-else
+                  class="day-plan-stop__place"
+                >{{ entry.name }}</span>
+                <button
+                  v-if="entry.stop?.place"
+                  type="button"
+                  class="today-visited-toggle"
+                  :class="{ 'today-visited-toggle--active': entry.stop.place.visited }"
+                  :disabled="visitedUpdating.includes(entry.stop.place.id)"
+                  :aria-pressed="Boolean(entry.stop.place.visited)"
+                  :aria-label="entry.stop.place.visited ? entry.name + ' als nicht besucht markieren' : entry.name + ' als besucht markieren'"
+                  @click.stop="toggleTodayVisited(entry.stop.place)"
+                >
+                  {{ entry.stop.place.visited ? '✓ Besucht' : '○ Besucht?' }}
+                </button>
+              </div>
+              <div
+                v-if="todayLegBuffers[index]"
+                class="today-leg-buffer"
+                :class="'today-leg-buffer--' + todayLegBuffers[index].kind"
+                role="status"
+              >
+                <span>{{ todayLegBuffers[index].kind === 'conflict' ? '⚠' : todayLegBuffers[index].kind === 'tight' ? '◷' : todayLegBuffers[index].kind === 'ok' ? '✓' : 'ℹ' }} {{ todayLegBuffers[index].text }}</span>
+                <small
+                  v-if="todayLegBuffers[index].recommendation"
+                  class="today-leg-buffer__recommendation"
+                >{{ todayLegBuffers[index].recommendation }}</small>
+              </div>
+            </template>
+          </details>
+          <p v-if="loading">
+            Orte werden geladen …
+          </p>
+          <p
+            v-else-if="activeTab === 'today' && !selectedDayRecord"
+            class="muted"
+          >
+            Für diese Reise sind noch keine Reisetage angelegt.
+          </p>
+          <p
+            v-else-if="activeTab === 'plan' && !selectedDayRecord && !visiblePlaces.length"
+            class="muted"
+          >
+            Keine Orte in dieser Auswahl.
+          </p>
+          <button
+            v-for="place in (activeTab === 'today' || selectedDayRecord ? [] : visiblePlaces)"
+            :key="place.id"
+            class="place-row"
+            :class="{ 'place-row--active': selectedPlaceId === place.id }"
+            type="button"
+            @click="openPlace(place, true); mobilePlacesOpen = false"
+          >
+            <span class="place-row__content">
+              <span class="place-row__title"><strong>{{ place.name }}</strong><span
+                v-if="place.visited"
+                class="badge"
+              >Besucht</span></span>
+              <small class="place-row__meta">{{ label(place.category || 'other') }}<template v-if="place.address"> · {{ place.address }}</template></small>
+              <small
+                v-if="place.note"
+                class="place-row__note"
+              >{{ place.note }}</small>
+            </span>
+          </button>
+          <template v-if="activeTab === 'plan'">
+            <section
+              class="try-panel"
+              aria-label="Probierliste"
+            >
+              <button
+                type="button"
+                class="try-panel__toggle"
+                :aria-expanded="tryListExpanded"
+                aria-controls="try-list-content"
+                @click="tryListExpanded = !tryListExpanded"
+              >
+                <span><strong>🍴 In {{ trips.currentTrip?.destination || 'der Reise' }} probieren</strong><small>{{ tryCompletedCount }} von {{ tryItems.length }} probiert</small></span>
+                <span aria-hidden="true">{{ tryListExpanded ? '⌃' : '⌄' }}</span>
+              </button>
+              <div
+                v-if="tryListExpanded"
+                id="try-list-content"
+                class="try-panel__content"
+              >
+                <button
+                  v-if="trips.canEditContent"
+                  type="button"
+                  class="try-panel__add"
+                  @click="editTryItem()"
+                >
+                  ＋ Hinzufügen
+                </button>
+                <progress
+                  :value="tryCompletedCount"
+                  :max="Math.max(1, tryItems.length)"
+                  class="try-panel__progress"
+                />
+                <p
+                  v-if="tryLoading"
+                  class="muted"
+                >
+                  Probierliste wird geladen …
+                </p>
+                <p
+                  v-else-if="!tryItems.length"
+                  class="muted"
+                >
+                  Noch nichts vorgemerkt.
+                </p>
+                <div
+                  v-for="item in tryItems"
+                  :key="item.id"
+                  class="try-panel__row"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="item.tried"
+                    :disabled="!trips.canEditContent"
+                    :aria-label="item.name + ' probiert'"
+                    @change="setTryItemTried(item, ($event.target as HTMLInputElement).checked)"
+                  >
+                  <div class="try-panel__details">
+                    <strong :class="{ 'try-panel__done': item.tried }">{{ item.name }}</strong><small>{{ item.category === 'drink' ? '🥤 Getränk' : item.category === 'other' ? '✨ Sonstiges' : '🍴 Essen' }}</small><small v-if="item.note">{{ item.note }}</small>
+                  </div>
+                  <button
+                    v-if="trips.canEditContent"
+                    type="button"
+                    aria-label="Eintrag bearbeiten"
+                    @click="editTryItem(item)"
+                  >
+                    ✎
+                  </button>
+                </div>
+                <form
+                  v-if="tryFormOpen && trips.canEditContent"
+                  class="try-panel__form"
+                  @submit.prevent="saveTryItem"
+                >
+                  <strong>{{ tryEditingId ? 'Eintrag bearbeiten' : 'Zum Probieren hinzufügen' }}</strong>
+                  <label>Name<input
+                    v-model="tryName"
+                    type="text"
+                    required
+                    maxlength="120"
+                  ></label>
+                  <label>Kategorie<select v-model="tryCategory"><option value="food">🍴 Essen</option><option value="drink">🥤 Getränk</option><option value="other">✨ Sonstiges</option></select></label>
+                  <label>Notiz<textarea
+                    v-model="tryNote"
+                    rows="2"
+                  /></label>
+                  <label class="try-panel__checkbox"><input
+                    v-model="tryTried"
+                    type="checkbox"
+                  > Schon probiert</label>
+                  <div class="try-panel__actions">
+                    <button
+                      type="submit"
+                      :disabled="trySaving || !tryName.trim()"
+                    >
+                      Speichern
+                    </button><button
+                      type="button"
+                      @click="tryFormOpen = false"
+                    >
+                      Abbrechen
+                    </button><button
+                      v-if="tryEditingId"
+                      type="button"
+                      :disabled="trySaving"
+                      @click="deleteTryItem"
+                    >
+                      Löschen
+                    </button>
+                  </div>
+                </form>
+                <p
+                  v-if="tryError"
+                  class="trip-error"
+                >
+                  {{ tryError }}
+                </p>
+              </div>
+            </section>
           </template>
         </template>
         <template v-if="activeTab === 'tools'">
           <div class="tools-workspace">
-            <header class="tools-intro"><h2>Werkzeuge</h2><p class="muted">Offline-Daten, Sicherungen und App-Verwaltung</p></header>
-<TransitBoard :key="trips.currentTrip?.id" />
-<section class="backup-export-panel">
-            <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">{{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}</p><p v-if="offlineSnapshotError" class="trip-error">{{ offlineSnapshotError }}</p>
-            <p class="muted">Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.</p>
-            <p class="tools-status">{{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready && !day.partial).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}<span v-if="offlineRouteDayStatus.some(day => day.partial)"> · {{ offlineRouteDayStatus.filter(day => day.partial).length }} teilweise bereit</span></p>
-            <details class="tools-day-details"><summary>Tagesrouten im Detail</summary><div v-for="day in offlineRouteDayStatus" :key="day.date" class="offline-day-row"><span :class="day.partial ? 'offline-day-warn' : day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.partial ? '!' : day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div><strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small v-if="!day.ready && offlineDayErrors[day.date]" class="offline-day-warn">{{ offlineDayErrors[day.date] }}</small></div><small :class="day.partial ? 'offline-day-warn' : day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready && !day.partial ? 'Bereit' : day.status }}</small></div></details><p v-if="staleOfflineRouteCount" class="trip-error" role="status">⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.</p>
-            <button type="button" class="place-sort-button tools-primary" :disabled="offlineBusy || offlineRoutesBusy" @click="updateOfflineData">{{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}</button>
-            <button type="button" class="place-sort-button" :disabled="offlineBusy || offlineRoutesBusy" @click="prepareOfflineDayRoutes(true)">Nur Tagesrouten aktualisieren</button><button v-if="offlineReady" type="button" class="place-sort-button tools-danger" :disabled="offlineBusy" @click="removeOfflinePackage">Offline-Karte entfernen</button>
-            <p v-if="offlineBusy || offlineRoutesBusy" role="status">{{ offlineRoutesBusy ? offlineRoutesProgress : offlineStatus }}</p>
-            <p v-if="offlineError" class="trip-error" role="alert">{{ offlineError }}</p>
-          </section>
-<section class="backup-export-panel">
-            <h3>💾 Datensicherung</h3>
-            <p class="muted">Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten und Probierliste als JSON-Datei.</p>
-            <button type="button" class="place-sort-button" :disabled="backupExporting" @click="exportTripBackup">{{ backupExporting ? 'Backup wird erstellt …' : 'Backup exportieren' }}</button>
-            <p v-if="backupExportMessage" role="status">{{ backupExportMessage }}</p>
-            <p v-if="backupExportError" class="trip-error" role="alert">{{ backupExportError }}</p>
-            <input ref="backupFileInput" type="file" accept=".json,application/json" hidden @change="importTripBackup">
-            <button type="button" class="place-sort-button" :disabled="backupImporting || !trips.canEditContent" @click="backupFileInput?.click()">{{ backupImporting ? 'Backup wird importiert …' : 'Backup importieren' }}</button>
-            <p class="muted">Importiert ausschließlich Backups derselben Reise. Vorhandene Planungsdaten werden nach Bestätigung ersetzt.</p>
-            <p v-if="backupImportMessage" role="status">{{ backupImportMessage }}</p>
-            <p v-if="backupImportError" class="trip-error" role="alert">{{ backupImportError }}</p>
-          </section>
-<section class="backup-export-panel">
-            <h3>🔄 App aktualisieren</h3>
-            <p class="muted">Installiert: <button type="button" class="version-link" :disabled="tripSwitchBlocked" @click="openVersions">v{{ appVersion }}</button> · Prüft, ob ein neuer App-Build zur Installation bereitsteht.</p>
-            <button type="button" class="place-sort-button" :disabled="appUpdateChecking || appUpdateApplying || (appUpdateAvailable && tripSwitchBlocked)" @click="appUpdateAvailable ? applyWorkspaceUpdate() : checkWorkspaceUpdate()">{{ appUpdateApplying ? 'Version wird geladen …' : appUpdateChecking ? 'Suche nach Updates …' : appUpdateAvailable ? 'Neue Version laden' : 'Nach Updates suchen' }}</button>
-            <p v-if="availableVersion && availableVersion !== appVersion">Verfügbar: v{{ availableVersion }}</p>
-            <p v-if="appUpdateMessage" role="status">{{ appUpdateMessage }}</p>
-          </section>
-
+            <header class="tools-intro">
+              <h2>Werkzeuge</h2><p class="muted">
+                Offline-Daten, Sicherungen und App-Verwaltung
+              </p>
+            </header>
+            <TransitBoard :key="trips.currentTrip?.id" />
+            <section class="backup-export-panel">
+              <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">
+                {{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}
+              </p><p
+                v-if="offlineSnapshotError"
+                class="trip-error"
+              >
+                {{ offlineSnapshotError }}
+              </p>
+              <p class="muted">
+                Erstellt ein Kartenpaket für die Reise und speichert es auf diesem Gerät. Bei fehlender Internetverbindung wird die gespeicherte Karte automatisch angezeigt.
+              </p>
+              <p class="tools-status">
+                {{ offlineReady ? '✓ Offline-Karte verfügbar' : '○ Offline-Karte noch nicht gespeichert' }} · Aktuelle Tagesrouten: {{ offlineRouteDayStatus.filter(day => day.ready && !day.partial).length }} / {{ offlineRouteDayStatus.filter(day => day.count >= 2).length }}<span v-if="offlineRouteDayStatus.some(day => day.partial)"> · {{ offlineRouteDayStatus.filter(day => day.partial).length }} teilweise bereit</span>
+              </p>
+              <details class="tools-day-details">
+                <summary>Tagesrouten im Detail</summary><div
+                  v-for="day in offlineRouteDayStatus"
+                  :key="day.date"
+                  class="offline-day-row"
+                >
+                  <span :class="day.partial ? 'offline-day-warn' : day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.partial ? '!' : day.ready ? '✓' : day.count < 2 ? '–' : '!' }}</span><div>
+                    <strong>{{ new Date(day.date + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) }}</strong><small class="muted">{{ day.count }} {{ day.count === 1 ? 'Stopp' : 'Stopps' }}</small><small
+                      v-if="!day.ready && offlineDayErrors[day.date]"
+                      class="offline-day-warn"
+                    >{{ offlineDayErrors[day.date] }}</small>
+                  </div><small :class="day.partial ? 'offline-day-warn' : day.ready ? 'offline-day-ok' : day.count < 2 ? 'muted' : 'offline-day-warn'">{{ day.ready && !day.partial ? 'Bereit' : day.status }}</small>
+                </div>
+              </details><p
+                v-if="staleOfflineRouteCount"
+                class="trip-error"
+                role="status"
+              >
+                ⚠ {{ staleOfflineRouteCount }} gespeicherte Offline-Route(n) sind nach Änderungen der Tagesplanung veraltet. Bitte aktualisieren.
+              </p>
+              <button
+                type="button"
+                class="place-sort-button tools-primary"
+                :disabled="offlineBusy || offlineRoutesBusy"
+                @click="updateOfflineData"
+              >
+                {{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}
+              </button>
+              <button
+                type="button"
+                class="place-sort-button"
+                :disabled="offlineBusy || offlineRoutesBusy"
+                @click="prepareOfflineDayRoutes(true)"
+              >
+                Nur Tagesrouten aktualisieren
+              </button><button
+                v-if="offlineReady"
+                type="button"
+                class="place-sort-button tools-danger"
+                :disabled="offlineBusy"
+                @click="removeOfflinePackage"
+              >
+                Offline-Karte entfernen
+              </button>
+              <p
+                v-if="offlineBusy || offlineRoutesBusy"
+                role="status"
+              >
+                {{ offlineRoutesBusy ? offlineRoutesProgress : offlineStatus }}
+              </p>
+              <p
+                v-if="offlineError"
+                class="trip-error"
+                role="alert"
+              >
+                {{ offlineError }}
+              </p>
+            </section>
+            <section class="backup-export-panel">
+              <h3>💾 Datensicherung</h3>
+              <p class="muted">
+                Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten und Probierliste als JSON-Datei.
+              </p>
+              <button
+                type="button"
+                class="place-sort-button"
+                :disabled="backupExporting"
+                @click="exportTripBackup"
+              >
+                {{ backupExporting ? 'Backup wird erstellt …' : 'Backup exportieren' }}
+              </button>
+              <p
+                v-if="backupExportMessage"
+                role="status"
+              >
+                {{ backupExportMessage }}
+              </p>
+              <p
+                v-if="backupExportError"
+                class="trip-error"
+                role="alert"
+              >
+                {{ backupExportError }}
+              </p>
+              <input
+                ref="backupFileInput"
+                type="file"
+                accept=".json,application/json"
+                hidden
+                @change="importTripBackup"
+              >
+              <button
+                type="button"
+                class="place-sort-button"
+                :disabled="backupImporting || !trips.canEditContent"
+                @click="backupFileInput?.click()"
+              >
+                {{ backupImporting ? 'Backup wird importiert …' : 'Backup importieren' }}
+              </button>
+              <p class="muted">
+                Importiert ausschließlich Backups derselben Reise. Vorhandene Planungsdaten werden nach Bestätigung ersetzt.
+              </p>
+              <p
+                v-if="backupImportMessage"
+                role="status"
+              >
+                {{ backupImportMessage }}
+              </p>
+              <p
+                v-if="backupImportError"
+                class="trip-error"
+                role="alert"
+              >
+                {{ backupImportError }}
+              </p>
+            </section>
+            <section class="backup-export-panel">
+              <h3>🔄 App aktualisieren</h3>
+              <p class="muted">
+                Installiert: <button
+                  type="button"
+                  class="version-link"
+                  :disabled="tripSwitchBlocked"
+                  @click="openVersions"
+                >
+                  v{{ appVersion }}
+                </button> · Prüft, ob ein neuer App-Build zur Installation bereitsteht.
+              </p>
+              <button
+                type="button"
+                class="place-sort-button"
+                :disabled="appUpdateChecking || appUpdateApplying || (appUpdateAvailable && tripSwitchBlocked)"
+                @click="appUpdateAvailable ? applyWorkspaceUpdate() : checkWorkspaceUpdate()"
+              >
+                {{ appUpdateApplying ? 'Version wird geladen …' : appUpdateChecking ? 'Suche nach Updates …' : appUpdateAvailable ? 'Neue Version laden' : 'Nach Updates suchen' }}
+              </button>
+              <p v-if="availableVersion && availableVersion !== appVersion">
+                Verfügbar: v{{ availableVersion }}
+              </p>
+              <p
+                v-if="appUpdateMessage"
+                role="status"
+              >
+                {{ appUpdateMessage }}
+              </p>
+            </section>
           </div>
         </template>
       </aside>
       <section class="map-panel">
-        <div v-if="navigationState === 'idle'" class="map-mobile-actions">
-          <button type="button" class="map-mobile-trips" @click="openTripSwitch" aria-label="Reise wechseln">Reisen</button>
+        <div
+          v-if="navigationState === 'idle'"
+          class="map-mobile-actions"
+        >
+          <button
+            type="button"
+            class="map-mobile-trips"
+            aria-label="Reise wechseln"
+            @click="openTripSwitch"
+          >
+            Reisen
+          </button>
         </div>
-        <div ref="mapHost" class="trip-map" :class="{ 'offline-map-hidden': offlineVisible }" aria-label="Karte der Reise"></div>
-        <div v-if="offlineVisible" ref="offlineMapHost" class="trip-map offline-map-layer" aria-label="Gespeicherte Offline-Karte"></div>
+        <div
+          ref="mapHost"
+          class="trip-map"
+          :class="{ 'offline-map-hidden': offlineVisible }"
+          aria-label="Karte der Reise"
+        />
+        <div
+          v-if="offlineVisible"
+          ref="offlineMapHost"
+          class="trip-map offline-map-layer"
+          aria-label="Gespeicherte Offline-Karte"
+        />
         
-        <section v-if="navigationState !== 'idle'" class="navigation-map-overlay navigation-map-overlay--v2" aria-label="Aktive Navigation" role="region">
+        <section
+          v-if="navigationState !== 'idle'"
+          class="navigation-map-overlay navigation-map-overlay--v2"
+          aria-label="Aktive Navigation"
+          role="region"
+        >
           <div class="navigation-map-overlay__topline">
             <div><small>Navigation · Stopp {{ navigationTargetIndex + 1 }}/{{ dayStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
             <div class="navigation-map-overlay__topbuttons">
-              <button v-if="navigationState === 'active'" type="button" aria-label="Navigation pausieren" title="Pausieren" @click="pauseDayNavigationV3">⏸</button>
-              <button v-else type="button" aria-label="Navigation fortsetzen" title="Fortsetzen" @click="resumeDayNavigationV3">▶</button>
-              <button type="button" :aria-expanded="navigationDetailsOpen" aria-label="Navigationsdetails anzeigen" @click="navigationDetailsOpen = !navigationDetailsOpen"><svg class="navigation-control-icon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="navigationDetailsOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'"/></svg></button>
-              <button type="button" aria-label="Navigation beenden" title="Beenden" @click="stopDayNavigationV3">✕</button>
+              <button
+                v-if="navigationState === 'active'"
+                type="button"
+                aria-label="Navigation pausieren"
+                title="Pausieren"
+                @click="pauseDayNavigationV3"
+              >
+                ⏸
+              </button>
+              <button
+                v-else
+                type="button"
+                aria-label="Navigation fortsetzen"
+                title="Fortsetzen"
+                @click="resumeDayNavigationV3"
+              >
+                ▶
+              </button>
+              <button
+                type="button"
+                :aria-expanded="navigationDetailsOpen"
+                aria-label="Navigationsdetails anzeigen"
+                @click="navigationDetailsOpen = !navigationDetailsOpen"
+              >
+                <svg
+                  class="navigation-control-icon"
+                  viewBox="0 0 24 24"
+                  width="21"
+                  height="21"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                ><path :d="navigationDetailsOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'" /></svg>
+              </button>
+              <button
+                type="button"
+                aria-label="Navigation beenden"
+                title="Beenden"
+                @click="stopDayNavigationV3"
+              >
+                ✕
+              </button>
             </div>
           </div>
           <div class="navigation-map-overlay__guidance">
-            <span class="navigation-map-overlay__maneuver" aria-hidden="true">↱</span>
+            <span
+              class="navigation-map-overlay__maneuver"
+              aria-hidden="true"
+            >↱</span>
             <div><strong>{{ navigationRouteUsesTransit && navigationCurrentTransitStep ? (navigationTransitPhase + ': ' + navigationTransitInstruction) : (navigationCurrentInstruction?.text || (navigationRouting ? 'Route wird berechnet …' : 'Dem Routenverlauf folgen')) }}</strong><small v-if="navigationDistance !== null && navigationRemainingDuration !== null">{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} · {{ legDuration(navigationRemainingDuration) }} · Ankunft ca. {{ navigationArrivalForecast?.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</small></div>
           </div>
-          <div v-if="navigationScheduleStatus" class="navigation-schedule-status" :class="{ 'navigation-schedule-status--late': navigationScheduleStatus.warning }" role="status">
+          <div
+            v-if="navigationScheduleStatus"
+            class="navigation-schedule-status"
+            :class="{ 'navigation-schedule-status--late': navigationScheduleStatus.warning }"
+            role="status"
+          >
             <span>{{ navigationScheduleStatus.warning ? '⚠' : '◷' }} {{ navigationScheduleStatus.label }}</span>
             <small>Geplanter Beginn: {{ navigationTarget?.start_time?.slice(0, 5) }} Uhr</small>
           </div>
-          <div v-if="navigationDownstreamRisks.length" class="navigation-day-risks" role="status">
+          <div
+            v-if="navigationDownstreamRisks.length"
+            class="navigation-day-risks"
+            role="status"
+          >
             <strong>⚠ Mögliche Auswirkungen auf spätere Stopps</strong>
-            <div v-for="risk in navigationDownstreamRisks.slice(0, 3)" :key="risk.id">
+            <div
+              v-for="risk in navigationDownstreamRisks.slice(0, 3)"
+              :key="risk.id"
+            >
               {{ risk.name }} ({{ risk.planned }} Uhr): bis zu {{ risk.delayMinutes }} Min. später
             </div>
             <small>Schätzung anhand der geplanten Zeitfenster, ohne neue Routenberechnung.</small>
           </div>
-          <p v-if="navigationMessage" role="status">{{ navigationMessage }}</p>
-          <div v-if="navigationConnectionWarning" class="navigation-connection-warning" role="status">{{ navigationConnectionWarning }}</div>
-          <div v-if="navigationRouteUsesTransit && navigationState === 'active'" class="navigation-connection-actions"><button type="button" :disabled="navigationRouting" @click="refreshNavigationConnection">↻ Verbindung aktualisieren</button></div>
-          <div v-if="navigationDetailsOpen" class="navigation-map-overlay__details">
-            <div v-if="navigationTransitItinerary.length" class="navigation-transit-cards">
-              <article v-for="(step, index) in navigationTransitItinerary" :key="index">
+          <p
+            v-if="navigationMessage"
+            role="status"
+          >
+            {{ navigationMessage }}
+          </p>
+          <div
+            v-if="navigationConnectionWarning"
+            class="navigation-connection-warning"
+            role="status"
+          >
+            {{ navigationConnectionWarning }}
+          </div>
+          <div
+            v-if="navigationRouteUsesTransit && navigationState === 'active'"
+            class="navigation-connection-actions"
+          >
+            <button
+              type="button"
+              :disabled="navigationRouting"
+              @click="refreshNavigationConnection"
+            >
+              ↻ Verbindung aktualisieren
+            </button>
+          </div>
+          <div
+            v-if="navigationDetailsOpen"
+            class="navigation-map-overlay__details"
+          >
+            <div
+              v-if="navigationTransitItinerary.length"
+              class="navigation-transit-cards"
+            >
+              <article
+                v-for="(step, index) in navigationTransitItinerary"
+                :key="index"
+              >
                 <strong>{{ step.type === 'transit' ? '🚉' : '🚶' }} {{ step.label }} {{ index === navigationCurrentTransitIndex ? '· Aktuell' : index < navigationCurrentTransitIndex ? '· Erledigt' : '' }}</strong>
-                <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small><TransitLiveHint v-if="step.liveConnection && index >= navigationCurrentTransitIndex" :connection="step.liveConnection" :country="destinationCountry" :trip-preview="todayPreview" :context-key="JSON.stringify([auth.user?.id, trips.currentTrip?.id, selectedDay, navigationTarget?.id, 'navigation'])" />
+                <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small><TransitLiveHint
+                  v-if="step.liveConnection && index >= navigationCurrentTransitIndex"
+                  :connection="step.liveConnection"
+                  :country="destinationCountry"
+                  :trip-preview="todayPreview"
+                  :context-key="JSON.stringify([auth.user?.id, trips.currentTrip?.id, selectedDay, navigationTarget?.id, 'navigation'])"
+                />
               </article>
             </div>
-            <div v-else-if="navigationTransitSteps.length" class="navigation-transit-cards"><article v-for="(step, index) in navigationTransitSteps" :key="index"><strong>🚉 {{ step.line }} {{ step.direction ? 'Richtung ' + step.direction : '' }}</strong><small>{{ step.time }}</small><span>{{ step.from }} → {{ step.to }}</span></article></div>
+            <div
+              v-else-if="navigationTransitSteps.length"
+              class="navigation-transit-cards"
+            >
+              <article
+                v-for="(step, index) in navigationTransitSteps"
+                :key="index"
+              >
+                <strong>🚉 {{ step.line }} {{ step.direction ? 'Richtung ' + step.direction : '' }}</strong><small>{{ step.time }}</small><span>{{ step.from }} → {{ step.to }}</span>
+              </article>
+            </div>
           </div>
-          <div class="navigation-map-overlay__mode" role="group" aria-label="Verkehrsmittel für Navigation"><button type="button" :aria-pressed="navigationTravelMode === 'walking'" :class="{ selected: navigationTravelMode === 'walking' }" @click="setNavigationTravelMode('walking')">🚶 Fuß</button><button type="button" :aria-pressed="navigationTravelMode === 'transit'" :class="{ selected: navigationTravelMode === 'transit' }" @click="setNavigationTravelMode('transit')">🚇 ÖPNV</button><button type="button" :aria-pressed="navigationTravelMode === 'auto'" :class="{ selected: navigationTravelMode === 'auto' }" @click="setNavigationTravelMode('auto')">✨ Kombi</button><button type="button" :aria-pressed="navigationTravelMode === 'driving'" :class="{ selected: navigationTravelMode === 'driving' }" @click="setNavigationTravelMode('driving')">🚗 Auto</button></div>
+          <div
+            class="navigation-map-overlay__mode"
+            role="group"
+            aria-label="Verkehrsmittel für Navigation"
+          >
+            <button
+              type="button"
+              :aria-pressed="navigationTravelMode === 'walking'"
+              :class="{ selected: navigationTravelMode === 'walking' }"
+              @click="setNavigationTravelMode('walking')"
+            >
+              🚶 Fuß
+            </button><button
+              type="button"
+              :aria-pressed="navigationTravelMode === 'transit'"
+              :class="{ selected: navigationTravelMode === 'transit' }"
+              @click="setNavigationTravelMode('transit')"
+            >
+              🚇 ÖPNV
+            </button><button
+              type="button"
+              :aria-pressed="navigationTravelMode === 'auto'"
+              :class="{ selected: navigationTravelMode === 'auto' }"
+              @click="setNavigationTravelMode('auto')"
+            >
+              ✨ Kombi
+            </button><button
+              type="button"
+              :aria-pressed="navigationTravelMode === 'driving'"
+              :class="{ selected: navigationTravelMode === 'driving' }"
+              @click="setNavigationTravelMode('driving')"
+            >
+              🚗 Auto
+            </button>
+          </div>
           <div class="navigation-map-overlay__footer">
             <span class="navigation-map-overlay__gps">GPS {{ navigationAccuracy === null ? '…' : '±' + navigationAccuracy + ' m' }}</span>
-            <button type="button" @click="toggleNavigationHeading">{{ navigationHeadingUp ? '🧭 Richtung' : 'N Norden' }}</button>
-            <button type="button" @click="showNavigationMapMode(navigationMapMode === 'follow' ? 'overview' : 'follow')"><svg class="navigation-control-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><template v-if="navigationMapMode === 'follow'"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></template><template v-else><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></template></svg> {{ navigationMapMode === 'follow' ? 'Route' : 'Position' }}</button>
-            <button v-if="navigationArrived" type="button" @click="confirmNavigationArrivalV3">✓ Weiter</button>
-            <button v-else type="button" :disabled="navigationTargetIndex >= dayStops.length - 1" @click="nextNavigationStopV3">⏭ Stopp</button>
+            <button
+              type="button"
+              @click="toggleNavigationHeading"
+            >
+              {{ navigationHeadingUp ? '🧭 Richtung' : 'N Norden' }}
+            </button>
+            <button
+              type="button"
+              @click="showNavigationMapMode(navigationMapMode === 'follow' ? 'overview' : 'follow')"
+            >
+              <svg
+                class="navigation-control-icon"
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><template v-if="navigationMapMode === 'follow'"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></template><template v-else><circle
+                cx="12"
+                cy="12"
+                r="7"
+              /><circle
+                cx="12"
+                cy="12"
+                r="2.5"
+              /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></template></svg> {{ navigationMapMode === 'follow' ? 'Route' : 'Position' }}
+            </button>
+            <button
+              v-if="navigationArrived"
+              type="button"
+              @click="confirmNavigationArrivalV3"
+            >
+              ✓ Weiter
+            </button>
+            <button
+              v-else
+              type="button"
+              :disabled="navigationTargetIndex >= dayStops.length - 1"
+              @click="nextNavigationStopV3"
+            >
+              ⏭ Stopp
+            </button>
           </div>
         </section>
-        <button type="button" class="map-location-fab" :disabled="locationLoading" title="Mein Standort" aria-label="Mein Standort" @click="navigationState === 'idle' ? centerOnCurrentLocation() : showNavigationMapMode('follow')">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+        <button
+          type="button"
+          class="map-location-fab"
+          :disabled="locationLoading"
+          title="Mein Standort"
+          aria-label="Mein Standort"
+          @click="navigationState === 'idle' ? centerOnCurrentLocation() : showNavigationMapMode('follow')"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="24"
+            height="24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          ><circle
+            cx="12"
+            cy="12"
+            r="3"
+          /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle
+            cx="12"
+            cy="12"
+            r="7"
+          /></svg>
         </button>
-        <div v-if="navigationState === 'idle'" class="map-toolbar">
-          <button type="button" :title="'Karte auf ' + (trips.currentTrip?.destination || 'Reiseziel') + ' zentrieren'" @click="centerOnDestination"><img v-if="destinationCrestUrl" :src="destinationCrestUrl" alt="" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:5px" @error="destinationCrestUrl = ''"><span v-else>{{ countryFlag(destinationCountry) }} </span>{{ trips.currentTrip?.destination || 'Reiseziel' }}</button>
-          <div class="map-all-menu-wrap"><button type="button" :aria-expanded="mapAllMenuOpen" @click="mapAllMenuOpen = !mapAllMenuOpen">📍 Alle ⌄</button><div v-if="mapAllMenuOpen" class="map-all-menu-v3"><button type="button" @click="mapAllMenuOpen = false; showAllPlacesOnMap()">Alle Orte anzeigen</button><button type="button" @click="mapAllMenuOpen = false; fitAllPlaces()">Karte zentrieren</button><button type="button" @click="mapAllMenuOpen = false; selectedCategory = 'all'; unvisitedOnly = false; localOnly = false; searchQuery = ''; sortByDistance = false">Filter zurücksetzen</button></div></div>
-          <button type="button" class="map-toolbar__add" @click="openAddPlace">＋ Ort</button>
+        <div
+          v-if="navigationState === 'idle'"
+          class="map-toolbar"
+        >
+          <button
+            type="button"
+            :title="'Karte auf ' + (trips.currentTrip?.destination || 'Reiseziel') + ' zentrieren'"
+            @click="centerOnDestination"
+          >
+            <img
+              v-if="destinationCrestUrl"
+              :src="destinationCrestUrl"
+              alt=""
+              style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:5px"
+              @error="destinationCrestUrl = ''"
+            ><span v-else>{{ countryFlag(destinationCountry) }} </span>{{ trips.currentTrip?.destination || 'Reiseziel' }}
+          </button>
+          <div class="map-all-menu-wrap">
+            <button
+              type="button"
+              :aria-expanded="mapAllMenuOpen"
+              @click="mapAllMenuOpen = !mapAllMenuOpen"
+            >
+              📍 Alle ⌄
+            </button><div
+              v-if="mapAllMenuOpen"
+              class="map-all-menu-v3"
+            >
+              <button
+                type="button"
+                @click="mapAllMenuOpen = false; showAllPlacesOnMap()"
+              >
+                Alle Orte anzeigen
+              </button><button
+                type="button"
+                @click="mapAllMenuOpen = false; fitAllPlaces()"
+              >
+                Karte zentrieren
+              </button><button
+                type="button"
+                @click="mapAllMenuOpen = false; selectedCategory = 'all'; unvisitedOnly = false; localOnly = false; searchQuery = ''; sortByDistance = false"
+              >
+                Filter zurücksetzen
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="map-toolbar__add"
+            @click="openAddPlace"
+          >
+            ＋ Ort
+          </button>
         </div>
-        <div v-if="activeActivity" class="place-popup" @click.stop>
-          <button class="place-popup__close" type="button" @click="closePlacePopup">✕</button>
+        <div
+          v-if="activeActivity"
+          class="place-popup"
+          @click.stop
+        >
+          <button
+            class="place-popup__close"
+            type="button"
+            @click="closePlacePopup"
+          >
+            ✕
+          </button>
           <h3>🎟️ {{ activeActivity.name }}</h3>
-          <p class="muted">{{ activeActivity.start_time?.slice(0,5) }}<template v-if="activeActivity.end_time">–{{ activeActivity.end_time.slice(0,5) }}</template> Uhr · {{ activeActivity.meeting_place_name }}</p>
-          <p class="muted">{{ activeActivity.status === 'booked' ? '✓ Gebucht' : 'Geplant' }}</p>
-          <p v-if="activeActivity.address">{{ activeActivity.address }}</p>
-          <p v-if="activeActivity.note" class="activity-popup-note">{{ activeActivity.note }}</p>
-          <a v-if="activeActivity.booking_url && /^https?:\/\//i.test(activeActivity.booking_url)" class="popup-button activity-popup-ticket" :href="activeActivity.booking_url" target="_blank" rel="noopener noreferrer">🎟️ Buchung / Ticket öffnen ↗</a>
-          <p v-if="!activityPosition" class="muted">Für diesen Treffpunkt sind keine Kartenkoordinaten hinterlegt.</p>
-          
+          <p class="muted">
+            {{ activeActivity.start_time?.slice(0,5) }}<template v-if="activeActivity.end_time">
+              –{{ activeActivity.end_time.slice(0,5) }}
+            </template> Uhr · {{ activeActivity.meeting_place_name }}
+          </p>
+          <p class="muted">
+            {{ activeActivity.status === 'booked' ? '✓ Gebucht' : 'Geplant' }}
+          </p>
+          <p v-if="activeActivity.address">
+            {{ activeActivity.address }}
+          </p>
+          <p
+            v-if="activeActivity.note"
+            class="activity-popup-note"
+          >
+            {{ activeActivity.note }}
+          </p>
+          <a
+            v-if="activeActivity.booking_url && /^https?:\/\//i.test(activeActivity.booking_url)"
+            class="popup-button activity-popup-ticket"
+            :href="activeActivity.booking_url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >🎟️ Buchung / Ticket öffnen ↗</a>
+          <p
+            v-if="!activityPosition"
+            class="muted"
+          >
+            Für diesen Treffpunkt sind keine Kartenkoordinaten hinterlegt.
+          </p>
         </div>
-        <div v-if="activePlace" ref="placePopup" class="place-popup" :class="{ 'place-popup--editing': editingPlace }" @click.stop>
-          <button class="place-popup__close" type="button" @click="closePlacePopup">✕</button>
+        <div
+          v-if="activePlace"
+          ref="placePopup"
+          class="place-popup"
+          :class="{ 'place-popup--editing': editingPlace }"
+          @click.stop
+        >
+          <button
+            class="place-popup__close"
+            type="button"
+            @click="closePlacePopup"
+          >
+            ✕
+          </button>
           <template v-if="!editingPlace">
             <h3>{{ activePlace.name }}</h3>
-            <p class="muted place-popup__meta">{{ label(activePlace.category || 'other') }}<template v-if="activePlace.is_local_tip"> · ⭐ Local-Tipp</template><template v-if="activePlace.planned_order"> · #{{ activePlace.planned_order }}</template></p>
-            <p v-if="activePlace.address" class="place-popup__address">{{ activePlace.address }}</p>
-            <p v-if="activePlaceDistance != null" class="place-popup__distance">📍 {{ distanceLabel(activePlaceDistance) }}</p>
-            <p v-if="activePlace.note">{{ activePlace.note }}</p>
-            <div v-if="activePlace.opening_hours || activePlace.phone || activePlace.website" class="place-popup__details">
-              <div v-if="activePlace.opening_hours">🕒 {{ activePlace.opening_hours }}</div>
-              <a v-if="activePlace.phone" :href="'tel:' + activePlace.phone.replace(/[^\\d+]/g, '')">📞 {{ activePlace.phone }}</a>
-              <a v-if="activePlace.website" :href="activePlace.website" target="_blank" rel="noopener">🌐 Website öffnen</a>
+            <p class="muted place-popup__meta">
+              {{ label(activePlace.category || 'other') }}<template v-if="activePlace.is_local_tip">
+                · ⭐ Local-Tipp
+              </template><template v-if="activePlace.planned_order">
+                · #{{ activePlace.planned_order }}
+              </template>
+            </p>
+            <p
+              v-if="activePlace.address"
+              class="place-popup__address"
+            >
+              {{ activePlace.address }}
+            </p>
+            <p
+              v-if="activePlaceDistance != null"
+              class="place-popup__distance"
+            >
+              📍 {{ distanceLabel(activePlaceDistance) }}
+            </p>
+            <p v-if="activePlace.note">
+              {{ activePlace.note }}
+            </p>
+            <div
+              v-if="activePlace.opening_hours || activePlace.phone || activePlace.website"
+              class="place-popup__details"
+            >
+              <div v-if="activePlace.opening_hours">
+                🕒 {{ activePlace.opening_hours }}
+              </div>
+              <a
+                v-if="activePlace.phone"
+                :href="'tel:' + activePlace.phone.replace(/[^\\d+]/g, '')"
+              >📞 {{ activePlace.phone }}</a>
+              <a
+                v-if="activePlace.website"
+                :href="activePlace.website"
+                target="_blank"
+                rel="noopener"
+              >🌐 Website öffnen</a>
             </div>
-            <a class="popup-button popup-button--maps" :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(activePlace.name + ' ' + (activePlace.address || ''))" target="_blank" rel="noopener">Google Maps öffnen</a>
+            <a
+              class="popup-button popup-button--maps"
+              :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(activePlace.name + ' ' + (activePlace.address || ''))"
+              target="_blank"
+              rel="noopener"
+            >Google Maps öffnen</a>
             <template v-if="activePlace.category === 'hotel'">
               <div class="place-popup__stay-summary">
                 <strong>Aufenthalt</strong>
                 <span v-if="activePlace.stay_from && activePlace.stay_until">{{ new Date(activePlace.stay_from + 'T12:00:00').toLocaleDateString('de-DE') }} – {{ new Date(activePlace.stay_until + 'T12:00:00').toLocaleDateString('de-DE') }}</span>
-                <span v-else class="muted">Noch kein Aufenthaltszeitraum festgelegt</span>
+                <span
+                  v-else
+                  class="muted"
+                >Noch kein Aufenthaltszeitraum festgelegt</span>
               </div>
             </template>
             <template v-else>
-              <label>Reisetag<select v-model="popupDay"><option value="">Noch offen</option><option v-for="day in tripDays" :key="day.id" :value="day.day_date">{{ new Date(day.day_date + 'T12:00:00').toLocaleDateString('de-DE') }}</option></select></label>
-              <div v-if="popupDay" class="place-popup__times">
-                <label>Von<span class="time-combo"><input :value="manualTimeDraft.popupStart" type="text" inputmode="numeric" placeholder="--:--" maxlength="5" aria-label="Beginn manuell eingeben" @input="manualTimeDraft.popupStart = ($event.target as HTMLInputElement).value" @blur="!suppressManualTimeBlur && commitManualTime('popupStart', ($event.target as HTMLInputElement).value)"><button type="button" aria-label="Beginn über Uhr auswählen" @pointerdown="suppressManualTimeBlur = true" @click="openTimePicker">◷</button><input  :value="popupStart" type="time" step="60" tabindex="-1" aria-hidden="true" @change="commitPickerTime('popupStart', $event)"></span></label>
-                <label>Bis<span class="time-combo"><input :value="manualTimeDraft.popupEnd" type="text" inputmode="numeric" placeholder="--:--" maxlength="5" aria-label="Ende manuell eingeben" @input="manualTimeDraft.popupEnd = ($event.target as HTMLInputElement).value" @blur="!suppressManualTimeBlur && commitManualTime('popupEnd', ($event.target as HTMLInputElement).value)"><button type="button" aria-label="Ende über Uhr auswählen" @pointerdown="suppressManualTimeBlur = true" @click="openTimePicker">◷</button><input  :value="popupEnd" type="time" step="60" tabindex="-1" aria-hidden="true" @change="commitPickerTime('popupEnd', $event)"></span></label>
+              <label>Reisetag<select v-model="popupDay"><option value="">Noch offen</option><option
+                v-for="day in tripDays"
+                :key="day.id"
+                :value="day.day_date"
+              >{{ new Date(day.day_date + 'T12:00:00').toLocaleDateString('de-DE') }}</option></select></label>
+              <div
+                v-if="popupDay"
+                class="place-popup__times"
+              >
+                <label>Von<span class="time-combo"><input
+                  :value="manualTimeDraft.popupStart"
+                  type="text"
+                  inputmode="numeric"
+                  placeholder="--:--"
+                  maxlength="5"
+                  aria-label="Beginn manuell eingeben"
+                  @input="manualTimeDraft.popupStart = ($event.target as HTMLInputElement).value"
+                  @blur="!suppressManualTimeBlur && commitManualTime('popupStart', ($event.target as HTMLInputElement).value)"
+                ><button
+                  type="button"
+                  aria-label="Beginn über Uhr auswählen"
+                  @pointerdown="suppressManualTimeBlur = true"
+                  @click="openTimePicker"
+                >◷</button><input
+                  :value="popupStart"
+                  type="time"
+                  step="60"
+                  tabindex="-1"
+                  aria-hidden="true"
+                  @change="commitPickerTime('popupStart', $event)"
+                ></span></label>
+                <label>Bis<span class="time-combo"><input
+                  :value="manualTimeDraft.popupEnd"
+                  type="text"
+                  inputmode="numeric"
+                  placeholder="--:--"
+                  maxlength="5"
+                  aria-label="Ende manuell eingeben"
+                  @input="manualTimeDraft.popupEnd = ($event.target as HTMLInputElement).value"
+                  @blur="!suppressManualTimeBlur && commitManualTime('popupEnd', ($event.target as HTMLInputElement).value)"
+                ><button
+                  type="button"
+                  aria-label="Ende über Uhr auswählen"
+                  @pointerdown="suppressManualTimeBlur = true"
+                  @click="openTimePicker"
+                >◷</button><input
+                  :value="popupEnd"
+                  type="time"
+                  step="60"
+                  tabindex="-1"
+                  aria-hidden="true"
+                  @change="commitPickerTime('popupEnd', $event)"
+                ></span></label>
               </div>
             </template>
             <div class="place-popup__actions">
-              <p v-if="activePlace.category !== 'hotel'" class="muted">{{ planningSaving ? 'Speichert automatisch …' : 'Änderungen werden automatisch gespeichert' }}</p><p v-if="planningError" class="trip-error">{{ planningError }}</p>
-              <button v-if="activePlace.category !== 'hotel'" class="popup-button popup-button--status" :class="{ 'popup-button--visited': activePlace.visited }" type="button" @click="toggleVisited"><span class="popup-button__icon">{{ activePlace.visited ? '✓' : '○' }}</span><span>{{ activePlace.visited ? 'Besucht' : 'Als besucht markieren' }}</span></button>
-              <button class="popup-button popup-button--edit" type="button" @click="editOriginalAddress = activePlace.address || ''; editingPlace = true"><span class="popup-button__icon">✎</span><span>Bearbeiten</span></button>
-              <button class="popup-button popup-button--danger" type="button" @click="removeActivePlace">Aus Reise löschen</button>
+              <p
+                v-if="activePlace.category !== 'hotel'"
+                class="muted"
+              >
+                {{ planningSaving ? 'Speichert automatisch …' : 'Änderungen werden automatisch gespeichert' }}
+              </p><p
+                v-if="planningError"
+                class="trip-error"
+              >
+                {{ planningError }}
+              </p>
+              <button
+                v-if="activePlace.category !== 'hotel'"
+                class="popup-button popup-button--status"
+                :class="{ 'popup-button--visited': activePlace.visited }"
+                type="button"
+                @click="toggleVisited"
+              >
+                <span class="popup-button__icon">{{ activePlace.visited ? '✓' : '○' }}</span><span>{{ activePlace.visited ? 'Besucht' : 'Als besucht markieren' }}</span>
+              </button>
+              <button
+                class="popup-button popup-button--edit"
+                type="button"
+                @click="editOriginalAddress = activePlace.address || ''; editingPlace = true"
+              >
+                <span class="popup-button__icon">✎</span><span>Bearbeiten</span>
+              </button>
+              <button
+                class="popup-button popup-button--danger"
+                type="button"
+                @click="removeActivePlace"
+              >
+                Aus Reise löschen
+              </button>
             </div>
           </template>
           <template v-else>
             <h3>Ort bearbeiten</h3>
             <label>Name<input v-model="activePlace.name"></label>
             <label>Adresse<input v-model="activePlace.address"></label>
-            <label>Kategorie<select v-model="activePlace.category"><option v-for="category in placeCategories" :key="category" :value="category">{{ label(category) }}</option></select></label>
-            <div v-if="activePlace.category === 'hotel'" class="place-popup__times"><label>Aufenthalt von<input v-model="activePlace.stay_from" type="date" :min="trips.currentTrip?.start_date" :max="trips.currentTrip?.end_date"></label><label>Aufenthalt bis<input v-model="activePlace.stay_until" type="date" :min="activePlace.stay_from || trips.currentTrip?.start_date" :max="trips.currentTrip?.end_date"></label></div>
-            <label>Notiz<textarea v-model="activePlace.note"></textarea></label>
-            <label class="place-popup__check"><input v-model="activePlace.is_local_tip" type="checkbox"> Local-Tipp</label>
-            <button class="popup-button popup-button--primary" type="button" @click="savePlaceEdit">Änderungen speichern</button>
-            <button class="popup-button" type="button" @click="editingPlace = false">Abbrechen</button>
+            <label>Kategorie<select v-model="activePlace.category"><option
+              v-for="category in placeCategories"
+              :key="category"
+              :value="category"
+            >{{ label(category) }}</option></select></label>
+            <div
+              v-if="activePlace.category === 'hotel'"
+              class="place-popup__times"
+            >
+              <label>Aufenthalt von<input
+                v-model="activePlace.stay_from"
+                type="date"
+                :min="trips.currentTrip?.start_date"
+                :max="trips.currentTrip?.end_date"
+              ></label><label>Aufenthalt bis<input
+                v-model="activePlace.stay_until"
+                type="date"
+                :min="activePlace.stay_from || trips.currentTrip?.start_date"
+                :max="trips.currentTrip?.end_date"
+              ></label>
+            </div>
+            <label>Notiz<textarea v-model="activePlace.note" /></label>
+            <label class="place-popup__check"><input
+              v-model="activePlace.is_local_tip"
+              type="checkbox"
+            > Local-Tipp</label>
+            <button
+              class="popup-button popup-button--primary"
+              type="button"
+              @click="savePlaceEdit"
+            >
+              Änderungen speichern
+            </button>
+            <button
+              class="popup-button"
+              type="button"
+              @click="editingPlace = false"
+            >
+              Abbrechen
+            </button>
           </template>
         </div>
       </section>
     </section>
-    <div v-if="activityOpen" class="place-dialog-backdrop" @click.self="activityOpen = false">
-      <form class="place-dialog activity-form" role="dialog" aria-modal="true" aria-label="Aktivität hinzufügen" @submit.prevent="createActivity">
+    <div
+      v-if="activityOpen"
+      class="place-dialog-backdrop"
+      @click.self="activityOpen = false"
+    >
+      <form
+        class="place-dialog activity-form"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Aktivität hinzufügen"
+        @submit.prevent="createActivity"
+      >
         <h2>{{ editingActivityId ? "Aktivität bearbeiten" : "Aktivität hinzufügen" }}</h2>
-        <label>Name<input v-model="activityName" required></label>
-        <label>Reisetag<select v-model="activityDayId" required><option v-for="day in tripDays" :key="day.id" :value="day.id">{{ day.day_date }}</option></select></label>
-        <label>Beginn<span class="time-combo"><input :value="manualTimeDraft.activityStart" type="text" inputmode="numeric" placeholder="--:--" maxlength="5" required aria-label="Beginn manuell eingeben" @input="manualTimeDraft.activityStart = ($event.target as HTMLInputElement).value" @blur="!suppressManualTimeBlur && commitManualTime('activityStart', ($event.target as HTMLInputElement).value)"><button type="button" aria-label="Beginn über Uhr auswählen" @pointerdown="suppressManualTimeBlur = true" @click="openTimePicker">◷</button><input  :value="activityStart" type="time" step="60" tabindex="-1" aria-hidden="true" @change="commitPickerTime('activityStart', $event)"></span></label>
-                <label>Ende (optional)<input v-model="activityEnd" type="time" step="60"></label>
+        <label>Name<input
+          v-model="activityName"
+          required
+        ></label>
+        <label>Reisetag<select
+          v-model="activityDayId"
+          required
+        ><option
+          v-for="day in tripDays"
+          :key="day.id"
+          :value="day.id"
+        >{{ day.day_date }}</option></select></label>
+        <label>Beginn<span class="time-combo"><input
+          :value="manualTimeDraft.activityStart"
+          type="text"
+          inputmode="numeric"
+          placeholder="--:--"
+          maxlength="5"
+          required
+          aria-label="Beginn manuell eingeben"
+          @input="manualTimeDraft.activityStart = ($event.target as HTMLInputElement).value"
+          @blur="!suppressManualTimeBlur && commitManualTime('activityStart', ($event.target as HTMLInputElement).value)"
+        ><button
+          type="button"
+          aria-label="Beginn über Uhr auswählen"
+          @pointerdown="suppressManualTimeBlur = true"
+          @click="openTimePicker"
+        >◷</button><input
+          :value="activityStart"
+          type="time"
+          step="60"
+          tabindex="-1"
+          aria-hidden="true"
+          @change="commitPickerTime('activityStart', $event)"
+        ></span></label>
+        <label>Ende (optional)<input
+          v-model="activityEnd"
+          type="time"
+          step="60"
+        ></label>
         <label>Status<select v-model="activityStatus"><option value="planned">Geplant</option><option value="booked">Gebucht</option></select></label>
-        <label>Notizen<textarea v-model="activityNote" rows="3" maxlength="800" placeholder="z. B. 15 Minuten vorher da sein"></textarea></label>
-        <label>Buchungs-/Ticket-Link<input v-model="activityBookingUrl" type="url" maxlength="1000" placeholder="https://…"></label>
-        <label>Treffpunkt über Google suchen<div ref="activityPlaceHost" class="google-place-host"></div></label>
-        <p v-if="activityPlaceError" class="muted">{{ activityPlaceError }}</p>
-        <p v-if="activityMeeting" class="muted">Ausgewählt: {{ activityMeeting }}</p>
-        <p v-if="activityAddress" class="muted">{{ activityAddress }}</p>
-        <p v-if="activityError" class="trip-error">{{ activityError }}</p>
-        <div class="place-dialog__actions"><button v-if="editingActivityId" type="button" :disabled="activitySaving" @click="deleteActivity">Löschen</button><button type="button" @click="activityOpen = false">Abbrechen</button><button type="submit" :disabled="activitySaving">{{ activitySaving ? 'Speichern …' : 'Aktivität speichern' }}</button></div>
+        <label>Notizen<textarea
+          v-model="activityNote"
+          rows="3"
+          maxlength="800"
+          placeholder="z. B. 15 Minuten vorher da sein"
+        /></label>
+        <label>Buchungs-/Ticket-Link<input
+          v-model="activityBookingUrl"
+          type="url"
+          maxlength="1000"
+          placeholder="https://…"
+        ></label>
+        <label>Treffpunkt über Google suchen<div
+          ref="activityPlaceHost"
+          class="google-place-host"
+        /></label>
+        <p
+          v-if="activityPlaceError"
+          class="muted"
+        >
+          {{ activityPlaceError }}
+        </p>
+        <p
+          v-if="activityMeeting"
+          class="muted"
+        >
+          Ausgewählt: {{ activityMeeting }}
+        </p>
+        <p
+          v-if="activityAddress"
+          class="muted"
+        >
+          {{ activityAddress }}
+        </p>
+        <p
+          v-if="activityError"
+          class="trip-error"
+        >
+          {{ activityError }}
+        </p>
+        <div class="place-dialog__actions">
+          <button
+            v-if="editingActivityId"
+            type="button"
+            :disabled="activitySaving"
+            @click="deleteActivity"
+          >
+            Löschen
+          </button><button
+            type="button"
+            @click="activityOpen = false"
+          >
+            Abbrechen
+          </button><button
+            type="submit"
+            :disabled="activitySaving"
+          >
+            {{ activitySaving ? 'Speichern …' : 'Aktivität speichern' }}
+          </button>
+        </div>
       </form>
     </div>
-    <div v-if="addPlaceOpen" class="place-dialog-backdrop" @click.self="addPlaceOpen = false">
-      <section class="place-dialog" role="dialog" aria-modal="true" aria-label="Ort hinzufügen">
-        <button class="place-dialog__close" type="button" @click="addPlaceOpen = false">✕</button>
-        <p class="auth-card__eyebrow">Gemeinsame Reisedatenbank</p>
+    <div
+      v-if="addPlaceOpen"
+      class="place-dialog-backdrop"
+      @click.self="addPlaceOpen = false"
+    >
+      <section
+        class="place-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ort hinzufügen"
+      >
+        <button
+          class="place-dialog__close"
+          type="button"
+          @click="addPlaceOpen = false"
+        >
+          ✕
+        </button>
+        <p class="auth-card__eyebrow">
+          Gemeinsame Reisedatenbank
+        </p>
         <h2>Ort hinzufügen</h2>
-        <label>Auf Google Maps suchen<div ref="addPlaceHost" class="google-place-host"></div></label>
-        <div class="place-dialog__divider">oder manuell eingeben</div>
-        <label>Name<input v-model="addPlaceName" type="text"></label>
-        <label>Adresse<input v-model="addPlaceAddress" type="text"></label>
-        <label>Kategorie<select v-model="addPlaceCategory"><option v-for="category in placeCategories" :key="category" :value="category">{{ label(category) }}</option></select></label>
-        <div v-if="addPlaceCategory === 'hotel'" class="place-dialog__stay"><label>Aufenthalt von<input v-model="addPlaceStayFrom" type="date" :min="trips.currentTrip?.start_date" :max="trips.currentTrip?.end_date"></label><label>Aufenthalt bis<input v-model="addPlaceStayUntil" type="date" :min="addPlaceStayFrom || trips.currentTrip?.start_date" :max="trips.currentTrip?.end_date"></label></div>
-        <label v-else>Reisetag<select v-model="addPlaceDay"><option value="">Noch offen</option><option v-for="day in tripDays" :key="day.id" :value="day.day_date">{{ new Date(day.day_date + 'T12:00:00').toLocaleDateString('de-DE') }}</option></select></label>
-        <label>Notiz<textarea v-model="addPlaceNote"></textarea></label>
-        <label class="place-dialog__check"><input v-model="addPlaceLocalTip" type="checkbox"> ⭐ Als Local-Tipp markieren</label>
-        <p v-if="addPlaceMessage" :class="addPlaceDuplicateId ? 'place-dialog__duplicate' : 'muted'">{{ addPlaceMessage }}</p>
-        <div class="place-dialog__actions"><button type="button" @click="addPlaceOpen = false">Abbrechen</button><button class="popup-button--primary" type="button" :disabled="addPlaceSaving" @click="saveNewPlace">{{ addPlaceSaving ? 'Speichern …' : 'Ort speichern' }}</button></div>
+        <label>Auf Google Maps suchen<div
+          ref="addPlaceHost"
+          class="google-place-host"
+        /></label>
+        <div class="place-dialog__divider">
+          oder manuell eingeben
+        </div>
+        <label>Name<input
+          v-model="addPlaceName"
+          type="text"
+        ></label>
+        <label>Adresse<input
+          v-model="addPlaceAddress"
+          type="text"
+        ></label>
+        <label>Kategorie<select v-model="addPlaceCategory"><option
+          v-for="category in placeCategories"
+          :key="category"
+          :value="category"
+        >{{ label(category) }}</option></select></label>
+        <div
+          v-if="addPlaceCategory === 'hotel'"
+          class="place-dialog__stay"
+        >
+          <label>Aufenthalt von<input
+            v-model="addPlaceStayFrom"
+            type="date"
+            :min="trips.currentTrip?.start_date"
+            :max="trips.currentTrip?.end_date"
+          ></label><label>Aufenthalt bis<input
+            v-model="addPlaceStayUntil"
+            type="date"
+            :min="addPlaceStayFrom || trips.currentTrip?.start_date"
+            :max="trips.currentTrip?.end_date"
+          ></label>
+        </div>
+        <label v-else>Reisetag<select v-model="addPlaceDay"><option value="">Noch offen</option><option
+          v-for="day in tripDays"
+          :key="day.id"
+          :value="day.day_date"
+        >{{ new Date(day.day_date + 'T12:00:00').toLocaleDateString('de-DE') }}</option></select></label>
+        <label>Notiz<textarea v-model="addPlaceNote" /></label>
+        <label class="place-dialog__check"><input
+          v-model="addPlaceLocalTip"
+          type="checkbox"
+        > ⭐ Als Local-Tipp markieren</label>
+        <p
+          v-if="addPlaceMessage"
+          :class="addPlaceDuplicateId ? 'place-dialog__duplicate' : 'muted'"
+        >
+          {{ addPlaceMessage }}
+        </p>
+        <div class="place-dialog__actions">
+          <button
+            type="button"
+            @click="addPlaceOpen = false"
+          >
+            Abbrechen
+          </button><button
+            class="popup-button--primary"
+            type="button"
+            :disabled="addPlaceSaving"
+            @click="saveNewPlace"
+          >
+            {{ addPlaceSaving ? 'Speichern …' : 'Ort speichern' }}
+          </button>
+        </div>
       </section>
     </div>
     <Teleport to="body">
-      <div v-if="tripSwitchOpen" class="workspace-trip-switch-backdrop" @click.self="tripSwitchOpen=false" @keydown.esc="tripSwitchOpen=false">
-        <section class="workspace-trip-switch" role="dialog" aria-modal="true" aria-label="Reise wechseln">
-          <header><h2>Reise wechseln</h2><button type="button" @click="tripSwitchOpen=false">Schließen</button></header>
-          <p v-if="tripSwitchLoading">Reisen werden geladen …</p>
-          <p v-if="tripSwitchError" role="alert">{{ tripSwitchError }}</p>
-          <p v-if="tripSwitchBlocked">Laufende Vorgänge bitte zuerst abwarten.</p>
+      <div
+        v-if="tripSwitchOpen"
+        class="workspace-trip-switch-backdrop"
+        @click.self="tripSwitchOpen=false"
+        @keydown.esc="tripSwitchOpen=false"
+      >
+        <section
+          class="workspace-trip-switch"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reise wechseln"
+        >
+          <header>
+            <h2>Reise wechseln</h2><button
+              type="button"
+              @click="tripSwitchOpen=false"
+            >
+              Schließen
+            </button>
+          </header>
+          <p v-if="tripSwitchLoading">
+            Reisen werden geladen …
+          </p>
+          <p
+            v-if="tripSwitchError"
+            role="alert"
+          >
+            {{ tripSwitchError }}
+          </p>
+          <p v-if="tripSwitchBlocked">
+            Laufende Vorgänge bitte zuerst abwarten.
+          </p>
           <div class="workspace-trip-switch-list">
-            <button v-for="row in tripSwitchRows" :key="row.trip.id" type="button" :disabled="tripSwitchBlocked || (!row.snapshot && !tripSwitchOnline)" @click="switchWorkspaceTrip(row.trip)">
+            <button
+              v-for="row in tripSwitchRows"
+              :key="row.trip.id"
+              type="button"
+              :disabled="tripSwitchBlocked || (!row.snapshot && !tripSwitchOnline)"
+              @click="switchWorkspaceTrip(row.trip)"
+            >
               <strong>{{ row.trip.name }}{{ row.trip.id === trips.currentTrip?.id ? ' · Aktuell geöffnet' : '' }}</strong>
               <span>{{ row.trip.destination }} · {{ row.trip.start_date }} – {{ row.trip.end_date }}</span>
               <small>{{ row.snapshot ? 'Reisedaten offline gespeichert' : 'Keine Offline-Reisedaten' }} · {{ row.map ? 'Karte gespeichert' : 'Keine Offline-Karte' }}</small>
             </button>
           </div>
-          <button type="button" :disabled="tripSwitchBlocked" @click="manageWorkspaceTrips">Alle Reisen verwalten</button>
+          <button
+            type="button"
+            :disabled="tripSwitchBlocked"
+            @click="manageWorkspaceTrips"
+          >
+            Alle Reisen verwalten
+          </button>
         </section>
       </div>
     </Teleport>

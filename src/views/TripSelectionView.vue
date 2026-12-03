@@ -317,33 +317,294 @@ onUnmounted(clearTripDrag)
 </script>
 
 <template>
-<main class="trips-page"><section class="trips-shell">
-<header class="trips-header"><div><p class="auth-card__eyebrow">Travel Planner</p><h1>Meine Reisen</h1><p v-if="auth.user?.email">{{ auth.user.email }}</p></div>
-<div class="header-actions"><button @click="router.push('/account')" class="secondary-button">Konto</button><button @click="logout" class="secondary-button">Abmelden</button></div></header>
-<div class="trips-toolbar trip-toolbar-v3"><button class="trip-new-button" @click="openEditor()">＋ Neue Reise</button><div class="trip-sort-section"><span class="trip-sort-label">Sortierung</span><div class="trip-sort-controls"><button type="button" :aria-pressed="sortMode === 'date'" :class="{ 'trip-sort-active': sortMode === 'date' }" @click="setSortMode('date')">Datum</button><button type="button" :aria-pressed="sortMode === 'manual'" :class="{ 'trip-sort-active': sortMode === 'manual' }" @click="setSortMode('manual')">Manuell</button></div></div></div><p v-if="message" class="trip-sort-message" role="status">{{ message }}</p>
-<div class="trip-sort-controls" role="group" aria-label="Reisen filtern">
-<button v-for="filter in (['active','past','all'] as const)" :key="filter" type="button" :disabled="!!draggingTripId" :aria-pressed="tripFilter === filter" :class="{ 'trip-sort-active': tripFilter === filter }" @click="tripFilter=filter">{{ filter === 'active' ? 'Aktuell & geplant (' + (sortedTrips.length - pastCount) + ')' : filter === 'past' ? 'Vergangen (' + pastCount + ')' : 'Alle (' + sortedTrips.length + ')' }}</button>
-</div>
-<p v-if="sortMode === 'manual'" class="trip-sort-hint">Reihenfolge über ⋮⋮ ändern · wird automatisch gespeichert.</p>
-<section v-if="trips.loading" class="empty-card">Reisen werden geladen …</section>
-<section v-else-if="!sortedTrips.length && !loadFailed" class="empty-card">Noch keine Reisen vorhanden.</section>
-<section v-else-if="!visibleTrips.length && !loadFailed" class="empty-card">Keine Reisen in dieser Ansicht.</section>
-<section v-else class="trip-grid">
-<article v-for="trip in visibleTrips" :key="trip.id" class="trip-card" :data-trip-id="trip.id" :class="{ 'trip-card--dragging': draggingTripId === trip.id }">
-<button v-if="sortMode === 'manual'" type="button" class="trip-sort-handle" aria-label="Reise verschieben" :disabled="sortingBusy" @pointerdown="startTripDrag($event,trip.id)">⠿</button>
-<button class="trip-card-main" @click="openTrip(trip)"><strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }} · {{ tripStatus(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span><span v-if="offlineSummaries[trip.id]" class="trip-offline-summary"><span>{{ offlineSummaries[trip.id]?.data ? '✓' : '○' }} Reisedaten · {{ offlineSummaries[trip.id]?.map === null ? '?' : offlineSummaries[trip.id]?.map ? '✓' : '○' }} Karte</span><span>{{ !offlineSummaries[trip.id]?.data ? 'Tagesrouten: nicht prüfbar' : offlineSummaries[trip.id]?.required === 0 ? 'Tagesrouten: keine erforderlich' : 'Tagesrouten: ' + offlineSummaries[trip.id]?.ready + ' / ' + offlineSummaries[trip.id]?.required + ' aktuell' }}</span><strong>{{ offlineLabel(offlineSummaries[trip.id]!) }}</strong><small>Stand der lokal gespeicherten Planung</small></span><small v-else>Offline-Status wird geprüft …</small></button>
-<div class="trip-card-actions"><button class="secondary-button" @click="openMembers(trip)">Mitglieder</button><button v-if="trip.current_user_role === 'owner'" class="secondary-button" @click="openEditor(trip)">Bearbeiten</button><button v-if="trip.current_user_role === 'owner'" class="danger-button" @click="deleteTrip(trip)">Löschen</button><button v-else class="danger-button" @click="leave(trip)">Reise verlassen</button></div>
-</article></section>
-</section>
+  <main class="trips-page">
+    <section class="trips-shell">
+      <header class="trips-header">
+        <div>
+          <p class="auth-card__eyebrow">
+            Travel Planner
+          </p><h1>Meine Reisen</h1><p v-if="auth.user?.email">
+            {{ auth.user.email }}
+          </p>
+        </div>
+        <div class="header-actions">
+          <button
+            class="secondary-button"
+            @click="router.push('/account')"
+          >
+            Konto
+          </button><button
+            class="secondary-button"
+            @click="logout"
+          >
+            Abmelden
+          </button>
+        </div>
+      </header>
+      <div class="trips-toolbar trip-toolbar-v3">
+        <button
+          class="trip-new-button"
+          @click="openEditor()"
+        >
+          ＋ Neue Reise
+        </button><div class="trip-sort-section">
+          <span class="trip-sort-label">Sortierung</span><div class="trip-sort-controls">
+            <button
+              type="button"
+              :aria-pressed="sortMode === 'date'"
+              :class="{ 'trip-sort-active': sortMode === 'date' }"
+              @click="setSortMode('date')"
+            >
+              Datum
+            </button><button
+              type="button"
+              :aria-pressed="sortMode === 'manual'"
+              :class="{ 'trip-sort-active': sortMode === 'manual' }"
+              @click="setSortMode('manual')"
+            >
+              Manuell
+            </button>
+          </div>
+        </div>
+      </div><p
+        v-if="message"
+        class="trip-sort-message"
+        role="status"
+      >
+        {{ message }}
+      </p>
+      <div
+        class="trip-sort-controls"
+        role="group"
+        aria-label="Reisen filtern"
+      >
+        <button
+          v-for="filter in (['active','past','all'] as const)"
+          :key="filter"
+          type="button"
+          :disabled="!!draggingTripId"
+          :aria-pressed="tripFilter === filter"
+          :class="{ 'trip-sort-active': tripFilter === filter }"
+          @click="tripFilter=filter"
+        >
+          {{ filter === 'active' ? 'Aktuell & geplant (' + (sortedTrips.length - pastCount) + ')' : filter === 'past' ? 'Vergangen (' + pastCount + ')' : 'Alle (' + sortedTrips.length + ')' }}
+        </button>
+      </div>
+      <p
+        v-if="sortMode === 'manual'"
+        class="trip-sort-hint"
+      >
+        Reihenfolge über ⋮⋮ ändern · wird automatisch gespeichert.
+      </p>
+      <section
+        v-if="trips.loading"
+        class="empty-card"
+      >
+        Reisen werden geladen …
+      </section>
+      <section
+        v-else-if="!sortedTrips.length && !loadFailed"
+        class="empty-card"
+      >
+        Noch keine Reisen vorhanden.
+      </section>
+      <section
+        v-else-if="!visibleTrips.length && !loadFailed"
+        class="empty-card"
+      >
+        Keine Reisen in dieser Ansicht.
+      </section>
+      <section
+        v-else
+        class="trip-grid"
+      >
+        <article
+          v-for="trip in visibleTrips"
+          :key="trip.id"
+          class="trip-card"
+          :data-trip-id="trip.id"
+          :class="{ 'trip-card--dragging': draggingTripId === trip.id }"
+        >
+          <button
+            v-if="sortMode === 'manual'"
+            type="button"
+            class="trip-sort-handle"
+            aria-label="Reise verschieben"
+            :disabled="sortingBusy"
+            @pointerdown="startTripDrag($event,trip.id)"
+          >
+            ⠿
+          </button>
+          <button
+            class="trip-card-main"
+            @click="openTrip(trip)"
+          >
+            <strong>{{ trip.name }}</strong><span>{{ trip.destination }}</span><small>{{ dateRange(trip) }} · {{ tripStatus(trip) }}</small><span class="badge">{{ roleLabel(trip.current_user_role) }}</span><span
+              v-if="offlineSummaries[trip.id]"
+              class="trip-offline-summary"
+            ><span>{{ offlineSummaries[trip.id]?.data ? '✓' : '○' }} Reisedaten · {{ offlineSummaries[trip.id]?.map === null ? '?' : offlineSummaries[trip.id]?.map ? '✓' : '○' }} Karte</span><span>{{ !offlineSummaries[trip.id]?.data ? 'Tagesrouten: nicht prüfbar' : offlineSummaries[trip.id]?.required === 0 ? 'Tagesrouten: keine erforderlich' : 'Tagesrouten: ' + offlineSummaries[trip.id]?.ready + ' / ' + offlineSummaries[trip.id]?.required + ' aktuell' }}</span><strong>{{ offlineLabel(offlineSummaries[trip.id]!) }}</strong><small>Stand der lokal gespeicherten Planung</small></span><small v-else>Offline-Status wird geprüft …</small>
+          </button>
+          <div class="trip-card-actions">
+            <button
+              class="secondary-button"
+              @click="openMembers(trip)"
+            >
+              Mitglieder
+            </button><button
+              v-if="trip.current_user_role === 'owner'"
+              class="secondary-button"
+              @click="openEditor(trip)"
+            >
+              Bearbeiten
+            </button><button
+              v-if="trip.current_user_role === 'owner'"
+              class="danger-button"
+              @click="deleteTrip(trip)"
+            >
+              Löschen
+            </button><button
+              v-else
+              class="danger-button"
+              @click="leave(trip)"
+            >
+              Reise verlassen
+            </button>
+          </div>
+        </article>
+      </section>
+    </section>
 
-<Teleport to="body"><div v-if="editorOpen" class="app-modal-backdrop" @click.self="editorOpen=false"><form class="dialog-card" @submit.prevent="saveTrip"><h2>{{ editing ? 'Reise bearbeiten' : 'Neue Reise' }}</h2>
-<label>Name<input v-model="form.name" required></label><label>Reiseziel<input v-model="form.destination" required></label><p v-if="destinationMessage" class="destination-validation">{{ destinationMessage }}</p><label>Startdatum<input v-model="form.startDate" type="date" required @change="syncEndDate"></label><label>Enddatum<input v-model="form.endDate" type="date" :min="form.startDate" required></label>
-<div class="dialog-actions"><button type="button" class="secondary-button" @click="editorOpen=false">Abbrechen</button><button :disabled="busy" type="submit">Speichern</button></div></form></div></Teleport>
+    <Teleport to="body">
+      <div
+        v-if="editorOpen"
+        class="app-modal-backdrop"
+        @click.self="editorOpen=false"
+      >
+        <form
+          class="dialog-card"
+          @submit.prevent="saveTrip"
+        >
+          <h2>{{ editing ? 'Reise bearbeiten' : 'Neue Reise' }}</h2>
+          <label>Name<input
+            v-model="form.name"
+            required
+          ></label><label>Reiseziel<input
+            v-model="form.destination"
+            required
+          ></label><p
+            v-if="destinationMessage"
+            class="destination-validation"
+          >
+            {{ destinationMessage }}
+          </p><label>Startdatum<input
+            v-model="form.startDate"
+            type="date"
+            required
+            @change="syncEndDate"
+          ></label><label>Enddatum<input
+            v-model="form.endDate"
+            type="date"
+            :min="form.startDate"
+            required
+          ></label>
+          <div class="dialog-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              @click="editorOpen=false"
+            >
+              Abbrechen
+            </button><button
+              :disabled="busy"
+              type="submit"
+            >
+              Speichern
+            </button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
 
-<Teleport to="body"><div v-if="membersOpen" class="app-modal-backdrop" @click.self="membersOpen=false"><section class="dialog-card members-card"><div class="dialog-heading"><h2>Mitglieder · {{ membersTrip?.name }}</h2><button class="secondary-button" @click="membersOpen=false">Schließen</button></div>
-<form v-if="meIsOwner" class="member-add" @submit.prevent="addMember"><select v-model="selectedCandidate" required><option value="">{{ candidates.length ? 'Benutzer auswählen …' : 'Keine weiteren Benutzer verfügbar' }}</option><option v-for="c in candidates" :key="c.id" :value="c.id">{{ c.username || 'Benutzer' }}</option></select><select v-model="selectedRole"><option value="editor">Editor</option><option value="viewer">Viewer</option></select><button type="submit" :disabled="!selectedCandidate">Hinzufügen</button></form>
-<p v-if="membersMessage">{{ membersMessage }}</p><div class="member-list"><article v-for="member in members" :key="member.user_id" class="member-row"><div><strong>{{ member.username || member.email || 'Benutzer' }}</strong><small>{{ roleLabel(member.role) }}<template v-if="member.user_id===auth.user?.id"> · Du</template></small></div><div v-if="meIsOwner && member.role !== 'owner'" class="member-controls"><select :value="member.role" @change="changeRole(member,$event)"><option value="editor">Editor</option><option value="viewer">Viewer</option></select><button class="danger-button" @click="removeMember(member)">Entfernen</button></div></article></div></section></div></Teleport>
-</main>
+    <Teleport to="body">
+      <div
+        v-if="membersOpen"
+        class="app-modal-backdrop"
+        @click.self="membersOpen=false"
+      >
+        <section class="dialog-card members-card">
+          <div class="dialog-heading">
+            <h2>Mitglieder · {{ membersTrip?.name }}</h2><button
+              class="secondary-button"
+              @click="membersOpen=false"
+            >
+              Schließen
+            </button>
+          </div>
+          <form
+            v-if="meIsOwner"
+            class="member-add"
+            @submit.prevent="addMember"
+          >
+            <select
+              v-model="selectedCandidate"
+              required
+            >
+              <option value="">
+                {{ candidates.length ? 'Benutzer auswählen …' : 'Keine weiteren Benutzer verfügbar' }}
+              </option><option
+                v-for="c in candidates"
+                :key="c.id"
+                :value="c.id"
+              >
+                {{ c.username || 'Benutzer' }}
+              </option>
+            </select><select v-model="selectedRole">
+              <option value="editor">
+                Editor
+              </option><option value="viewer">
+                Viewer
+              </option>
+            </select><button
+              type="submit"
+              :disabled="!selectedCandidate"
+            >
+              Hinzufügen
+            </button>
+          </form>
+          <p v-if="membersMessage">
+            {{ membersMessage }}
+          </p><div class="member-list">
+            <article
+              v-for="member in members"
+              :key="member.user_id"
+              class="member-row"
+            >
+              <div><strong>{{ member.username || member.email || 'Benutzer' }}</strong><small>{{ roleLabel(member.role) }}<template v-if="member.user_id===auth.user?.id"> · Du</template></small></div><div
+                v-if="meIsOwner && member.role !== 'owner'"
+                class="member-controls"
+              >
+                <select
+                  :value="member.role"
+                  @change="changeRole(member,$event)"
+                >
+                  <option value="editor">
+                    Editor
+                  </option><option value="viewer">
+                    Viewer
+                  </option>
+                </select><button
+                  class="danger-button"
+                  @click="removeMember(member)"
+                >
+                  Entfernen
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </Teleport>
+  </main>
 </template>
 <style scoped>
 .trip-toolbar-v3{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 18px}

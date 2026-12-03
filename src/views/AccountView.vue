@@ -155,50 +155,135 @@ onMounted(loadAccount)
     <section class="account-shell">
       <header class="account-header">
         <div>
-          <p class="auth-card__eyebrow">Travel Planner v3</p>
+          <p class="auth-card__eyebrow">
+            Travel Planner v3
+          </p>
           <h1>Konto</h1>
           <p>{{ auth.user?.email }}</p>
         </div>
-        <button type="button" class="secondary-button" @click="router.push('/trips')">Zurück</button>
+        <button
+          type="button"
+          class="secondary-button"
+          @click="router.push('/trips')"
+        >
+          Zurück
+        </button>
       </header>
 
       <section class="account-section">
         <h2>Profil</h2>
-        <form class="account-form" @submit.prevent="saveProfile">
-          <label>Benutzername <input v-model="username" autocomplete="username"></label>
-          <button type="submit" :disabled="busy">Benutzername speichern</button>
-          <p v-if="profileMessage" class="auth-message">{{ profileMessage }}</p>
+        <form
+          class="account-form"
+          @submit.prevent="saveProfile"
+        >
+          <label>Benutzername <input
+            v-model="username"
+            autocomplete="username"
+          ></label>
+          <button
+            type="submit"
+            :disabled="busy"
+          >
+            Benutzername speichern
+          </button>
+          <p
+            v-if="profileMessage"
+            class="auth-message"
+          >
+            {{ profileMessage }}
+          </p>
         </form>
       </section>
 
       <section class="account-section">
         <h2>Passwort ändern</h2>
-        <form class="account-form" @submit.prevent="changePassword">
-          <label>Neues Passwort <input v-model="newPassword" type="password" autocomplete="new-password"></label>
-          <label>Passwort wiederholen <input v-model="repeatPassword" type="password" autocomplete="new-password"></label>
-          <button type="submit" :disabled="busy">Passwort ändern</button>
-          <p v-if="passwordMessage" class="auth-message">{{ passwordMessage }}</p>
+        <form
+          class="account-form"
+          @submit.prevent="changePassword"
+        >
+          <label>Neues Passwort <input
+            v-model="newPassword"
+            type="password"
+            autocomplete="new-password"
+          ></label>
+          <label>Passwort wiederholen <input
+            v-model="repeatPassword"
+            type="password"
+            autocomplete="new-password"
+          ></label>
+          <button
+            type="submit"
+            :disabled="busy"
+          >
+            Passwort ändern
+          </button>
+          <p
+            v-if="passwordMessage"
+            class="auth-message"
+          >
+            {{ passwordMessage }}
+          </p>
         </form>
       </section>
 
-      <section v-if="admin" class="account-section">
+      <section
+        v-if="admin"
+        class="account-section"
+      >
         <h2>Benutzerverwaltung</h2>
-        <form class="admin-invite" @submit.prevent="sendInvite">
-          <label>Benutzername <input v-model="inviteUsername" required></label>
-          <label>E-Mail <input v-model="inviteEmail" type="email" required></label>
-          <button type="submit" :disabled="busy">Benutzer einladen</button>
+        <form
+          class="admin-invite"
+          @submit.prevent="sendInvite"
+        >
+          <label>Benutzername <input
+            v-model="inviteUsername"
+            required
+          ></label>
+          <label>E-Mail <input
+            v-model="inviteEmail"
+            type="email"
+            required
+          ></label>
+          <button
+            type="submit"
+            :disabled="busy"
+          >
+            Benutzer einladen
+          </button>
         </form>
-        <p v-if="adminMessage" class="auth-message">{{ adminMessage }}</p>
+        <p
+          v-if="adminMessage"
+          class="auth-message"
+        >
+          {{ adminMessage }}
+        </p>
         <div class="admin-users">
-          <article v-for="item in sortedUsers" :key="item.id" class="admin-user">
+          <article
+            v-for="item in sortedUsers"
+            :key="item.id"
+            class="admin-user"
+          >
             <div>
               <strong>{{ item.username || 'Ohne Benutzername' }}</strong>
-              <span v-if="item.is_admin" class="badge">Admin</span>
+              <span
+                v-if="item.is_admin"
+                class="badge"
+              >Admin</span>
               <small>{{ item.email || 'Keine E-Mail' }}</small>
               <small v-if="item.last_sign_in_at">Letzte Anmeldung: {{ new Date(item.last_sign_in_at).toLocaleString('de-DE') }}</small>
             </div>
-            <span v-if="item.id === auth.user?.id" class="badge">Du</span>
-            <button v-else type="button" class="danger-button" @click="removeUser(item)">Löschen</button>
+            <span
+              v-if="item.id === auth.user?.id"
+              class="badge"
+            >Du</span>
+            <button
+              v-else
+              type="button"
+              class="danger-button"
+              @click="removeUser(item)"
+            >
+              Löschen
+            </button>
           </article>
         </div>
       </section>

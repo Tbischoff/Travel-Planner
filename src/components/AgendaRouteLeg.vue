@@ -9,32 +9,76 @@ defineEmits<{ retry: [] }>()
 </script>
 
 <template>
-  <div v-if="metric" class="today-leg">
-    <small v-if="specialLabel" class="route-leg-label">{{ specialLabel }}</small>
-    <div v-if="metric.mode !== 'transit'" class="today-leg__summary">
+  <div
+    v-if="metric"
+    class="today-leg"
+  >
+    <small
+      v-if="specialLabel"
+      class="route-leg-label"
+    >{{ specialLabel }}</small>
+    <div
+      v-if="metric.mode !== 'transit'"
+      class="today-leg__summary"
+    >
       <span class="today-leg__icon">{{ metric.mode === 'driving' ? '🚗' : '🚶' }}</span>
       <span class="today-leg__body"><strong>{{ duration }}</strong><small>{{ distance }} · {{ metric.mode === 'driving' ? 'Auto' : 'Fußweg' }}</small></span>
     </div>
-    <details v-else class="today-leg__details">
+    <details
+      v-else
+      class="today-leg__details"
+    >
       <summary class="today-leg__summary">
         <span class="today-leg__icon">🚇</span>
         <span class="today-leg__body"><strong>{{ duration }}</strong><small>{{ distance }} · ÖPNV</small></span>
         <span class="today-leg__expand">Details <span aria-hidden="true">⌄</span></span>
       </summary>
       <div class="today-leg__connections">
-        <p v-if="warning" class="today-transit-warning" role="status">{{ warning }}</p>
-        <div v-for="(connection, i) in connections" :key="JSON.stringify([i,connection.line,connection.from,connection.to,connection.headsign])" class="today-leg__connection">
+        <p
+          v-if="warning"
+          class="today-transit-warning"
+          role="status"
+        >
+          {{ warning }}
+        </p>
+        <div
+          v-for="(connection, i) in connections"
+          :key="JSON.stringify([i,connection.line,connection.from,connection.to,connection.headsign])"
+          class="today-leg__connection"
+        >
           <strong>{{ connection.icon }} {{ connection.line }}<span v-if="connection.headsign"> · {{ connection.headsign }}</span></strong>
           <small v-if="connection.departure || connection.arrival">{{ connection.departure || '–' }}–{{ connection.arrival || '–' }} Uhr<span v-if="connection.stops"> · {{ connection.stops }} Haltestellen</span></small>
           <small>📍 {{ connection.from || 'Einstieg' }} → {{ connection.to || 'Ausstieg' }}</small>
-          <TransitLiveHint v-if="!offline" :connection="connection" :country="country" :trip-preview="tripPreview" :context-key="contextKey" />
+          <TransitLiveHint
+            v-if="!offline"
+            :connection="connection"
+            :country="country"
+            :trip-preview="tripPreview"
+            :context-key="contextKey"
+          />
           <small v-else>Offline · gespeicherte Verbindung</small>
         </div>
         <div v-if="!connections.length">
-          <p class="muted">{{ busy ? 'Verbindungsdetails werden berechnet …' : 'Keine Linien- oder Haltestellendetails verfügbar.' }}</p>
-          <button v-if="!offline" type="button" class="route-leg-retry" :disabled="busy" @click="$emit('retry')">Verbindung neu berechnen</button>
+          <p class="muted">
+            {{ busy ? 'Verbindungsdetails werden berechnet …' : 'Keine Linien- oder Haltestellendetails verfügbar.' }}
+          </p>
+          <button
+            v-if="!offline"
+            type="button"
+            class="route-leg-retry"
+            :disabled="busy"
+            @click="$emit('retry')"
+          >
+            Verbindung neu berechnen
+          </button>
         </div>
-        <a v-if="!offline" :href="mapsUrl" target="_blank" rel="noopener noreferrer" class="today-transit-maplink">🚇 Aktuelle Verbindung in Google Maps öffnen ↗</a>
+        <a
+          v-if="!offline"
+          :href="mapsUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="today-transit-maplink"
+        >🚇 Aktuelle Verbindung in Google Maps öffnen ↗</a>
       </div>
     </details>
   </div>

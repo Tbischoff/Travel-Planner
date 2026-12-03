@@ -38,20 +38,48 @@ async function submit(): Promise<void> {
 
 <template>
   <main class="auth-page">
-    <form class="auth-card" @submit.prevent="submit">
-      <p class="auth-card__eyebrow">Travel Planner v3</p>
+    <form
+      class="auth-card"
+      @submit.prevent="submit"
+    >
+      <p class="auth-card__eyebrow">
+        Travel Planner v3
+      </p>
       <h1>{{ isInvite ? 'Konto einrichten' : 'Neues Passwort festlegen' }}</h1>
       <p>{{ isInvite ? 'Willkommen beim Travel Planner! Lege jetzt dein persönliches Passwort fest.' : 'Lege jetzt ein neues Passwort für dein Travel-Planner-Konto fest.' }}</p>
       <label>
         Neues Passwort
-        <input v-model="password" type="password" autocomplete="new-password" minlength="8" required>
+        <input
+          v-model="password"
+          type="password"
+          autocomplete="new-password"
+          minlength="8"
+          required
+        >
       </label>
       <label>
         Passwort wiederholen
-        <input v-model="repeat" type="password" autocomplete="new-password" minlength="8" required>
+        <input
+          v-model="repeat"
+          type="password"
+          autocomplete="new-password"
+          minlength="8"
+          required
+        >
       </label>
-      <button type="submit" :disabled="loading">{{ loading ? 'Passwort wird gespeichert …' : (isInvite ? 'Konto einrichten' : 'Passwort ändern') }}</button>
-      <p v-if="message" class="auth-message" role="alert">{{ message }}</p>
+      <button
+        type="submit"
+        :disabled="loading"
+      >
+        {{ loading ? 'Passwort wird gespeichert …' : (isInvite ? 'Konto einrichten' : 'Passwort ändern') }}
+      </button>
+      <p
+        v-if="message"
+        class="auth-message"
+        role="alert"
+      >
+        {{ message }}
+      </p>
     </form>
   </main>
 </template>
