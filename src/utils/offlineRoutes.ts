@@ -6,6 +6,10 @@ export function offlineLegMode(mode: OfflineMode, override: string, hasPreceding
   if (!hasPrecedingDayStop) return mode
   return override === 'car' ? 'driving' : override === 'walk' ? 'walking' : override === 'transit' ? 'transit' : mode
 }
+/** Do not reuse a calculated leg if it contradicts the selected transport. */
+export function legModeMatches(requested: OfflineMode | 'driving', actual: LegMode): boolean {
+  return requested === 'auto' ? actual === 'walking' || actual === 'transit' : requested === actual
+}
 export function savedLegIndex(keys: readonly string[], from: string, to: string): number {
   const index = keys.indexOf(from)
   return index >= 0 && keys[index + 1] === to ? index : -1
