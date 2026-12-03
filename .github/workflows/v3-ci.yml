@@ -1,6 +1,7 @@
 name: v3 CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - v3-development
@@ -38,7 +39,18 @@ jobs:
         run: npm run lint
 
       - name: Test
-        run: npm run test
+        run: |
+          mkdir -p test-results
+          npm run test -- --reporter=default --reporter=junit --outputFile=test-results/vitest.xml
+
+      - name: Upload regression test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-regression-test-report
+          path: test-results/vitest.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Offline maintenance unit tests
         run: python3 -m unittest discover -s scripts -p 'test_offline_map_maintenance.py'

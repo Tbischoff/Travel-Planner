@@ -15,7 +15,9 @@ import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } fro
 import { supabase } from '../services/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { isRelevantPlaceUpdate } from '../utils/placeRealtime'
-import { stopModeTarget, remoteStopModes, type StopTravelMode } from '../utils/stopTravelModes'
+import type { StopTravelMode } from '../utils/stopTravelModes'
+import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/stopTravelModes'
+import { calculateScheduleForecast } from '../utils/scheduleForecast'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
@@ -887,13 +889,8 @@ async function syncStopTravelModes() {
   const id = trips.currentTrip?.id
   if (!id || !navigator.onLine || stopModeWrites) return
   const version = ++stopModeLoadVersion
-  const [placeResult, activityResult] = await Promise.all([
-    supabase.from('trip_places').select('place_id,travel_mode').eq('trip_id', id),
-    supabase.from('trip_activities').select('id,travel_mode').eq('trip_id', id),
-  ])
-  if (version !== stopModeLoadVersion || trips.currentTrip?.id !== id || stopModeWrites) return
-  if (placeResult.error || activityResult.error) return
-  const next = remoteStopModes(placeResult.data || [], activityResult.data || [])
+  const next = await readStopTravelModes(id)
+  if (version !== stopModeLoadVersion || trips.currentTrip?.id !== id || stopModeWrites || !next) return
   if (JSON.stringify(next) === JSON.stringify(stopTravelModes.value)) return
   if (dayStops.value.some(stop => (next[stop.id] || 'auto') !== stopTravelMode(stop.id))) invalidateIndependentLegResults()
   stopTravelModes.value = next
@@ -913,11 +910,8 @@ async function setStopTravelMode(stopId: string, select: HTMLSelectElement) {
   stopModeSaving.value = { ...stopModeSaving.value, [stopId]: true }
   stopModeErrors.value = { ...stopModeErrors.value, [stopId]: '' }
   try {
-    const target = stopModeTarget(stopId)
-    if (!target) throw new Error('Ungültiger Stopp.')
-    const { error } = await supabase.from(target.table).update({ travel_mode: mode }).eq('trip_id', id).eq(target.column, target.id).select('id').single()
+    await writeStopTravelMode(id, stopId, mode)
     if (trips.currentTrip?.id !== id) return
-    if (error) throw new Error(error.message)
     if (stopTravelMode(stopId) !== mode) {
       if (dayStops.value.some(stop => stop.id === stopId)) invalidateIndependentLegResults()
       stopTravelModes.value = { ...stopTravelModes.value, [stopId]: mode }
@@ -1456,33 +1450,12 @@ const todayConflictDetails = computed<TodayConflictDetail[]>(() => {
   }
   return results
 })
-const todayScheduleForecast = computed(() => {
-  const forecast: Record<string, { arrival: string; deltaMinutes: number }> = {}
-  let previousDeparture: number | null = null
-  for (let index = 0; index < dayStops.value.length; index++) {
-    const stop = dayStops.value[index]
-    if (!stop) { previousDeparture = null; continue }
-    const plannedStart = dayScheduleTimestamp(stop.start_time) ?? undefined
-    const plannedEnd = dayScheduleTimestamp(stop.end_time) ?? undefined
-    if (previousDeparture !== null && plannedStart !== undefined && index > 0) {
-      const leg = plannedLegMetric(stop.id)
-      if (leg) {
-        const arrival: number = previousDeparture + leg.durationMillis
-        const deltaMinutes = Math.round((arrival - plannedStart) / 60000)
-        forecast[stop.id] = {
-          arrival: transitClock(new Date(arrival)),
-          deltaMinutes,
-        }
-        if (plannedEnd !== undefined && plannedEnd >= plannedStart) {
-          previousDeparture = Math.max(arrival, plannedStart) + (plannedEnd - plannedStart)
-          continue
-        }
-      }
-    }
-    previousDeparture = plannedEnd !== undefined && plannedStart !== undefined && plannedEnd >= plannedStart ? plannedEnd : null
-  }
-  return forecast
-})
+const todayScheduleForecast = computed(() => calculateScheduleForecast(
+  dayStops.value,
+  dayScheduleTimestamp,
+  stopId => plannedLegMetric(stopId)?.durationMillis,
+  arrival => transitClock(new Date(arrival)),
+))
 function plannedTransitTime(clock: string | null | undefined): Date | null {
   if (!clock || !/^\d{1,2}:\d{2}/.test(clock) || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDay.value)) return null
   const [year, month, day] = selectedDay.value.split('-').map(Number)

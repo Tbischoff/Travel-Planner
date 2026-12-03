@@ -1,0 +1,30 @@
+# V3 – Automatisierte Regressionstests
+
+Ziel: wiederholbare Prüfungen in GitHub Actions statt vollständiger manueller Checklisten nach jeder Korrektur. Keine automatisierten Schreibzugriffe auf die Produktivdatenbank.
+
+## Testebenen und Abdeckung
+
+| Bereich | Bereits vorhanden bzw. Ausbaustufe 1 | Nächster Ausbau / verbleibende Abnahme |
+|---|---|---|
+| A01–A04 | Auth-Store, Router-Guards, UI-Rollen | Browser-Login, Update, Recovery; echte RLS mit Testkonten |
+| R01–R04 | Marker-Bestandsabgleich, Realtime-Relevanz | Browser-Reiseanlage, Filter, zwei Sessions, CRUD mit isolierten Daten |
+| P01–P02 | Einzelne Basisfunktionen | Browser-Drag-and-Drop, Planung, Aktivitäten |
+| P03 | Routen-/Transit-Hilfen, Cache; echte Query-Konstruktion für Verkehrsmittel gegen Mock | Browser-Routenansicht, zwei Sessions, reale API-Stichprobe |
+| P04 | Prognose und Öffnungszeiten (Ausbaustufe 1) | Browser-Tagesfortschritt und Empfehlungen, GPS-Abnahme |
+| P05 | Noch offen | Wetter-Fixtures und Browser-Anzeige |
+| N01 | Teilweise Routing-Hilfen | GPS-Simulation im Browser, echter Außentest |
+| T01–T04 | Transit-Normalisierung, Matching, Live-Session und Reichweite | Browser-Ablauf mit Fixtures; echte Anbieter-Stichprobe |
+| O01–O08 | Offline-Routen, Kartenwiederverwendung und Python-Wartung | Browser offline, Service Worker, Speicher/PWA auf echten Geräten |
+| B01/E01 | Noch offen | Backup-Roundtrip und Performance-Budget |
+
+## Ausführung
+
+GitHub Actions > v3 CI. Automatisch bei Push auf V3-Branches; manuell per workflow_dispatch, sofern der Workflow auf dem Default-Branch verfügbar ist. JUnit-Artefakt je Lauf für die tatsächlich ausgeführten Vitest-Fälle. Lokal: npm ci, npm run typecheck, npm run lint, npm run test, npm run build. Die Tests simulieren externe Daten und ersetzen keine echte Geräte- oder Sicherheitsabnahme.
+
+## Ausbaustufe 2
+
+Playwright mit Desktop- und mobilem Chromium, deterministischen API-Fixtures und zwei getrennten Browser-Kontexten. Installation mit festgeschriebener Version und Lockfile. Zunächst getrennte Testumgebung ohne produktive Secrets; anschließend isoliertes Supabase-Testprojekt oder lokale Supabase-Instanz für echte RLS und Realtime. Keine automatisierte Freigabe auf Produktion ohne grünen CI-Lauf.
+
+## Manuelle Restabnahme
+
+Nach erfolgreichem CI nur geänderte Funktion, realer GPS-/ÖPNV-Test, PWA-Update, Offline-Neustart sowie reale API-/RLS-Stichproben nach Relevanz. Nicht automatisierte oder nicht ausgeführte Fälle bleiben ausdrücklich offen.

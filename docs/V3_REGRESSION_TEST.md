@@ -105,3 +105,7 @@ Bei P04-Vorbereitung zeigt die Produktiv-App zwischen UNI und Parcheggio Parco b
 ### P03-M – Produktiv-Nachtest Beta 9.6.3 (03.12.2026)
 
 Nutzer bestätigt Installation der Beta 9.6.3 und 22/22 Einzelprüfungen bestanden, keine Auffälligkeiten. Fehlerkorrektur 6/6 (Fuß, ÖPNV, Auto, Automatisch ohne Speicherfehler); Routenberechnung 5/5 (Abschnitt, Distanz/Dauer, andere Abschnitte unverändert, Tagesmodus, Aktivitätsziel); Speicherung und Synchronisierung 7/7 (Tab-/Tageswechsel, Neustart, beide Richtungen, Automatisch, Heute/Plan); Offline-Verhalten 4/4 (Vorbereitung, Flugmodus, passende Route, Wiederverbindung). P03-M geschlossen; P03 wieder bestanden auf Basis des ursprünglichen 46/46-Tests und gezielten Nachtests. P04 Heute-Ansicht wird in Beta 9.6.3 Produktion fortgesetzt. Allgemeine Offline-Abnahme und separate CI-/Rollenprüfung weiterhin nicht durch diesen Nachtest abgedeckt.
+
+## Automatisierte Regression – Ausbaustufe 1
+
+CI bei Push auf V3-Branches und manuell: Typecheck, Lint, Vitest, Python-Offline-Wartungstests und Build; JUnit-Bericht als Artefakt. Vorhandene 18 TS-Testdateien werden um drei ergänzt: P03-M tatsächliche Supabase-Abfragekonstruktion (Mock, korrekte place_id/id und trip_id, Fehler/Cache-Schutz), P04 Tagesprognose (Produktionsfunktion, feste Zeitwerte und Leg-Dauern), P04 Öffnungszeiten (geplante und aktuelle Zeit, Zeitzone, unbekannt, Ruhetage, Mitternacht). Keine Live-Zugriffe oder Produktionsdaten. Keine Versionsanhebung oder Produktivübernahme. CI-Erfolg muss bestätigt werden.
