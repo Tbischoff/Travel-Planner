@@ -1,0 +1,48 @@
+# Travel Planner v3 – Regressionstest Beta 9.4
+
+## Vorgehen
+- Ausschließlich Preview und Testreise verwenden; keine produktiven Reisen löschen.
+- Version und Gerät/Browser dokumentieren; Tests auf Smartphone (installierte PWA) und Desktop.
+- Ergebnisse je Prüffall als bestanden, fehlgeschlagen oder nicht geprüft protokollieren.
+- Bei Fehler: Datum, Reisetag, Verkehrsart, Online-/Offline-Status, Schritte und Screenshot erfassen.
+- Automatisierte Tests verwenden simulierte API-Antworten. Sie ersetzen weder reale API- noch Geräte- oder RLS-Prüfungen.
+
+## Abnahmefälle
+
+| ID | Bereich | Durchführung / Soll-Ergebnis |
+|---|---|---|
+| A01 | Update | Preview laden; Versionsanzeige entspricht Release; Update installiert ohne Datenverlust. |
+| A02 | Konto | Anmelden, abmelden und erneut anmelden; geschützte Reiseansicht ist ohne Anmeldung nicht erreichbar. |
+| A03 | Rollen | Mit Testkonten Owner, Editor und Viewer prüfen; Schreibrechte und echte Datenbankzugriffe entsprechen Rolle. |
+| A04 | Passwort | Passwort-Reset mit Testkonto; Link öffnet Recovery-Ansicht und erlaubt neues Passwort. |
+| R01 | Reisen | Testreise anlegen, bearbeiten, auswählen; Reisewechsel auch während Offline-Vorbereitung möglich. |
+| R02 | Synchronisierung | Auf Gerät A Ort und Uhrzeit ändern; Gerät B zeigt Änderung ohne manuelles Neuladen. |
+| R03 | Orte | Suche, Hinzufügen über Karte, Duplikaterkennung und Kategorien prüfen. |
+| R04 | Karte | Tagesfilter, kombinierte Filter, Unterkunftsmarker und besuchte Orte korrekt. |
+| P01 | Planung | Stopps per Drag & Drop verschieben; Reihenfolge wird gespeichert. |
+| P02 | Termine | Aktivität mit fester Uhrzeit und Start-/Zielort anlegen; Zeitkonflikt korrekt. |
+| P03 | Routen | Fuß/Kombi/ÖPNV wechseln; Auto als Abschnittsmodus setzen; Geometrie, Distanz, Dauer plausibel. |
+| P04 | Heute | Ort als besucht markieren/rückgängig; verbleibende Route und Prognose korrekt. |
+| P05 | Wetter | Wetter am Tag und Stopp nur bei vorhandener Vorhersage anzeigen. |
+| N01 | Navigation | GPS-Navigation starten, pausieren, fortsetzen und Zielwechsel prüfen; keine veralteten Ergebnisse. |
+| T01 | DB | Koblenz Hbf suchen, Abfahrten/Ankünfte und Gleis-/Verspätungsangaben prüfen. |
+| T02 | TfL | Bus 65 und Circle/District für geplante Stopps prüfen; nur passende Richtung und Ausstieg. |
+| T03 | Live | Automatische Aktualisierung, Ablauf, erneutes Öffnen und alternative Linien prüfen. |
+| T04 | Fehler | Flugmodus bei Live-Abfrage; verständliche Meldung, keine erfundenen Live-Daten. |
+| O01 | Vorbereitung | Offline-Daten online aktualisieren; gültige Routen getrennt nach Verkehrsart; fehlende Abschnitte sichtbar. |
+| O02 | Karte | Flugmodus: Karte, Straßenbeschriftung, Marker und Unterkunft. |
+| O03 | Routen | Offline zwischen Fuß/Kombi/ÖPNV wechseln; Fahrzeit, Geometrie und gespeicherte ÖPNV-Details stimmen überein. |
+| O04 | Tagesplan | Offline Tag wechseln und besuchten Stopp überspringen; unbekannte neue Strecke nicht falsch zuordnen. |
+| O05 | Neustart | PWA vollständig schließen, offline erneut öffnen und vorbereitete Reise wechseln. |
+| O06 | Wiederverbindung | Flugmodus aus; Online-Karte und Live-Daten erneut verfügbar. |
+| O07 | Aktualität | Tagesplan ändern; veraltete Pakete neu vorbereiten, andere gültige Verkehrsarten nicht überschreiben. |
+| O08 | Download | Verbindung während Aktualisierung trennen; vorhandenes Paket bleibt erhalten. |
+| B01 | Backup | Testreise exportieren und in dieselbe Testreise wiederherstellen; Daten und Zuordnungen vergleichen. |
+| E01 | Performance | App-Kaltstart und Reisewechsel beobachten; bei wiederholter gleicher Strecke keine unnötigen API-Abfragen. |
+
+## Freigabekriterien
+- GitHub CI: Typecheck, ESLint (0 Fehler / 0 Warnungen), Tests und Build erfolgreich.
+- Cloudflare Preview erfolgreich; Version auf Gerät bestätigt.
+- Kritische Abnahmefälle zu Authentifizierung, Datenintegrität, Routing, PWA und Offline-Modus bestanden.
+- Keine offenen blockierenden Fehler; nicht geprüfte Fälle ausdrücklich dokumentiert.
+- Produktiv-Branch erst nach ausdrücklicher Freigabe aktualisieren.
