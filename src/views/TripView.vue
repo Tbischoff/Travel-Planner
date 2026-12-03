@@ -1692,12 +1692,12 @@ function renderOfflineRoute(map: OfflineMap) {
   const dynamicStart = routeStart.value === 'location'
   const dynamicEnd = routeEnd.value === 'location'
   const rows = loadOfflineRoutes(id)
-  const previous = rows.find(row => row.day === selectedDay.value && row.mode === routeMode.value)
+  const previousRoute = rows.find(row => row.day === selectedDay.value && row.mode === routeMode.value)
   const selected = currentOfflineRoute(selectedDay.value,routeMode.value)
   if (!selected) {
     transitConnections.value = []
     transitMetrics.value = []
-    offlineRouteNotice.value = previous ? 'Die gespeicherte Offline-Route ist nach einer Änderung der Tagesplanung veraltet. Bitte online aktualisieren.' : 'Für ' + (routeMode.value === 'auto' ? 'Kombi' : routeMode.value === 'transit' ? 'ÖPNV' : 'Fuß') + ' ist an diesem Tag keine Offline-Route gespeichert. Bitte diese Route vorher online berechnen.'
+    offlineRouteNotice.value = previousRoute ? 'Die gespeicherte Offline-Route ist nach einer Änderung der Tagesplanung veraltet. Bitte online aktualisieren.' : 'Für ' + (routeMode.value === 'auto' ? 'Kombi' : routeMode.value === 'transit' ? 'ÖPNV' : 'Fuß') + ' ist an diesem Tag keine Offline-Route gespeichert. Bitte diese Route vorher online berechnen.'
     return
   }
   const fullKeys = savedRouteKeys(selectedDay.value)
