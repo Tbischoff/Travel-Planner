@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { offlineLegMode, savedLegIndex, validCoordinates, validOfflineRoute } from './offlineRoutes'
+import { offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute } from './offlineRoutes'
 const row = {schema:2,planSignature:'plan',segments:[{mode:'walking',coordinates:[[7,50],[7.1,50.1]],instructions:[]}],metrics:[{mode:'walking',distanceMeters:100,durationMillis:60000}]}
 describe('offline route integrity',()=>{
   it('distinguishes global modes while respecting explicit stop overrides',()=>{
@@ -9,6 +9,17 @@ describe('offline route integrity',()=>{
     expect(offlineLegMode('walking','car',true)).toBe('driving')
     expect(offlineLegMode('transit','walk',true)).toBe('walking')
     expect(offlineLegMode('walking','car',false)).toBe('walking')
+  })
+  it('rejects stale transit metrics after choosing walking and vice versa',()=>{
+    expect(legModeMatches(offlineLegMode('auto','walk',true),'transit')).toBe(false)
+    expect(legModeMatches(offlineLegMode('auto','walk',true),'walking')).toBe(true)
+    expect(legModeMatches(offlineLegMode('walking','transit',true),'walking')).toBe(false)
+    expect(legModeMatches(offlineLegMode('walking','transit',true),'transit')).toBe(true)
+    expect(legModeMatches(offlineLegMode('transit','car',true),'transit')).toBe(false)
+    expect(legModeMatches(offlineLegMode('transit','car',true),'driving')).toBe(true)
+    expect(legModeMatches('auto','driving')).toBe(false)
+    expect(legModeMatches('auto','walking')).toBe(true)
+    expect(legModeMatches('auto','transit')).toBe(true)
   })
   it('never assigns a saved leg across a skipped stop',()=>{
     const keys=['start-hotel','A','B','C','end-hotel']
