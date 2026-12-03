@@ -11,10 +11,13 @@ function valid(value: unknown): value is MapCoverage {
     && c.min_lon >= -180 && c.max_lon <= 180 && c.min_lon < c.max_lon
     && Number.isInteger(c.max_zoom) && c.max_zoom >= 1 && c.max_zoom <= 18
 }
+// Postgres/JSON may round the last digits of double precision coordinates.
+// 1e-12 degrees is well below one micrometre, never a meaningful map margin.
+const COORDINATE_EPSILON = 1e-12
 export function coversMap(existing: unknown, requested: MapCoverage): existing is MapCoverage {
   return valid(existing) && valid(requested)
-    && existing.min_lat <= requested.min_lat && existing.max_lat >= requested.max_lat
-    && existing.min_lon <= requested.min_lon && existing.max_lon >= requested.max_lon
+    && existing.min_lat <= requested.min_lat + COORDINATE_EPSILON && existing.max_lat >= requested.max_lat - COORDINATE_EPSILON
+    && existing.min_lon <= requested.min_lon + COORDINATE_EPSILON && existing.max_lon >= requested.max_lon - COORDINATE_EPSILON
     && existing.max_zoom >= requested.max_zoom
 }
 export function chooseMapJobs(rows: OfflineMapJob[], requested: MapCoverage, now: number) {

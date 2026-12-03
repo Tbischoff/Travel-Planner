@@ -454,8 +454,8 @@ async function prepareOfflinePackage() {
     let completedJob: OfflineMapJob | undefined
     let mapPath = ''
     let downloaded: Blob | undefined
-    // Try existing ready maps first. A failed download is not permission to
-    // create another file: report it unless another existing map works.
+    // Try existing ready maps first. Only the server reservation may decide
+    // whether an existing job is missing its storage object.
     for (const candidate of candidates.ready) {
       if (!current()) return
       offlineStatus.value = 'Vorhandene Offline-Karte wird heruntergeladen …'
@@ -468,27 +468,40 @@ async function prepareOfflinePackage() {
         break
       }
     }
-    if (!downloaded && !jobId && candidates.ready.length) {
-      throw new Error('Vorhandene Offline-Karte konnte nicht geladen werden. Keine neue Karte erstellt; bitte Speicherverfügbarkeit prüfen.')
-    }
-    if (!downloaded && !jobId) {
-      offlineStatus.value = 'Kartenauftrag wird gestartet …'
+    // Server reservation checks actual storage existence; if a ready row points to
+    // a missing object, let the server decide instead of blocking forever.
+    const reserveMap = async () => {
+      offlineStatus.value = 'Kartenauftrag wird geprüft …'
       const { data, error } = await supabase.functions.invoke('prepare-offline-map', { body: {
         trip_id: trip.id, destination: trip.destination || trip.name, ...requested,
       } })
       if (error) throw error
       if (!data?.job_id) throw new Error(data?.error || 'Kein Kartenauftrag zurückgegeben.')
-      jobId = data.job_id
+      return String(data.job_id)
+    }
+    if (!downloaded && !jobId) {
+      jobId = await reserveMap()
     } else if (!downloaded) {
       offlineStatus.value = 'Vorhandener Kartenauftrag wird weiterverwendet …'
     }
     const started = Date.now()
+    let checkedAgain = false
     while (!downloaded && !mapPath && current() && Date.now() - started < 25 * 60 * 1000) {
       const result = await supabase.from('offline_map_jobs').select('id,status,map_url,error_message,min_lat,max_lat,min_lon,max_lon,max_zoom,created_at,started_at,completed_at').eq('id', jobId).eq('trip_id', trip.id).single()
       if (result.error) throw result.error
       if (result.data?.status === 'failed') throw new Error(result.data.error_message || 'Kartenerstellung fehlgeschlagen.')
       if (result.data?.status === 'ready') {
-        if (!coversMap(result.data, requested)) throw new Error('Kartenauftrag deckt den benötigten Reisebereich nicht ab.')
+        if (!coversMap(result.data, requested)) {
+          // Recheck through the atomic reservation once, never bypass the server
+          // or repeatedly dispatch for the same coverage.
+          console.warn('Offline map coverage mismatch', { jobId, requested, returned: result.data })
+          if (!checkedAgain) {
+            checkedAgain = true
+            const nextId = await reserveMap()
+            if (nextId !== jobId) { jobId = nextId; continue }
+          }
+          throw new Error('Kartenauftrag deckt den benötigten Reisebereich nicht ab. Auftrags-ID: ' + jobId)
+        }
         completedJob = result.data as OfflineMapJob
         mapPath = result.data.map_url || ''
         break

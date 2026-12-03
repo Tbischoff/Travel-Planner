@@ -27,7 +27,7 @@ begin
     and j.min_lon=p_min_lon and j.min_lat=p_min_lat and j.max_lon=p_max_lon and j.max_lat=p_max_lat and j.max_zoom=p_zoom
     and exists(select 1 from public.trips t where t.id=p_trip);
   return found;
-end $$;
+end; $$;
 
 create or replace function public.finish_offline_map_job(p_job uuid,p_trip uuid,p_run bigint,p_size bigint)
 returns boolean language plpgsql security definer set search_path='' as $$
@@ -40,7 +40,7 @@ begin
     and p_size>0 and exists(select 1 from public.trips t where t.id=p_trip)
     and exists(select 1 from storage.objects o where o.bucket_id='offline-maps' and o.name=k and o.metadata->>'size'=p_size::text);
   return found;
-end $$;
+end; $$;
 
 -- Only verified, still present, same-trip replacement archives qualify.
 create or replace function public.offline_map_has_replacement(p_old jsonb)
@@ -109,7 +109,7 @@ begin
     if not found then raise exception 'Job changed during cleanup'; end if;
   end if;
   return true;
-end $$;
+end; $$;
 
 -- Recheck references, replacement coverage, age and exact storage metadata before API deletion.
 create or replace function public.offline_map_cleanup_allowed(p_key text)
@@ -133,17 +133,17 @@ begin
     where q.object_key=p_key and q.deleted_at is null
       and not exists(select 1 from storage.objects o where o.bucket_id='offline-maps' and o.name=q.object_key);
   return found;
-end $$;
+end; $$;
 
 -- Only eligible or already absent queue entries, so protected entries cannot starve the batch.
 create or replace function public.offline_map_cleanup_ready()
 returns table(object_key text,reason text,size_bytes bigint,staged_at timestamptz)
-language sql stable security definer set search_path='' as $
+language sql stable security definer set search_path='' as $$
 select q.object_key,q.reason,q.size_bytes,q.staged_at from public.offline_map_cleanup_queue q
 where q.deleted_at is null and (public.offline_map_cleanup_allowed(q.object_key)
   or not exists(select 1 from storage.objects o where o.bucket_id='offline-maps' and o.name=q.object_key))
 order by q.staged_at,q.object_key limit 100;
-$;
+$$;
 
 -- After guarded generator is active, a late workflow cannot claim a failed queued job.
 -- Processing jobs require a separate GitHub terminal-state check; age alone is insufficient.
@@ -155,18 +155,18 @@ begin
   where status='queued' and started_at is null and github_run_id is null and created_at<now()-interval '24 hours';
   get diagnostics n = row_count;
   return n;
-end $$;
+end; $$;
 
 -- Called only after the trusted maintenance runner verified a completed GitHub run.
 create or replace function public.expire_offline_map_processing(p_job uuid,p_run bigint)
-returns boolean language plpgsql security definer set search_path='' as $
+returns boolean language plpgsql security definer set search_path='' as $$
 begin
   update public.offline_map_jobs set status='failed',completed_at=now(),
     error_message='GitHub-Workflow abgeschlossen, Kartenauftrag nicht erfolgreich beendet.'
   where id=p_job and status='processing' and github_run_id=p_run
     and coalesce(started_at,created_at)<now()-interval '60 minutes';
   return found;
-end $;
+end; $$;
 
 revoke all on function public.offline_map_cleanup_ready(),public.expire_offline_map_processing(uuid,bigint) from public,anon,authenticated;
 grant execute on function public.offline_map_cleanup_ready(),public.expire_offline_map_processing(uuid,bigint) to service_role;
