@@ -3,7 +3,7 @@ const appVersion = import.meta.env.VITE_APP_VERSION
 import TransitLiveHint from '../components/TransitLiveHint.vue'
 import AgendaRouteLeg from '../components/AgendaRouteLeg.vue'
 import { RequestCache, plannedRouteKey } from '../utils/requestCache'
-import { offlineModes, offlineSchema, offlineLegMode, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
+import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -802,6 +802,8 @@ function stopTravelMode(stopId: string): StopTravelMode {
 }
 let stopModeLoadVersion = 0
 let stopModeWrites = 0
+const stopModeSaving = ref<Record<string, boolean>>({})
+const stopModeErrors = ref<Record<string, string>>({})
 async function syncStopTravelModes() {
   const id = trips.currentTrip?.id
   if (!id || !navigator.onLine || stopModeWrites) return
@@ -817,28 +819,46 @@ async function syncStopTravelModes() {
     }
   })
   if (JSON.stringify(next) === JSON.stringify(stopTravelModes.value)) return
+  invalidateIndependentLegResults()
   stopTravelModes.value = next
   try { localStorage.setItem(stopModeStorageKey(id), JSON.stringify(next)) } catch { /* remote data remains available */ }
   clearRouteCache()
   if (routeVisible.value && !offlineVisible.value) void showWalkingRoute()
 }
-async function setStopTravelMode(stopId: string, mode: StopTravelMode) {
+async function setStopTravelMode(stopId: string, select: HTMLSelectElement) {
+  const mode = select.value as StopTravelMode
   const id = trips.currentTrip?.id
-  if (!id || !trips.canEditContent) return
-  if (!navigator.onLine) { dayPlanError.value = 'Verkehrsmittel können nur online geändert werden.'; return }
+  const reset = () => { select.value = stopTravelMode(stopId) }
+  if (!id || !trips.canEditContent || stopModeSaving.value[stopId]) { reset(); return }
+  if (!navigator.onLine) { stopModeErrors.value = { ...stopModeErrors.value, [stopId]: 'Verkehrsmittel können nur online geändert werden.' }; reset(); return }
+  if (!['auto','walk','transit','car'].includes(mode)) { reset(); return }
   ++stopModeLoadVersion
   stopModeWrites++
-  const table = stopId.startsWith('activity:') ? 'trip_activities' : 'trip_places'
-  const { error } = await supabase.from(table).update({ travel_mode: mode }).eq('trip_id', id).eq('id', stopId.slice(stopId.indexOf(':') + 1)).select('id').single()
-  stopModeWrites--
-  if (trips.currentTrip?.id !== id) return
-  if (error) { dayPlanError.value = 'Verkehrsmittel konnte nicht synchronisiert werden: ' + error.message; return }
-  stopTravelModes.value = { ...stopTravelModes.value, [stopId]: mode }
-  clearRouteCache()
-  if (routeVisible.value && navigator.onLine && !offlineVisible.value) void showWalkingRoute()
-  else if (routeVisible.value && offlineMapInstance) renderOfflineRoute(offlineMapInstance)
-  try { localStorage.setItem(stopModeStorageKey(id),JSON.stringify(stopTravelModes.value)) }
-  catch { dayPlanError.value = 'Verkehrsmittel konnte nicht lokal gespeichert werden.' }
+  stopModeSaving.value = { ...stopModeSaving.value, [stopId]: true }
+  stopModeErrors.value = { ...stopModeErrors.value, [stopId]: '' }
+  try {
+    const table = stopId.startsWith('activity:') ? 'trip_activities' : 'trip_places'
+    const { error } = await supabase.from(table).update({ travel_mode: mode }).eq('trip_id', id).eq('id', stopId.slice(stopId.indexOf(':') + 1)).select('id').single()
+    if (trips.currentTrip?.id !== id) return
+    if (error) throw new Error(error.message)
+    if (stopTravelMode(stopId) !== mode) {
+      invalidateIndependentLegResults()
+      stopTravelModes.value = { ...stopTravelModes.value, [stopId]: mode }
+      clearRouteCache()
+      if (routeVisible.value && navigator.onLine && !offlineVisible.value) void showWalkingRoute()
+      else if (routeVisible.value && offlineMapInstance) renderOfflineRoute(offlineMapInstance)
+    }
+    try { localStorage.setItem(stopModeStorageKey(id),JSON.stringify(stopTravelModes.value)) }
+    catch { stopModeErrors.value = { ...stopModeErrors.value, [stopId]: 'Verkehrsmittel gespeichert, lokaler Cache nicht verfügbar.' } }
+  } catch (error) {
+    if (trips.currentTrip?.id === id) {
+      reset()
+      stopModeErrors.value = { ...stopModeErrors.value, [stopId]: 'Verkehrsmittel konnte nicht gespeichert werden: ' + (error instanceof Error ? error.message : String(error)) }
+    }
+  } finally {
+    stopModeWrites--
+    stopModeSaving.value = { ...stopModeSaving.value, [stopId]: false }
+  }
 }
 watch(() => trips.currentTrip?.id, loadStopTravelModes, { immediate: true })
 type DayStop = { id: string; name: string; start_time: string | null; end_time: string | null; planned_order: number | null; kind: 'place' | 'activity'; place?: TripPlace; activity?: Activity }
@@ -1050,6 +1070,14 @@ function independentLegComparison(id: string): string {
 }
 const independentLegErrors = ref<Record<string, string>>({})
 let independentLegRequest = 0
+function invalidateIndependentLegResults() {
+  ++independentLegRequest
+  independentLegRoutes.clear()
+  independentLegMetrics.value = {}
+  independentLegAlternatives.value = {}
+  independentLegErrors.value = {}
+  independentLegBusy.value = true
+}
 const plannedRouteCache = new RequestCache<ComputedRoute|null>(500)
 function requestPlannedRoute(library:RoutesClass,request:Record<string,unknown>,day:string,force=false):Promise<ComputedRoute|null> {
   const scope=JSON.stringify([trips.currentTrip?.id,day,transitTimeZone()])
@@ -1155,7 +1183,10 @@ function dayScheduleTimestamp(clock: string | null | undefined): number | null {
 // Offline forecasts use saved per-leg durations where available; older walking
 // packages receive a conservative straight-line estimate, never live transit data.
 function plannedLegMetric(stopId: string): RouteLegMetric | undefined {
-  if (!offlineVisible.value && offlineNetworkOnline.value) return independentLegMetrics.value[stopId]
+  if (!offlineVisible.value && offlineNetworkOnline.value) {
+    const metric = independentLegMetrics.value[stopId]
+    return metric && legModeMatches(offlineLegMode('auto',stopTravelMode(stopId),true),metric.mode) ? metric : undefined
+  }
   const index = dayStops.value.findIndex(stop => stop.id === stopId)
   if (index < 1) return undefined
   const saved = currentOfflineRoute(selectedDay.value,'auto')
@@ -1898,12 +1929,12 @@ async function showWalkingRoute(forceTransit=false) {
       const adjacent = plannedTarget && dayStops.value.findIndex(stop => stop.id === plannedTarget.id) === dayStops.value.findIndex(stop => stop.id === activeRouteStops.value[targetIndex - 1]?.id) + 1
       const plannedRoute = plannedTarget && adjacent && (override !== 'auto' || mode === 'auto') ? independentLegRoutes.get(plannedTarget.id) : undefined
       const plannedMetric = plannedTarget ? independentLegMetrics.value[plannedTarget.id] : undefined
-      if (plannedRoute && plannedMetric && !(plannedMetric.mode === 'transit' && (forceTransit || expiredTransitRoute(plannedRoute)))) {
+      const legMode = offlineLegMode(mode,override,true)
+      if (plannedRoute && plannedMetric && legModeMatches(legMode,plannedMetric.mode) && !(plannedMetric.mode === 'transit' && (forceTransit || expiredTransitRoute(plannedRoute)))) {
         segments.push(plannedRoute)
         metrics.push(plannedMetric)
         continue
       }
-      const legMode = override === 'car' ? 'driving' : override === 'walk' ? 'walking' : override === 'transit' ? 'transit' : mode
       let walking: ComputedRoute | null = null
       let transit: ComputedRoute | null = null
       let driving: ComputedRoute | null = null
@@ -4566,9 +4597,9 @@ onUnmounted(() => {
               >
                 <span>Verkehrsmittel zum nächsten Stopp</span><select
                   :value="stopTravelMode(renderedDayStops[index + 1].id)"
-                  :disabled="!trips.canEditContent"
+                  :disabled="!trips.canEditContent || stopModeSaving[renderedDayStops[index + 1].id]"
                   :aria-label="'Verkehrsmittel von ' + stop.name + ' nach ' + renderedDayStops[index + 1].name"
-                  @change="setStopTravelMode(renderedDayStops[index + 1].id, ($event.target as HTMLSelectElement).value as StopTravelMode)"
+                  @change="setStopTravelMode(renderedDayStops[index + 1].id, $event.target as HTMLSelectElement)"
                 >
                   <option value="auto">
                     ✨ Automatisch
@@ -4579,21 +4610,28 @@ onUnmounted(() => {
                   </option><option value="car">
                     🚗 Auto
                   </option>
-                </select><div
-                  v-if="independentLeg(renderedDayStops[index + 1].id) && (independentLeg(renderedDayStops[index + 1].id)?.mode !== 'transit' || dragOrder !== null || agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) < 0)"
+                </select><small
+                  v-if="stopModeSaving[renderedDayStops[index + 1].id]"
+                  class="day-plan-leg-hint"
+                >Verkehrsmittel wird gespeichert …</small><p
+                  v-if="stopModeErrors[renderedDayStops[index + 1].id]"
+                  class="trip-error"
+                  role="alert"
+                >{{ stopModeErrors[renderedDayStops[index + 1].id] }}</p><div
+                  v-if="!stopModeSaving[renderedDayStops[index + 1].id] && independentLeg(renderedDayStops[index + 1].id) && (independentLeg(renderedDayStops[index + 1].id)?.mode !== 'transit' || dragOrder !== null || agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) < 0)"
                   class="day-plan-leg-info"
                 >
                   <span>{{ independentLeg(renderedDayStops[index + 1].id)?.mode === 'driving' ? '🚗' : independentLeg(renderedDayStops[index + 1].id)?.mode === 'transit' ? '🚇' : '🚶' }}</span><span><strong>{{ legDuration(independentLeg(renderedDayStops[index + 1].id)!.durationMillis) }}</strong><small>{{ legDistance(independentLeg(renderedDayStops[index + 1].id)!.distanceMeters) }} · {{ independentLeg(renderedDayStops[index + 1].id)?.mode === 'driving' ? 'Auto' : independentLeg(renderedDayStops[index + 1].id)?.mode === 'transit' ? 'ÖPNV' : 'Fußweg' }}</small></span>
                 </div><small
-                  v-else-if="!independentLeg(renderedDayStops[index + 1].id)"
+                  v-else-if="!stopModeSaving[renderedDayStops[index + 1].id] && !independentLeg(renderedDayStops[index + 1].id)"
                   class="day-plan-leg-hint"
                 >{{ independentLegBusy ? 'Verbindung wird berechnet …' : independentLegErrors[renderedDayStops[index + 1].id] || 'Offline · keine berechnete Verbindung verfügbar' }}</small><AgendaRouteLeg
-                  v-if="index < renderedDayStops.length - 1 && dragOrder === null && agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) >= 0 && agendaLegMetric(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))?.mode === 'transit'"
+                  v-if="!stopModeSaving[renderedDayStops[index + 1].id] && index < renderedDayStops.length - 1 && dragOrder === null && agendaIndexForPair(stop.id, renderedDayStops[index + 1].id) >= 0 && agendaLegMetric(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))?.mode === 'transit'"
                   v-bind="agendaLegProps(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))"
                   class="day-plan-inline-transit"
                   @retry="reloadAgendaTransitLeg(agendaIndexForPair(stop.id, renderedDayStops[index + 1].id))"
                 /><small
-                  v-if="independentLegComparison(renderedDayStops[index + 1].id)"
+                  v-if="!stopModeSaving[renderedDayStops[index + 1].id] && independentLegComparison(renderedDayStops[index + 1].id)"
                   class="day-plan-leg-comparison"
                 >{{ independentLegComparison(renderedDayStops[index + 1].id) }}</small>
               </div>
