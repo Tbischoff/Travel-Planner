@@ -61,7 +61,8 @@ jobs:
   browser:
     name: Browser regression (desktop + mobile)
     needs: quality
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 does not support ubuntu26.04-x64.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       VITE_SUPABASE_URL: https://qa-supabase.invalid

@@ -36,3 +36,7 @@ Playwright 1.56.1 als separates QA-Paket unter qa/e2e, Desktop Chromium und emul
 ## Freigabe V3.0.0 (Stable)
 
 Vor Release: alle CI-Jobs grün, Browser-Testabdeckung und offene manuelle Prüffälle auswerten, tatsächliche RLS/Realtime mit separaten Testkonten prüfen, gezielte PWA-Update-/Offline-Neustart-/GPS-/Live-API-Abnahme, Backup-Wiederherstellung in Testreise, keine offenen kritischen Fehler, Rollback-Branch und dokumentierte Freigabe. Version erst nach expliziter Freigabe auf 3.0.0 anheben. Prod bleibt bis dahin Beta 9.6.3.
+
+## CI-Nachbefund (03.12.2026)
+
+Run 47216527142: Quality-Job vollständig grün. Browser-Job scheiterte vor Testausführung bei Chromium-Installation: `Playwright does not support chromium on ubuntu26.04-x64`. Browser-Runner auf ubuntu-24.04 festgelegt; neuer CI-Lauf ausstehend. Die 20 Browser-Ausführungen sind noch nicht als bestanden zu werten. Lockfile-Übernahme weiterhin offen.

@@ -1,0 +1,25 @@
+# V3.0.0 – Migrationsabschluss und Stable Release
+
+Stand 03.12.2026. Abgestimmter Funktionsumfang für V3.0.0. Ziel: stabile Version vor London (01.–05.01.2027), angestrebt bis 27.12.2026, sofern die Freigabekriterien erfüllt sind. Kein fixes Veröffentlichungsversprechen.
+
+## Reihenfolge
+
+- [ ] Browser-CI stabilisieren (Ubuntu 24.04 statt 26.04; Playwright-Lockfile übernehmen; beide Profile grün).
+- [ ] V2-Funktion freie Zeit/Zwischenstopps in Heute vervollständigen. Aktueller Standort, nächster fester Termin, Wege hin und weiter, Öffnungszeiten, Mindestaufenthalt und Sicherheitsreserve. Unsichere Wegezeiten klar als Schätzung markieren, keine erfundenen ÖPNV-Zeiten; keine Vorschläge für andere Tage oder besuchte Orte. Tests für Zeitpuffer, geschlossene Orte, zu wenig Zeit, fehlende Standort-/Zeitdaten.
+- [ ] Screen Wake Lock für aktive Navigation integrieren. Bei Pause, Ende, Reisewechsel und Unmount freigeben; bei Rückkehr in sichtbare App erneut anfordern; fehlende Unterstützung bzw. abgelehnte Anforderung ohne Navigationsabbruch behandeln. Automatisierte Tests und Smartphone-Stichprobe.
+- [ ] Navigationssitzung reisbezogen dauerhaft speichern und wiederherstellen (Tag, Ziel, Modus, pausiert/aktiv); keine veralteten Routen oder GPS-Positionen als aktuell ausgeben. Wiederaufnahme nur für passende Reise und gültiges Ziel; bei Beenden/Abmeldung bereinigen, keine GPS-Erfassung ohne erforderliche Berechtigung und bewusste Wiederaufnahme. Tests für Neustart, Pause, Zielverlust, Reisewechsel, Datenfehler.
+- [ ] Automatisierte Regression erweitern: Orte, Plan, Heute, Aktivitäten, Routen, Realtime, Offline, Backup, Performance. Mock-Tests von echten Supabase-RLS-/Realtime- und Gerätetests unterscheiden.
+- [ ] Abschließender V2/V3-Funktionsabgleich, gemeinsame Datenbank und Backup-Kompatibilität. Datenbank-Backups Version 2 prüfen; alte V1-Backups nur bei Bedarf bzw. ausdrücklich dokumentierter Ausnahme (V2 als Import-Rückfalloption).
+- [ ] Release Candidate 3.0.0-rc.1 im Preview; keine neuen Funktionen.
+- [ ] Kompakte manuelle Restabnahme: GPS, Wake Lock, PWA-Update, Offline-Neustart und Wiederverbindung, TfL/DB, Wetter, echte Berechtigungen, Backup-Roundtrip, keine kritischen Fehler.
+- [ ] Abschließendes Fazit und ausdrückliche Freigabe, Rollback sichern; Version 3.0.0 produktiv deployen und Installation prüfen.
+
+## Abgrenzung
+
+Parkplatzfunktion erst V3.1.0. Keine weiteren neuen Features vor Stable. V2.8.3 bleibt bis nach London als Rückfalloption verfügbar; keine Datenbankänderungen ohne getrennte Prüfung der Kompatibilität. Produktivstand V3 Beta 9.6.3 bleibt bis zur Freigabe unverändert. Die Prozentangaben früherer Bestandsaufnahmen sind Schätzungen, keine gemessene Feature- oder Testabdeckung.
+
+## Quellen im Repository
+
+V2: main/assets/js/app.js (freeTimeSuggestion, requestNavigationWakeLock, resumeNavigationSession, validateBackupPayload).
+V3: src/views/TripView.vue (nearbySuggestions, todayFeasibility, resumeDayNavigationV3, importTripBackup).
+Weitere Test- und Freigabekriterien: V3_REGRESSION_TEST.md, V3_TEST_AUTOMATION.md.

@@ -113,3 +113,7 @@ CI bei Push auf V3-Branches und manuell: Typecheck, Lint, Vitest, Python-Offline
 ### Testautomatisierung Stufe 2
 
 Stufe 1 CI erfolgreich (Run 47215583720). Browser-Grundlage mit 10 Szenarien je Desktop-/Mobilprofil, isolierten Auth-/REST-/Geocoding-Fixtures und eigener CI-Qualitätsstufe ergänzt; Erstlauf offen. Produktivstand unverändert. V3.0.0 Stable erst nach dokumentierter Freigabe, siehe V3_TEST_AUTOMATION.md. Offene manuelle Fälle bleiben offen.
+
+### V3.0.0 – Migrationsabschluss und Browser-CI
+
+Erster Browser-CI-Lauf 47216527142: Quality erfolgreich, Browserinstallation auf Ubuntu 26.04 nicht unterstützt. Browserjob auf Ubuntu 24.04 festgelegt; Nachlauf offen. V2/V3-Codevergleich identifiziert freie Zeit/Zwischenstopps, Navigation-Wake-Lock und Wiederherstellung aktiver Navigation als noch zu migrierende Kernfunktionen. Altes V1-Backupformat optional; Parkplatzfunktion auf V3.1.0 verschoben. Siehe V3_RELEASE_ROADMAP.md. Keine Produktionsänderung.
