@@ -1,6 +1,11 @@
 name: Offline map maintenance
 on:
   workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply staged cleanup (unchecked = dry run)"
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * *'
 permissions:
@@ -11,15 +16,25 @@ concurrency:
   cancel-in-progress: false
 jobs:
   maintenance:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       SUPABASE_URL: https://fjlezfzninkltblcctds.supabase.co
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      OFFLINE_MAP_CLEANUP_ENABLED: "false"
+      OFFLINE_MAP_CLEANUP_ENABLED: ${{ vars.OFFLINE_MAP_CLEANUP_DISABLED != 'true' && 'true' || 'false' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REQUEST_APPLY: ${{ inputs.apply }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
       - name: Maintenance unit tests
-        run: python3 -m unittest discover -s scripts -p 'test_offline_map_maintenance.py'
-      - name: Inspect candidates (read-only)
-        run: python3 scripts/offline_map_maintenance.py
+        run: python3 -m unittest discover -b -s scripts -p 'test_offline_map_maintenance.py'
+      - name: Run maintenance with protection periods
+        run: |
+          set -euo pipefail
+          if [[ "$OFFLINE_MAP_CLEANUP_ENABLED" == "true" ]] && [[ "$REQUEST_APPLY" == "true" || "$EVENT_NAME" == "schedule" ]]; then
+            python3 scripts/offline_map_maintenance.py --apply
+          else
+            python3 scripts/offline_map_maintenance.py
+          fi
