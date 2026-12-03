@@ -76,7 +76,7 @@ let tripDrag: TripDrag | null = null
 const draggingTripId = ref('')
 function clearTripDrag() {
   if (tripDrag) {
-    try { tripDrag.handle.releasePointerCapture(tripDrag.pointerId) } catch {}
+    try { tripDrag.handle.releasePointerCapture(tripDrag.pointerId) } catch { /* Pointer capture may already be released or unavailable. */ }
     tripDrag.ghost.remove()
   }
   tripDrag = null
@@ -106,7 +106,7 @@ function startTripDrag(event: PointerEvent, id: string) {
   document.body.appendChild(ghost)
   tripDrag = {pointerId:event.pointerId,id,startY:event.clientY,ghost,handle}
   draggingTripId.value = id
-  try { handle.setPointerCapture(event.pointerId) } catch {}
+  try { handle.setPointerCapture(event.pointerId) } catch { /* Pointer capture may already be released or unavailable. */ }
   window.addEventListener('pointermove',moveTripDrag,{passive:false})
   window.addEventListener('pointerup',endTripDrag)
   window.addEventListener('pointercancel',cancelTripDrag)

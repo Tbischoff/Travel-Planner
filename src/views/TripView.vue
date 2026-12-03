@@ -173,7 +173,37 @@ function syncOfflinePinVisibility() {
     pin.element.style.opacity = place?.visited && place.category !== 'hotel' ? '0.65' : '1'
   }
 }
-let offlineMapInstance: { remove: () => void; resize: () => void } | null = null
+// Structural types for the CDN-loaded map libraries (no new runtime dependency).
+type OfflineMap = {
+  remove(): void
+  resize(): void
+  getStyle(): {layers?: {id:string}[]; sources?: Record<string,unknown>} | undefined
+  removeLayer(id:string): void
+  removeSource(id:string): void
+  addLayer(layer:Record<string,unknown>): void
+  addSource(id:string,source:Record<string,unknown>): void
+  fitBounds(bounds:number[][],options:Record<string,unknown>): void
+  flyTo(options:{center:number[];zoom:number}): void
+  getZoom(): number
+  setCenter(center:number[]): void
+  on(event:'click',callback:(event:{originalEvent?:Event})=>void): void
+  on(event:'load',callback:()=>void): void
+}
+type OfflineProtocol = { tile: (params:{url:string},controller:AbortController)=>Promise<unknown>; add(archive:unknown):void }
+type OfflineMapLibraries = {
+  maplibregl?: {
+    __tripGlyphProtocolInstalled?:boolean
+    Map:new(options:Record<string,unknown>)=>OfflineMap
+    Marker:new(options:{element:HTMLElement})=>{setLngLat(position:number[]):{addTo(map:OfflineMap):unknown}}
+    addProtocol(name:string,handler:OfflineProtocol['tile']):void
+  }
+  pmtiles?: {
+    FileSource:new(file:File)=>{getKey():string}
+    PMTiles:new(source:unknown)=>unknown
+    Protocol:new()=>OfflineProtocol
+  }
+}
+let offlineMapInstance: OfflineMap | null = null
 async function showOfflineMap() {
   const id = trips.currentTrip?.id
   if (!id) return
@@ -181,7 +211,7 @@ async function showOfflineMap() {
   try {
     const file = await offlinePackage(id)
     if (!(file instanceof Blob)) throw new Error('Kein Kartenpaket auf diesem Gerät vorhanden.')
-    const w = window as unknown as { maplibregl?: any; pmtiles?: any }
+    const w = window as unknown as OfflineMapLibraries
     if (!w.maplibregl || !w.pmtiles?.PMTiles || !w.pmtiles?.FileSource) throw new Error('Kartenbibliotheken sind nicht geladen. Bitte zunächst online öffnen.')
     offlineVisible.value = true
     await nextTick()
@@ -210,7 +240,8 @@ async function showOfflineMap() {
     const points = [...places.value, ...activities.value].map(p => [Number(p.longitude), Number(p.latitude)])
       .filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))
     const center = points.length ? points[0] : [0, 0]
-    const map = new w.maplibregl.Map({
+    const maplibre = w.maplibregl
+    const map = new maplibre.Map({
       container: offlineMapHost.value, center, zoom: 12,
       style: { version: 8, glyphs: 'cachedglyph://fonts/{fontstack}/{range}.pbf', sources: { basemap: { type: 'vector', url: 'pmtiles://' + fileSource.getKey() } },
         layers: [
@@ -273,7 +304,7 @@ async function showOfflineMap() {
             initializingPlaceTime = false
           }
         })
-        new w.maplibregl.Marker({ element: pin }).setLngLat([lng, lat]).addTo(map)
+        new maplibre.Marker({ element: pin }).setLngLat([lng, lat]).addTo(map)
         offlinePins.push({ element: pin, id: p.id, activity: activities.value.includes(p as Activity) })
       }
       syncOfflinePinVisibility()
@@ -924,7 +955,7 @@ function storedAnchorMode(role: 'start' | 'end', date = selectedDay.value): 'pla
   if (!day) return fallback
   const key = anchorModeKey(day.id, role)
   let mode = anchorModes.value[key]
-  if (!mode) { try { mode = localStorage.getItem(key) || '' } catch {} }
+  if (!mode) { try { mode = localStorage.getItem(key) || '' } catch { /* Local storage may be unavailable. */ } }
   return mode === 'hotel' || mode === 'location' ? mode : fallback
 }
 function fixedAnchor(role: 'start' | 'end', date: string) {
@@ -1636,11 +1667,12 @@ async function prepareOfflineDayRoutes(onlyMissing = false) {
     offlineRoutesProgress.value = error instanceof Error ? error.message : 'Routenvorbereitung fehlgeschlagen.'
   } finally { offlineRoutesBusy.value = false }
 }
-function renderOfflineRoute(map: any) {
-  if (!map.getStyle?.()) return
-  const previous = map.getStyle().layers?.filter((layer: { id: string }) => layer.id.startsWith('offline-route-')) || []
+function renderOfflineRoute(map: OfflineMap) {
+  const style = map.getStyle?.()
+  if (!style) return
+  const previous = style.layers?.filter((layer: { id: string }) => layer.id.startsWith('offline-route-')) || []
   for (const layer of previous) map.removeLayer(layer.id)
-  const sources = Object.keys(map.getStyle().sources || {}).filter(key => key.startsWith('offline-route-'))
+  const sources = Object.keys(style.sources || {}).filter(key => key.startsWith('offline-route-'))
   for (const source of sources) map.removeSource(source)
   offlineRouteNotice.value = ''
   if (!routeVisible.value) { if (offlineVisible.value) { transitConnections.value = []; transitMetrics.value = [] }; return }
@@ -1988,7 +2020,7 @@ async function focusActivity(activity: Activity) {
   }
   activityPosition.value = lat != null && lng != null ? { lat: Number(lat), lng: Number(lng) } : null
   if (activityPosition.value && offlineVisible.value && offlineMapInstance) {
-    (offlineMapInstance as any).flyTo({ center: [activityPosition.value.lng, activityPosition.value.lat], zoom: Math.max((offlineMapInstance as any).getZoom(), 16) })
+    offlineMapInstance.flyTo({ center: [activityPosition.value.lng, activityPosition.value.lat], zoom: Math.max(offlineMapInstance.getZoom(), 16) })
   } else if (activityPosition.value && map) {
     map.panTo(activityPosition.value)
     map.setZoom(Math.max(map.getZoom() || 0, 16))
@@ -2791,7 +2823,7 @@ function startNavigationTracking() {
       void updateNavigationPositionMarker(userLocation.value)
       if (!navigationArrived.value) navigationMessage.value = ''
       if (navigationState.value === 'active') {
-        if (offlineVisible.value && offlineMapInstance && navigationMapMode.value === 'follow') (offlineMapInstance as any).setCenter([coords.longitude, coords.latitude])
+        if (offlineVisible.value && offlineMapInstance && navigationMapMode.value === 'follow') offlineMapInstance.setCenter([coords.longitude, coords.latitude])
         else if (map && navigationMapMode.value === 'follow') {
           if (navigationInitialZoomPending) {
             navigationInitialZoomPending = false
@@ -2969,7 +3001,7 @@ function requestUserLocation(center = false) {
       if (center || initialLocationPending) {
         if (navigationState.value === 'idle') {
           if (offlineVisible.value && offlineMapInstance) {
-            const offlineMap = offlineMapInstance as any
+            const offlineMap = offlineMapInstance
             offlineMap.flyTo({ center: [position.lng, position.lat], zoom: Math.max(offlineMap.getZoom(), 14) })
             initialLocationPending = false
           } else if (map) {
@@ -3131,11 +3163,11 @@ function fitAllPlaces() {
       .filter(p => p.latitude != null && p.longitude != null)
       .map(p => [Number(p.longitude), Number(p.latitude)] as [number, number])
       .filter(p => p.every(Number.isFinite))
-    const offlineMap = offlineMapInstance as any
+    const offlineMap = offlineMapInstance
     if (coords.length > 1) {
       const lngs = coords.map(p => p[0]), lats = coords.map(p => p[1])
       offlineMap.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 56, maxZoom: 16 })
-    } else if (coords.length === 1) offlineMap.flyTo({ center: coords[0], zoom: 15 })
+    } else if (coords.length === 1) offlineMap.flyTo({ center: coords[0]!, zoom: 15 })
     return
   }
   if (!map) return
@@ -3151,7 +3183,7 @@ function fitAllPlaces() {
 
 function centerOnDestination() {
   if (offlineVisible.value && offlineMapInstance && tripCenter) {
-    (offlineMapInstance as any).flyTo({ center: [tripCenter.lng, tripCenter.lat], zoom: 12 })
+    offlineMapInstance.flyTo({ center: [tripCenter.lng, tripCenter.lat], zoom: 12 })
     return
   }
   map?.panTo(tripCenter); map?.setZoom(12)
@@ -3359,7 +3391,7 @@ function openPlace(place: TripPlace, focus = false) {
   if (place.latitude != null && place.longitude != null) {
     const lat = Number(place.latitude), lng = Number(place.longitude)
     if (offlineVisible.value && offlineMapInstance) {
-      (offlineMapInstance as any).flyTo({ center: [lng, lat], zoom: Math.max((offlineMapInstance as any).getZoom(), 16) })
+      offlineMapInstance.flyTo({ center: [lng, lat], zoom: Math.max(offlineMapInstance.getZoom(), 16) })
     } else {
       map.panTo({ lat, lng })
       if (focus) map.setZoom(Math.max(map.getZoom() || 0, 16))
@@ -4072,7 +4104,7 @@ onUnmounted(() => {
             <progress class="today-progress-card__bar" :value="todayProgressPercent" max="100"></progress>
             <div class="today-companion__timeline">
               <AgendaRouteLeg v-if="routeAgendaStops.length > 1 && !routeAgendaStops[0]?.stop" v-bind="agendaLegProps(0)" @retry="reloadAgendaTransitLeg(0)" />
-              <template v-for="(stop, index) in dayStops" :key="stop.id"><div class="today-companion__item" :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }">
+              <template v-for="stop in dayStops" :key="stop.id"><div class="today-companion__item" :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }">
                 <button v-if="stop.place" type="button" class="today-companion__check" :disabled="visitedUpdating.includes(stop.place.id)" :aria-label="stop.place?.visited ? stop.name + ' als offen markieren' : stop.name + ' als besucht markieren'" @click="stop.place && toggleTodayVisited(stop.place)">{{ stop.place?.visited ? '✓' : '○' }}</button><span v-else class="today-companion__check" aria-label="Aktivität">🎟️</span>
                 <button type="button" class="today-companion__stop" @click="focusTodayStop(stop)"><span class="today-companion__time">{{ stop.start_time ? stop.start_time.slice(0, 5) : 'offen' }}<template v-if="stop.end_time">–{{ stop.end_time.slice(0, 5) }}</template></span><span class="today-companion__name">{{ stop.name }}</span></button>
               </div>

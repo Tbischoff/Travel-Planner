@@ -13,7 +13,7 @@ self.addEventListener('fetch', event => {
   if(request.method!=='GET')return;
   if(url.origin===self.location.origin && url.pathname==='/version.json')return;
   if(request.mode==='navigate' && url.origin===self.location.origin){
-    event.respondWith((async()=>{const cache=await caches.open(CACHE);try { const response = await fetch(request); if (response.ok) return response; } catch {} return (await cache.match(new URL('/index.html', self.location.origin).href)) || Response.error()})());return;
+    event.respondWith((async()=>{const cache=await caches.open(CACHE);try { const response = await fetch(request); if (response.ok) return response; } catch { /* Network unavailable; use cached shell. */ } return (await cache.match(new URL('/index.html', self.location.origin).href)) || Response.error()})());return;
   }
   if((url.origin===self.location.origin && SHELL.includes(url.pathname)) || CDN.includes(url.href)){
     event.respondWith((async()=>{const cache=await caches.open(CACHE);return (await cache.match(request,{ignoreSearch:true})) || fetch(request)})());

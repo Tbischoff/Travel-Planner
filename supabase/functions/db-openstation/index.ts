@@ -2,8 +2,10 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { XMLParser } from "npm:fast-xml-parser@4.5.3";
 const headers={"content-type":"application/json","cache-control":"no-store","access-control-allow-origin":"*","access-control-allow-headers":"authorization, apikey, content-type, x-client-info","access-control-allow-methods":"POST, OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
-const arr=(v:any):any[]=>v==null?[]:Array.isArray(v)?v:[v];
-const val=(v:any)=>String(v?.["#text"]??v??"");
+type XmlNode=Record<string,unknown>;
+const obj=(v:unknown):XmlNode=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v as XmlNode:{};
+const arr=(v:unknown):unknown[]=>v==null?[]:Array.isArray(v)?v:[v];
+const val=(v:unknown)=>String(obj(v)["#text"]??v??"");
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return json({error:"Nur POST erlaubt."},405);
@@ -25,8 +27,8 @@ Deno.serve(async req=>{
  const xml=await res.text();
  const doc=new XMLParser({ignoreAttributes:false,removeNSPrefix:true,parseTagValue:false,processEntities:false}).parse(xml);
  if(!doc.PublicationDelivery)return json({error:"Unerwartetes NeTEx-Format."},502);
- const stations:any[]=[];
- function walk(node:any){if(!node||typeof node!=="object")return;for(const [k,v] of Object.entries(node)){if(k==="StopPlace"){for(const p of arr(v)){const keys=arr(p.keyList?.KeyValue);stations.push({id:p["@_id"],name:val(p.Name),evaNumbers:keys.filter(x=>val(x.Key)==="EVA").map(x=>val(x.Value)),town:val(p.PostalAddress?.Town),latitude:val(p.Centroid?.Location?.Latitude),longitude:val(p.Centroid?.Location?.Longitude)});}}else if(Array.isArray(v)){v.forEach(walk);}else walk(v);}}
+ const stations:{id:unknown;name:string;evaNumbers:string[];town:string;latitude:string;longitude:string}[]=[];
+ function walk(node:unknown){if(!node||typeof node!=="object")return;for(const [k,v] of Object.entries(node)){if(k==="StopPlace"){for(const p of arr(v).map(obj)){const keys=arr(obj(p.keyList).KeyValue).map(obj);stations.push({id:p["@_id"],name:val(p.Name),evaNumbers:keys.filter(x=>val(x.Key)==="EVA").map(x=>val(x.Value)),town:val(obj(p.PostalAddress).Town),latitude:val(obj(obj(p.Centroid).Location).Latitude),longitude:val(obj(obj(p.Centroid).Location).Longitude)});}}else if(Array.isArray(v)){v.forEach(walk);}else walk(v);}}
  walk(doc);
  return json({provider:"db-openstation",query:q,stations,hasMore: /rel="next"/.test(res.headers.get("link")??"")});
  }catch(e){console.error("OpenStation request failed",e instanceof Error?e.name:"Unknown");return json({error:"OpenStation-Abfrage fehlgeschlagen."},502);}

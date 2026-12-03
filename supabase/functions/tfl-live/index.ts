@@ -51,12 +51,13 @@ Deno.serve(async req=>{
  if(action==="stop-details"){
  const stops: {id:string;name:string;modes:string[]}[]=[];
  const seen=new Set<string>();
- function walk(node:any){
- if(!node || typeof node!=="object")return;
+ function walk(input:unknown){
+ if(!input || typeof input!=="object")return;
+ const node=input as Record<string,unknown>;
  const id=node.id;
  if(typeof id==="string" && !seen.has(id)){
  seen.add(id);
- if(!id.startsWith("HUB"))stops.push({id,name:node.commonName??"",modes:Array.isArray(node.modes)?node.modes:[]});
+ if(!id.startsWith("HUB"))stops.push({id,name:typeof node.commonName==="string"?node.commonName:"",modes:Array.isArray(node.modes)?node.modes.filter((v):v is string=>typeof v==="string"):[]});
  }
  if(Array.isArray(node.children))node.children.forEach(walk);
  }

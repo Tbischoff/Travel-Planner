@@ -8,6 +8,14 @@ export default [
     ignores: ['dist/**', 'node_modules/**', 'assets/**', 'data/**', 'sw.js'],
   },
   js.configs.recommended,
+  {
+    files: ['functions/**/*.js', 'src/pwa/sw-template.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
+    files: ['src/pwa/sw-template.js'],
+    languageOptions: { globals: { __SHELL__: 'readonly' } },
+  },
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/recommended'],
   {

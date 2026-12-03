@@ -24,8 +24,8 @@ export async function lookupCrest(destination: string, country: string): Promise
   const wanted = countries[country]
   const matching = candidates.map((item: {id:string;description?:string}) => {
     const claims = entities.entities?.[item.id]?.claims || {}
-    const countryIds = (claims.P17 || []).map((c: any) => c.mainsnak?.datavalue?.value?.id)
-    const filename = (claims.P94 || []).map((c: any) => c.mainsnak?.datavalue?.value).find((v: unknown) => typeof v === 'string' && v)
+    const countryIds = (claims.P17 || []).map((c: {mainsnak?:{datavalue?:{value?:{id?:string}}}}) => c.mainsnak?.datavalue?.value?.id)
+    const filename = (claims.P94 || []).map((c: {mainsnak?:{datavalue?:{value?:unknown}}}) => c.mainsnak?.datavalue?.value).find((v: unknown) => typeof v === 'string' && v)
     const locality = /gemeinde|stadt|dorf|ortschaft|municipality|city|town|village|commune|district|borough/i.test(item.description || '')
     const countryMatch = !!wanted && countryIds.includes(wanted)
     return {filename, score:(countryMatch ? 100 : 0) + (locality ? 10 : 0), mismatch:!!wanted && countryIds.length > 0 && !countryMatch}

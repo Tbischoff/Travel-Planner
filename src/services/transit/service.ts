@@ -3,6 +3,9 @@ import { supabase } from '../supabase/client'
 import type { Provider, Station, Movement, LineNotice } from './model'
 import { dbStations, tflStations, dbMovements, tflMovements, tflNotices } from './normalize'
 
+type Raw = Record<string,unknown>
+const record = (v:unknown):Raw => v !== null && typeof v==='object' && !Array.isArray(v) ? v as Raw : {}
+const strings = (v:unknown):string[] => Array.isArray(v) ? v.filter((x):x is string=>typeof x==='string') : []
 async function request(name: string, body: Record<string, unknown>, provider: string, action?: string) {
   const { data, error } = await supabase.functions.invoke(name, { body })
   if (error) {
@@ -58,7 +61,7 @@ export async function resolveStops(station: Station): Promise<Station[]> {
   if (station.provider !== 'tfl' || !(station.id.startsWith('HUB') || station.id.startsWith('490G'))) return [station]
   const data = await request('tfl-live', { action: 'stop-details', stopId: station.id }, 'tfl', 'stop-details')
   if (!Array.isArray(data.stops)) throw new Error('Ungültige Stationsdetails.')
-  return data.stops.filter((s: any) => typeof s.id === 'string').map((s: any) => ({provider:'tfl',id:s.id,name:s.name || s.id,modes:Array.isArray(s.modes)?s.modes:[],evaNumbers:[],latitude:null,longitude:null}))
+  return (data.stops as unknown[]).map(record).flatMap((s):Station[] => typeof s.id === 'string' ? [{provider:'tfl',id:s.id,name:typeof s.name==='string'&&s.name?s.name:s.id,modes:strings(s.modes),evaNumbers:[],latitude:null,longitude:null}] : [])
 }
 
 export async function tflStopLetterFor(station:Station):Promise<string>{
@@ -70,12 +73,12 @@ export async function tflStopLetterFor(station:Station):Promise<string>{
 export async function nearbyTflStops(position:{lat:number;lng:number}):Promise<Station[]>{
  const data=await request('tfl-live',{action:'nearby',lat:position.lat,lon:position.lng},'tfl','nearby')
  if(!Array.isArray(data.result?.stopPoints))throw new Error('Ungültige TfL-Umkreissuche.')
- return data.result.stopPoints.filter((s:any)=>typeof s.id==='string'&&typeof s.commonName==='string').map((s:any)=>({
+ return (data.result.stopPoints as unknown[]).map(record).flatMap((s):Station[]=>typeof s.id==='string'&&typeof s.commonName==='string'?[{
  provider:'tfl',id:s.id,name:s.commonName,evaNumbers:[],stopLetter:typeof s.stopLetter==='string'?s.stopLetter:'',
- modes:Array.isArray(s.modes)?s.modes:[],
- lines:Array.isArray(s.lines)?s.lines.flatMap((l:any)=>[l.id,l.name].filter((v:unknown)=>typeof v==='string')):[],
+ modes:strings(s.modes),
+ lines:Array.isArray(s.lines)?s.lines.map(record).flatMap(l=>strings([l.id,l.name])):[],
  latitude:typeof s.lat==='number'&&Number.isFinite(s.lat)?s.lat:null,longitude:typeof s.lon==='number'&&Number.isFinite(s.lon)?s.lon:null
- }))
+ }]:[])
 }
 
 /** StopPoints returned by the line endpoint already belong to the requested line. */
