@@ -5,14 +5,17 @@ Ausgangsbefund laut Nutzeranalyse: 151 Dateien, davon 36 ohne zugeordneten Job; 
 ## Beta 9.5 (Preview)
 V3 prüft lokale Coverage-Metadaten, dann ausreichende fertige Serverkarten und laufende Aufträge derselben Reise. Unzureichende oder fehlende Metadaten lösen keine falsche Wiederverwendung aus. Vorhandenes lokales Paket bleibt bei Fehlern erhalten. Legacy-Pakete können einmal erneut aus dem Storage heruntergeladen werden. Kein automatischer Dateilöschvorgang. V2 und alte V3-Clients nutzen weiterhin die bestehende Edge Function.
 
-## Server-Sperre: Integration erforderlich
-Die bereitgestellte Edge Function prepare-offline-map ist nicht im Repository. Historisch wurde ein queued-Job angelegt und GitHub mit ref main dispatcht. Vor Änderung den tatsächlich deployten Quellcode sichern/prüfen. Die vorbereitete SQL-Datei ../supabase/offline-map-reservation.sql ist **nicht installiert** und muss gegen das echte Schema geprüft werden.
-- JWT serverseitig verifizieren; actor ausschließlich aus getUser() bestimmen. Service-role RPC reserve_offline_map_job aufrufen, niemals actor aus Requestbody übernehmen.
-- reuse_ready / reuse_active: unverändertes Antwortformat mit job_id, **kein** GitHub-Dispatch.
-- busy: HTTP 409 mit verständlichem Hinweis; keinen unpassenden Job an ältere Clients zurückgeben.
-- dispatch: nur für neu reservierten Job genau einmal Workflow starten. Bei sicher abgelehntem Dispatch Job als failed markieren; bei unklarer Netzantwort erst GitHub prüfen, nicht blind erneut dispatchen.
-- Alle Clients einschließlich V2 sollen nach der serverseitigen Freigabe davon profitieren. Keine RLS-Lockerung. Jobstatus queued/processing älter als 60 min ist nur ein Kandidat für Prüfung, kein Beweis, dass kein Workflow mehr läuft.
-- Workflow auf main prüfen: per-trip concurrency hat nur einen Pending-Slot, neuere Dispatches können wartende Runs ersetzen. Vor einer Löschung oder Wiederaufnahme tatsächlichen GitHub-Runzustand verifizieren. Kein Workflow wurde geändert.
+## Server-Sperre: Implementierung zur Installation bereit
+
+Originalfunktion vom Nutzer geprüft: jeder Aufruf insertierte einen neuen queued-Job und dispatchte main. V2 pollt anhand job_id, genau wie V3.
+1. Aktuellen Edge-Code lokal sichern. SQL-Datei [offline-map-reservation.sql](../supabase/offline-map-reservation.sql) im SQL Editor ausführen (keine Storage-Löschung, keine Änderung bestehender Jobs).
+2. Edge Function [prepare-offline-map/index.ts](../supabase/functions/prepare-offline-map/index.ts) vollständig ersetzen und deployen. Bestehende JWT-Einstellungen unverändert lassen. Vorhandene GitHub-Secrets und serverseitiges SUPABASE_SERVICE_ROLE_KEY verwenden; niemals Schlüssel in Client oder Chat kopieren.
+3. RPC nur service_role. JWT und RLS-Reisezugriff vor Aufruf prüfen, Mitgliedschaft (owner/editor/viewer) zusätzlich in RPC. Bei wiederverwendetem Auftrag prüft der Edge-Code die Lesbarkeit unter bestehender RLS. Keine allgemeine RLS-Lockerung. Echte Policies für Job-Lesen und Storage-Download mit mehreren Konten prüfen; falls diese nur requested_by erlauben, keine neue Karte als Ersatz erzwingen.
+4. reuse_ready / reuse_active: job_id wie bisher, kein Dispatch. busy / stale: 409, kein Dispatch. dispatch: nur für den neuen Job genau einmal Workflow starten. Bei eindeutiger Ablehnung queued auf failed setzen; bei unklarer Netzantwort/5xx nicht erneut dispatchen.
+5. Alte queued/processing Jobs werden bewusst nicht automatisch als fehlgeschlagen markiert. Erst konkrete GitHub-Runs prüfen. Fertige ausreichend große Karten haben Vorrang. Falls kein passender Ready-Job existiert, blockiert ein alter offener Job weitere Erstellung, bis der Status geklärt ist.
+6. Beide Versionen verwenden dieselbe Edge Function; Installation wirkt produktiv. Keine Frontend-Produktivfreigabe in diesem Schritt. GitHub-Workflow auf main ist unverändert. Separate Absicherung gegen manuell doppelt gestartete Workflow-Runs folgt vor der Bereinigung.
+
+Installation und Live-Nachtest ausstehend; SQL und Edge-Code wurden nicht in Supabase ausgeführt. Vor Änderung die vollständige bestehende SQL-Signatur und Tabellenstruktur prüfen, falls eine Migration bereits installiert wurde.
 
 ## Read-only Dry Run
 Exportiere vollständige Inventare als CSV (SQL Editor; ausschließlich SELECT):
