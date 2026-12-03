@@ -819,7 +819,7 @@ async function syncStopTravelModes() {
     }
   })
   if (JSON.stringify(next) === JSON.stringify(stopTravelModes.value)) return
-  invalidateIndependentLegResults()
+  if (dayStops.value.some(stop => (next[stop.id] || 'auto') !== stopTravelMode(stop.id))) invalidateIndependentLegResults()
   stopTravelModes.value = next
   try { localStorage.setItem(stopModeStorageKey(id), JSON.stringify(next)) } catch { /* remote data remains available */ }
   clearRouteCache()
@@ -842,7 +842,7 @@ async function setStopTravelMode(stopId: string, select: HTMLSelectElement) {
     if (trips.currentTrip?.id !== id) return
     if (error) throw new Error(error.message)
     if (stopTravelMode(stopId) !== mode) {
-      invalidateIndependentLegResults()
+      if (dayStops.value.some(stop => stop.id === stopId)) invalidateIndependentLegResults()
       stopTravelModes.value = { ...stopTravelModes.value, [stopId]: mode }
       clearRouteCache()
       if (routeVisible.value && navigator.onLine && !offlineVisible.value) void showWalkingRoute()
