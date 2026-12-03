@@ -33,3 +33,7 @@ Weitere Test- und Freigabekriterien: V3_REGRESSION_TEST.md, V3_TEST_AUTOMATION.m
 ## Fortschritt: Navigation Wake Lock
 
 Beta 9.6.4 CI vollständig grün (Run 47219882767), Geräteabnahme P04-F offen. Beta 9.6.5 Entwicklung: Screen Wake Lock implementiert, 8 Unit-Fälle für Lebenszyklus, OS-Freigabe, fehlende API, Fehler und konkurrierende Anforderungen; CI und echte Smartphone-PWA-Prüfung offen. Persistente Navigationssitzung nächster Schritt. QA-Lockfile noch offen. Produktion unverändert.
+
+## Fortschritt: persistente Navigation
+
+Beta 9.6.6 Entwicklung: Navigation nach Neustart über Banner bewusst fortsetzen, pausiert öffnen oder verwerfen. Benutzer-/Reisebindung, stabiler Ziel-ID, Modus, Tag, Zustand, Blickrichtung; lokale Sitzung nach 24 Stunden ungültig. GPS/Route erst nach expliziter Wiederaufnahme, keine Koordinaten oder Live-Daten persistiert. Ende, expliziter Reisewechsel und Abmeldung entfernen Sitzung. 9 Unit-Fälle ergänzt. CI und Geräteprüfung offen; Beta 9.6.5 CI beim Beginn noch in Arbeit. QA-Lockfile und übrige Release-Prüfungen offen. Produktion unverändert.

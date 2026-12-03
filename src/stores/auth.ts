@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as authService from '../services/supabase/auth'
+import { clearNavigationSession } from '../utils/navigationSession'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -28,7 +29,9 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout(): Promise<void> {
     loading.value = true
     try {
+      const userId = user.value?.id
       await authService.signOut()
+      if (userId) clearNavigationSession(localStorage, userId)
       user.value = null
     } finally {
       loading.value = false

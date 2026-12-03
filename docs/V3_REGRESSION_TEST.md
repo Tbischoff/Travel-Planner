@@ -125,3 +125,7 @@ Beta 9.6.4 Entwicklung: in Heute nur am aktuellen Reisetag und mit Standort; nä
 ### N01-W – Screen Wake Lock (V2-Migration)
 
 Beta 9.6.5 Entwicklung: aktive Navigation bei sichtbarer Seite fordert Screen Wake Lock an; Pause/Ende/Tageswechsel/Reisewechsel/pagehide/Unmount geben frei; Rückkehr oder Fortsetzen fordert neu an. Fehler und fehlende API blockieren Navigation nicht. 8 Unit-Fälle ergänzt; echter Display-Test auf Smartphone und neuer CI-Lauf ausstehend. Beta 9.6.4 CI grün (47219882767).
+
+### N01-S – persistente Navigation
+
+Beta 9.6.6 Entwicklung: Sitzung lokal benutzer- und reisbezogen mit stabilem Ziel, Tag, Modus, Zustand, Blickrichtung; 24h Ablauf. Banner nach Laden der Reise, keine automatische GPS-Navigation; bewusst fortsetzen, pausiert öffnen oder verwerfen; veraltete/fehlende Ziele abweisen. Bei Ende, Reisewechsel, Abmeldung bereinigen. 9 Unit-Prüfungen (Speicherung, Trennung, Ablauf, ungültige Daten, Reihenfolge, Speicherausfall); CI und Geräteprüfung ausstehend.

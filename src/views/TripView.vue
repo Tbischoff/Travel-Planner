@@ -20,6 +20,7 @@ import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/s
 import { calculateScheduleForecast } from '../utils/scheduleForecast'
 import { freeTimeSuggestion } from '../utils/freeTime'
 import { NavigationWakeLock } from '../utils/navigationWakeLock'
+import { readNavigationSession, writeNavigationSession, clearNavigationSession, resolveNavigationSession, type NavigationSession } from '../utils/navigationSession'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
@@ -2929,7 +2930,7 @@ function stopNavigationTracking() {
   if (navigationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(navigationWatchId)
   navigationWatchId = null
 }
-function startNavigationTracking() {
+function startNavigationTracking(fresh = false) {
   if (!navigator.geolocation) { navigationMessage.value = 'GPS ist auf diesem Gerät nicht verfügbar.'; return false }
   stopNavigationTracking()
   navigationWatchId = navigator.geolocation.watchPosition(
@@ -2956,13 +2957,16 @@ function startNavigationTracking() {
       }
     },
     error => { navigationMessage.value = 'Standort konnte nicht aktualisiert werden: ' + error.message },
-    { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 },
+    { enableHighAccuracy: true, maximumAge: fresh ? 0 : 3000, timeout: 15000 },
   )
   return true
 }
 function startDayNavigationV3(targetId?: string) {
   if (!dayStops.value.length) { navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
-  navigationTargetIndex.value = Math.max(0, dayStops.value.findIndex(stop => targetId ? stop.id === targetId : !stop.place?.visited))
+  const index = dayStops.value.findIndex(stop => targetId ? stop.id === targetId : !stop.place?.visited)
+  if (index < 0) { navigationMessage.value = 'Kein passendes Navigationsziel verfügbar.'; return }
+  discardSavedNavigation()
+  navigationTargetIndex.value = index
   navigationArrived.value = false
   navigationArrivalSamples = 0
   if (!startNavigationTracking()) return
@@ -2998,6 +3002,7 @@ function resumeDayNavigationV3() {
   }
 }
 function stopDayNavigationV3() {
+  discardSavedNavigation()
   stopNavigationTracking()
   navigationState.value = 'idle'
   navigationInitialZoomPending = false
@@ -3012,7 +3017,104 @@ function stopDayNavigationV3() {
 function nextNavigationStopV3() {
   if (navigationTargetIndex.value < dayStops.value.length - 1) { navigationTargetIndex.value++; navigationTravelMode.value = plannedNavigationMode(); navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0; clearNavigationRouteV3(); if (navigationState.value === 'active') void updateNavigationRouteV3(true) }
 }
-watch(selectedDay, () => { if (navigationState.value !== 'idle') stopDayNavigationV3() })
+const savedNavigation = ref<NavigationSession | null>(null)
+const restoringNavigation = ref(false)
+const navigationStorageWarning = ref('')
+const savedNavigationTargetName = computed(() => {
+  const saved = savedNavigation.value
+  if (!saved) return ''
+  return saved.targetId.startsWith('place:')
+    ? places.value.find(place => 'place:' + place.id === saved.targetId)?.name || 'Gespeicherter Ort'
+    : activities.value.find(activity => 'activity:' + activity.id === saved.targetId)?.name || 'Gespeicherter Termin'
+})
+function discardSavedNavigation() {
+  if (auth.user) clearNavigationSession(localStorage, auth.user.id, trips.currentTrip?.id)
+  savedNavigation.value = null
+  navigationStorageWarning.value = ''
+}
+function persistNavigationSession() {
+  const userId = auth.user?.id, tripId = trips.currentTrip?.id, target = navigationTarget.value
+  if (!userId || !tripId || !target || restoringNavigation.value || navigationState.value === 'idle') return
+  const saved = writeNavigationSession(localStorage, userId, {
+    version: 1, tripId, day: selectedDay.value, targetId: target.id,
+    mode: navigationTravelMode.value, state: navigationState.value,
+    headingUp: navigationHeadingUp.value, savedAt: Date.now(),
+  })
+  navigationStorageWarning.value = saved ? '' : 'Navigationssitzung kann auf diesem Gerät nicht dauerhaft gespeichert werden.'
+}
+function loadSavedNavigation() {
+  const userId = auth.user?.id, tripId = trips.currentTrip?.id
+  if (!userId || !tripId) return
+  const saved = readNavigationSession(localStorage, userId, tripId)
+  if (!saved) return
+  const days = tripDays.value.map(day => day.day_date)
+  const targets = [
+    ...places.value.filter(place => place.category !== 'hotel' && !place.visited && place.planned_day && place.latitude != null && place.longitude != null).map(place => ({ id: 'place:' + place.id, day: place.planned_day! })),
+    ...activities.value.filter(activity => activity.latitude != null && activity.longitude != null).map(activity => ({ id: 'activity:' + activity.id, day: tripDays.value.find(day => day.id === activity.trip_day_id)?.day_date || '' })),
+  ]
+  if (resolveNavigationSession(saved, days, targets)) savedNavigation.value = saved
+  else clearNavigationSession(localStorage, userId, tripId)
+}
+async function restoreSavedNavigation(resume: boolean) {
+  const saved = savedNavigation.value
+  if (!saved || restoringNavigation.value || saved.tripId !== trips.currentTrip?.id) return
+  restoringNavigation.value = true
+  try {
+    if (!tripDays.value.some(day => day.day_date === saved.day)) { discardSavedNavigation(); return }
+    lastTodayDay = saved.day
+    if (activeTab.value !== 'today') openWorkspaceTab('today')
+    selectedDay.value = saved.day
+    await nextTick()
+    const index = dayStops.value.findIndex(stop => stop.id === saved.targetId && !stop.place?.visited && !!stopCoordinates(stop))
+    if (index < 0 || trips.currentTrip?.id !== saved.tripId) { discardSavedNavigation(); return }
+    // Never use a location, manoeuvre or transit prediction retained from a previous session.
+    ++locationRequestId
+    locationLoading.value = false
+    userLocation.value = null
+    navigationAccuracy.value = null
+    navigationPreviousPosition = null
+    navigationLastRouteOrigin = null
+    navigationLastRouteAt = 0
+    clearNavigationRouteV3()
+    navigationTargetIndex.value = index
+    navigationTravelMode.value = saved.mode
+    navigationHeadingUp.value = saved.headingUp
+    navigationMapMode.value = 'follow'
+    navigationArrived.value = false
+    navigationArrivalSamples = 0
+    navigationState.value = 'paused'
+    navigationMessage.value = 'Gespeicherte Navigation wiederhergestellt.'
+    savedNavigation.value = null
+    if (resume && startNavigationTracking(true)) {
+      navigationState.value = 'active'
+      navigationInitialZoomPending = true
+      startNavigationOrientationTracking()
+      navigationMessage.value = 'Aktueller Standort wird für die Navigation ermittelt …'
+    }
+  } finally {
+    restoringNavigation.value = false
+    persistNavigationSession()
+  }
+}
+watch(selectedDay, () => {
+  if (!restoringNavigation.value && navigationState.value !== 'idle') stopDayNavigationV3()
+})
+// Retain the current target by ID when Realtime or drag/drop changes the order.
+watch(dayStops, (next, previous) => {
+  if (restoringNavigation.value || navigationState.value === 'idle') return
+  const id = previous[navigationTargetIndex.value]?.id
+  if (!id) { stopDayNavigationV3(); return }
+  const index = next.findIndex(stop => stop.id === id)
+  if (index < 0) { stopDayNavigationV3(); return }
+  navigationTargetIndex.value = index
+})
+watch([navigationState, navigationTarget, navigationTravelMode, navigationHeadingUp], persistNavigationSession, { flush: 'post' })
+watch(() => auth.user?.id, (id, previous) => {
+  if (previous && previous !== id) {
+    clearNavigationSession(localStorage, previous)
+    stopDayNavigationV3()
+  }
+}, { flush: 'sync' })
 
 const addPlaceOpen = ref(false)
 const addPlaceHost = ref<HTMLElement | null>(null)
@@ -3921,6 +4023,7 @@ function switchWorkspaceTrip(trip: Trip) {
   if (!navigator.onLine && !hasTripSnapshot(trip.id)) { tripSwitchError.value = 'Diese Reise ist offline nicht verfügbar.'; return }
   // Restart the workspace rather than reusing map, subscriptions or trip-specific state.
   localStorage.setItem('travelPlannerLastTripId', trip.id)
+  stopDayNavigationV3()
   releaseNavigationWakeLock()
   offlinePreparationPaused = true
   window.location.reload()
@@ -4093,13 +4196,15 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', handleRealtimeResume)
   document.addEventListener('visibilitychange', syncNavigationWakeLock)
   window.addEventListener('pagehide', releaseNavigationWakeLock)
+  window.addEventListener('pagehide', persistNavigationSession)
   window.addEventListener('pageshow', syncNavigationWakeLock)
   window.addEventListener('focus', handleRealtimeResume)
   openingClockTimer = setInterval(() => { openingClockTick.value++; refreshMarkerAppearances() }, 60_000)
-  requestUserLocation()
   try {
     if (!navigator.onLine) {
       if (!restoreTripSnapshot()) throw new Error('Keine lokal gespeicherten Reisedaten für diesen Benutzer verfügbar. Bitte die Reise zuerst online öffnen.')
+      loadSavedNavigation()
+      if (!savedNavigation.value) requestUserLocation()
       offlineReady.value = !!(await offlinePackage(trips.currentTrip!.id))
       await nextTick()
       if (offlineReady.value) await showOfflineMap()
@@ -4112,6 +4217,8 @@ onMounted(async () => {
     await syncStopTravelModes()
     await loadActivities()
     await loadTryItems()
+    loadSavedNavigation()
+    if (!savedNavigation.value) requestUserLocation()
     saveTripSnapshot()
     await nextTick()
     await renderMap()
@@ -4148,6 +4255,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', handleRealtimeResume)
   document.removeEventListener('visibilitychange', syncNavigationWakeLock)
   window.removeEventListener('pagehide', releaseNavigationWakeLock)
+  window.removeEventListener('pagehide', persistNavigationSession)
   window.removeEventListener('pageshow', syncNavigationWakeLock)
   void navigationWakeLock.dispose()
   window.removeEventListener('focus', handleRealtimeResume)
@@ -4202,6 +4310,48 @@ onUnmounted(() => {
       class="trip-error"
     >
       {{ error }}
+    </p>
+    <section
+      v-if="savedNavigation"
+      class="today-navigation-v3"
+      aria-label="Gespeicherte Navigation"
+      style="margin:8px 12px"
+    >
+      <strong>🧭 Gespeicherte Navigation</strong>
+      <p>{{ savedNavigationTargetName }} · {{ savedNavigation.day.split('-').reverse().join('.') }} · zuvor {{ savedNavigation.state === 'active' ? 'aktiv' : 'pausiert' }}</p>
+      <p class="muted">
+        Route und Live-Daten werden erst beim Fortsetzen neu ermittelt.
+      </p>
+      <div class="today-navigation-v3__actions">
+        <button
+          type="button"
+          :disabled="restoringNavigation"
+          @click="restoreSavedNavigation(true)"
+        >
+          ▶ Navigation fortsetzen
+        </button>
+        <button
+          type="button"
+          :disabled="restoringNavigation"
+          @click="restoreSavedNavigation(false)"
+        >
+          Pausiert öffnen
+        </button>
+        <button
+          type="button"
+          :disabled="restoringNavigation"
+          @click="discardSavedNavigation"
+        >
+          Verwerfen
+        </button>
+      </div>
+    </section>
+    <p
+      v-if="navigationStorageWarning"
+      class="muted"
+      role="status"
+    >
+      {{ navigationStorageWarning }}
     </p>
     <nav
       class="workspace-tabs"
