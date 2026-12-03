@@ -15,6 +15,7 @@ import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } fro
 import { supabase } from '../services/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { isRelevantPlaceUpdate } from '../utils/placeRealtime'
+import { stopModeTarget, remoteStopModes, type StopTravelMode } from '../utils/stopTravelModes'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
@@ -864,7 +865,6 @@ const selectedDay = ref('unplanned')
 const dayPlanSaving = ref(false)
 const dayPlanError = ref('')
 const selectedDayRecord = computed(() => tripDays.value.find(day => day.day_date === selectedDay.value))
-type StopTravelMode = 'auto' | 'walk' | 'transit' | 'car'
 const stopTravelModes = ref<Record<string,StopTravelMode>>({})
 function stopModeStorageKey(tripId: string) { return 'travelPlanner:trip:' + tripId + ':stopTravelModesV2' }
 function loadStopTravelModes() {
@@ -887,16 +887,13 @@ async function syncStopTravelModes() {
   const id = trips.currentTrip?.id
   if (!id || !navigator.onLine || stopModeWrites) return
   const version = ++stopModeLoadVersion
-  const results = await Promise.all(['trip_places', 'trip_activities'].map(table => supabase.from(table).select('id,travel_mode').eq('trip_id', id)))
+  const [placeResult, activityResult] = await Promise.all([
+    supabase.from('trip_places').select('place_id,travel_mode').eq('trip_id', id),
+    supabase.from('trip_activities').select('id,travel_mode').eq('trip_id', id),
+  ])
   if (version !== stopModeLoadVersion || trips.currentTrip?.id !== id || stopModeWrites) return
-  if (results.some(result => result.error)) return
-  const next = { ...stopTravelModes.value }
-  results.forEach((result, index) => {
-    for (const row of result.data || []) {
-      const mode = row.travel_mode
-      if (mode === 'auto' || mode === 'walk' || mode === 'transit' || mode === 'car') next[(index === 0 ? 'place:' : 'activity:') + row.id] = mode
-    }
-  })
+  if (placeResult.error || activityResult.error) return
+  const next = remoteStopModes(placeResult.data || [], activityResult.data || [])
   if (JSON.stringify(next) === JSON.stringify(stopTravelModes.value)) return
   if (dayStops.value.some(stop => (next[stop.id] || 'auto') !== stopTravelMode(stop.id))) invalidateIndependentLegResults()
   stopTravelModes.value = next
@@ -916,8 +913,9 @@ async function setStopTravelMode(stopId: string, select: HTMLSelectElement) {
   stopModeSaving.value = { ...stopModeSaving.value, [stopId]: true }
   stopModeErrors.value = { ...stopModeErrors.value, [stopId]: '' }
   try {
-    const table = stopId.startsWith('activity:') ? 'trip_activities' : 'trip_places'
-    const { error } = await supabase.from(table).update({ travel_mode: mode }).eq('trip_id', id).eq('id', stopId.slice(stopId.indexOf(':') + 1)).select('id').single()
+    const target = stopModeTarget(stopId)
+    if (!target) throw new Error('Ungültiger Stopp.')
+    const { error } = await supabase.from(target.table).update({ travel_mode: mode }).eq('trip_id', id).eq(target.column, target.id).select('id').single()
     if (trips.currentTrip?.id !== id) return
     if (error) throw new Error(error.message)
     if (stopTravelMode(stopId) !== mode) {
@@ -937,6 +935,7 @@ async function setStopTravelMode(stopId: string, select: HTMLSelectElement) {
   } finally {
     stopModeWrites--
     stopModeSaving.value = { ...stopModeSaving.value, [stopId]: false }
+    if (!stopModeWrites && trips.currentTrip?.id === id) scheduleRealtimeRefresh()
   }
 }
 watch(() => trips.currentTrip?.id, loadStopTravelModes, { immediate: true })
