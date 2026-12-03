@@ -4,7 +4,7 @@ import {searchStations,resolveStops,stationBoard,tflStopLetterFor,nearbyTflStops
 import {exactStations,matchDbConnection,tflCandidates,tflSearchTerms,tflStationMatches,tflStopLetter,rankNearbyStops,tflLineKey,tflRouteLineId,tflReachableCandidates,type TflRouteSequence,type PlannedConnection} from '../services/transit/match'
 import type {Movement,Station} from '../services/transit/model'
 import {tflLiveScope,tflLiveQuery,getTflLiveSession,setTflLiveActivation,saveTflLiveSnapshot,freshTflRows,shouldRefreshTfl} from '../services/transit/live-session'
-const props=defineProps<{connection:PlannedConnection;country:string;contextKey?:string}>()
+const props=defineProps<{connection:PlannedConnection;country:string;contextKey?:string;tripPreview?:boolean}>()
 const busy=ref(false),message=ref(''),rows=ref<Movement[]>([]),updated=ref('')
 const diagnostics=ref<string[]>([])
 const stationCache=new Map<string,{station:Station;until:number}>()
@@ -218,8 +218,8 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
 <label v-if="!['DE','GB','UK'].includes(countryCode)">Verkehrsanbieter ({{countryCode || 'Reiseland unbekannt'}})<select v-model="manualProvider"><option value="">Bitte auswählen</option><option value="db">Deutschland – DB</option><option value="tfl">London – TfL</option></select></label>
 <small v-if="message" role="status">{{message}}</small>
 <template v-if="visibleRows.length">
-<small>{{providerChoice==='db'?'DB · Zugeordnete Verbindung':'TfL · Nächste Ankunftsprognosen · Ortszeit London'}}</small>
-<small v-if="providerChoice==='tfl'">Aktuelle Daten, nicht für den geplanten Reisetag.</small>
+<small v-if="providerChoice==='db'">DB · Zugeordnete Verbindung</small>
+<small v-if="providerChoice==='tfl' && tripPreview !== false">Aktuelle Daten, nicht für den geplanten Reisetag.</small>
 <div v-for="(m,i) in visibleRows" :key="m.id" class="live-prediction" :class="{'live-prediction--next':i===0&&providerChoice==='tfl'}">
  <div class="live-prediction__info">
   <strong>{{providerChoice==='tfl'?m.line+' · '+m.destination:(m.cancelled?'Halt fällt aus':m.line+' · '+m.destination)}}</strong>
@@ -237,7 +237,7 @@ function clock(v:string|null){return v&&Number.isFinite(Date.parse(v))?new Intl.
  </div>
 </template>
 <small v-else-if="updated && !message">Keine noch gültigen Prognosen vorhanden.</small>
-<small v-if="updated">Stand {{clock(updated)}} Uhr · Momentaufnahme<span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
+<small v-if="updated">Aktualisiert: {{clock(updated)}} Uhr<span v-if="providerChoice==='tfl'"> · Ortszeit London</span><span v-if="providerChoice==='tfl' && countdownNow-Date.parse(updated)>60000"> · Bitte aktualisieren</span></small>
 <div class="live-actions">
 <button type="button" :disabled="busy" @click="load()">{{busy?'Live-Daten werden geladen …':updated||activated?'↻ Live-Daten aktualisieren':'Live-Daten prüfen'}}</button>
 <label v-if="providerChoice==='tfl' && activated" class="live-auto"><input :checked="autoEnabled" type="checkbox" @change="setAuto"> Automatisch alle 30 Sek.</label>
