@@ -28,3 +28,11 @@ Playwright mit Desktop- und mobilem Chromium, deterministischen API-Fixtures und
 ## Manuelle Restabnahme
 
 Nach erfolgreichem CI nur geänderte Funktion, realer GPS-/ÖPNV-Test, PWA-Update, Offline-Neustart sowie reale API-/RLS-Stichproben nach Relevanz. Nicht automatisierte oder nicht ausgeführte Fälle bleiben ausdrücklich offen.
+
+## Ausbaustufe 2 – Browser-Grundlage
+
+Playwright 1.56.1 als separates QA-Paket unter qa/e2e, Desktop Chromium und emuliertes Pixel 7. CI baut eine getrennte App mit ausschliesslich fiktiver Supabase-URL, Browser-Fixtures blockieren fremde HTTP-Zugriffe und Service Worker. Kein Zugriff auf produktive Daten. 10 Szenarien je Browserprofil (20 Ausführungen): Gastschutz, Login/Reload/Logout, falsches Passwort, Reset-Anforderung und Redirect, Reise-Filter, rollenabhängige UI, Reise-CRUD, Duplikat-Fehleranzeige, isolierte Sessions. Diese Tests bestätigen weder tatsächliche RLS noch Echtzeit-Synchronisierung oder Karten-/PWA-Funktion. Paketversion festgeschrieben; Lockfile wird beim ersten CI-Lauf erzeugt und als Artefakt bereitgestellt, danach ins Repository übernehmen. Browser-Reports und Fehlerspuren als Artefakt; CI-Ergebnis offen.
+
+## Freigabe V3.0.0 (Stable)
+
+Vor Release: alle CI-Jobs grün, Browser-Testabdeckung und offene manuelle Prüffälle auswerten, tatsächliche RLS/Realtime mit separaten Testkonten prüfen, gezielte PWA-Update-/Offline-Neustart-/GPS-/Live-API-Abnahme, Backup-Wiederherstellung in Testreise, keine offenen kritischen Fehler, Rollback-Branch und dokumentierte Freigabe. Version erst nach expliziter Freigabe auf 3.0.0 anheben. Prod bleibt bis dahin Beta 9.6.3.

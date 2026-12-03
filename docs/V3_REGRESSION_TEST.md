@@ -109,3 +109,7 @@ Nutzer bestätigt Installation der Beta 9.6.3 und 22/22 Einzelprüfungen bestand
 ## Automatisierte Regression – Ausbaustufe 1
 
 CI bei Push auf V3-Branches und manuell: Typecheck, Lint, Vitest, Python-Offline-Wartungstests und Build; JUnit-Bericht als Artefakt. Vorhandene 18 TS-Testdateien werden um drei ergänzt: P03-M tatsächliche Supabase-Abfragekonstruktion (Mock, korrekte place_id/id und trip_id, Fehler/Cache-Schutz), P04 Tagesprognose (Produktionsfunktion, feste Zeitwerte und Leg-Dauern), P04 Öffnungszeiten (geplante und aktuelle Zeit, Zeitzone, unbekannt, Ruhetage, Mitternacht). Keine Live-Zugriffe oder Produktionsdaten. Keine Versionsanhebung oder Produktivübernahme. CI-Erfolg muss bestätigt werden.
+
+### Testautomatisierung Stufe 2
+
+Stufe 1 CI erfolgreich (Run 47215583720). Browser-Grundlage mit 10 Szenarien je Desktop-/Mobilprofil, isolierten Auth-/REST-/Geocoding-Fixtures und eigener CI-Qualitätsstufe ergänzt; Erstlauf offen. Produktivstand unverändert. V3.0.0 Stable erst nach dokumentierter Freigabe, siehe V3_TEST_AUTOMATION.md. Offene manuelle Fälle bleiben offen.

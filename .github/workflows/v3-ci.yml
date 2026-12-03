@@ -57,3 +57,48 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  browser:
+    name: Browser regression (desktop + mobile)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_SUPABASE_URL: https://qa-supabase.invalid
+      VITE_SUPABASE_PUBLISHABLE_KEY: qa-fixture-key
+      VITE_GOOGLE_MAPS_API_KEY: qa-fixture-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install app
+        run: npm ci
+      - name: Build isolated browser fixture app
+        run: npm run build
+      - name: Install pinned browser QA package
+        working-directory: qa/e2e
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund
+          fi
+      - name: Install Chromium
+        working-directory: qa/e2e
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Browser regression
+        working-directory: qa/e2e
+        run: npm test
+      - name: Upload browser reports and lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-browser-regression
+          path: |
+            qa/e2e/test-results/
+            qa/e2e/playwright-report/
+            qa/e2e/package-lock.json
+          if-no-files-found: warn
+          retention-days: 14
