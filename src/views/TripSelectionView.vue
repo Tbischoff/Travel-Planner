@@ -318,7 +318,7 @@ onUnmounted(clearTripDrag)
 
 <template>
 <main class="trips-page"><section class="trips-shell">
-<header class="trips-header"><div><p class="auth-card__eyebrow">Travel Planner v3</p><h1>Meine Reisen</h1><p v-if="auth.user?.email">{{ auth.user.email }}</p></div>
+<header class="trips-header"><div><p class="auth-card__eyebrow">Travel Planner</p><h1>Meine Reisen</h1><p v-if="auth.user?.email">{{ auth.user.email }}</p></div>
 <div class="header-actions"><button @click="router.push('/account')" class="secondary-button">Konto</button><button @click="logout" class="secondary-button">Abmelden</button></div></header>
 <div class="trips-toolbar trip-toolbar-v3"><button class="trip-new-button" @click="openEditor()">＋ Neue Reise</button><div class="trip-sort-section"><span class="trip-sort-label">Sortierung</span><div class="trip-sort-controls"><button type="button" :aria-pressed="sortMode === 'date'" :class="{ 'trip-sort-active': sortMode === 'date' }" @click="setSortMode('date')">Datum</button><button type="button" :aria-pressed="sortMode === 'manual'" :class="{ 'trip-sort-active': sortMode === 'manual' }" @click="setSortMode('manual')">Manuell</button></div></div></div><p v-if="message" class="trip-sort-message" role="status">{{ message }}</p>
 <div class="trip-sort-controls" role="group" aria-label="Reisen filtern">
