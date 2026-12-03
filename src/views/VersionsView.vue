@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.9.6.2 · Dezember 2026', changes: ['Ortsstammdaten geräteübergreifend aktualisieren: Name, Kategorie, Notiz und Koordinaten; laufende Bearbeitungen schützen und nach Wiederverbindung synchronisieren. Realtime-Publikation separat in Supabase prüfen.'] },
   { title: 'v3.0.0-beta.9.6.1 · Dezember 2026', changes: ['Offline-Karten: Rundungsabweichungen an Kartengrenzen tolerieren, unpassenden Kartenauftrag einmal serverseitig neu prüfen und fehlende Storage-Dateien nicht dauerhaft blockieren. SQL-Wartungsmigration korrigiert.'] },
   { title: 'v3.0.0-beta.9.6 · Dezember 2026', changes: ['Serverseitige Kartenwartung vorbereitet: geschützter Generator, gestufte Bereinigung, Schutzfrist und Ablauf alter wartender Aufträge. Aktivierung nach separater Datenbank- und Workflow-Abnahme.'] },
   { title: 'v3.0.0-beta.9.5 · Dezember 2026', changes: ['Offline-Karten: vorhandene lokale Karte, passende Serverkarte und laufenden Auftrag vor Neuerstellung prüfen; Kartengrenzen und Zoom lokal zusammen mit dem Paket speichern. Bereinigung bleibt separat und zunächst schreibgeschützt.'] },

@@ -14,6 +14,7 @@ import { coversMap, chooseMapJobs, type MapCoverage, type OfflineMapJob } from '
 import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } from '../utils/destinationCrest'
 import { supabase } from '../services/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
+import { isRelevantPlaceUpdate } from '../utils/placeRealtime'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
@@ -333,7 +334,7 @@ function handleOfflineConnectivity() {
   if (navigator.onLine) {
     if (offlineVisible.value || !wasOnline) hideOfflineMap()
     void syncStopTravelModes()
-    if (!wasOnline) { void calculateIndependentLegs(); if (routeVisible.value) void showWalkingRoute() }
+    if (!wasOnline) { handleRealtimeResume(); void calculateIndependentLegs(); if (routeVisible.value) void showWalkingRoute() }
     if (offlineReady.value && offlineRouteDayStatus.value.some(day => day.count >= 2 && !day.ready) && !offlineRoutesBusy.value && !offlineBusy.value) void prepareOfflineDayRoutes(true)
   } else {
     routeRequestId++
@@ -3564,41 +3565,86 @@ watch([popupDay, popupStart, popupEnd], () => {
 }, { flush: 'sync' })
 let realtimeChannel: RealtimeChannel | null = null
 let realtimeRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let realtimeRefreshRunning = false
+let realtimeRefreshRequested = false
+let realtimeDisposed = false
+function realtimeWritePending() {
+  return loading.value || editingPlace.value || pendingPlanningWrites > 0 || dayPlanSaving.value
+    || activitySaving.value || addPlaceSaving.value || backupImporting.value || anchorSaving.value
+    || visitedUpdating.value.length > 0 || Boolean(stopDrag)
+}
 async function refreshRemotePlaces() {
   const trip = trips.currentTrip
-  if (!trip || pendingPlanningWrites > 0 || dayPlanSaving.value || stopDrag) {
-    scheduleRealtimeRefresh()
+  if (realtimeDisposed || !trip || !navigator.onLine || realtimeRefreshRunning) return
+  if (realtimeWritePending()) {
+    scheduleRealtimeRefresh(1000)
     return
   }
+  realtimeRefreshRunning = true
+  realtimeRefreshRequested = false
   try {
     const fresh = await listTripPlaces(trip.id)
-    await loadActivities()
-    await syncStopTravelModes()
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || !navigator.onLine) return
+    // Do not install a snapshot fetched before a new local edit or newer event.
+    if (realtimeWritePending() || realtimeRefreshRequested) {
+      realtimeRefreshRequested = true
+      return
+    }
     const byId = new Map(fresh.map(place => [place.id, place]))
     places.value = fresh
     if (activePlace.value) {
       const updated = byId.get(activePlace.value.id)
       if (updated) {
-        // Never replace a locally edited value while a database write is pending.
-        if (pendingPlanningWrites > 0) return
         initializingPlaceTime = true
-        popupDay.value = updated.planned_day || ''
-        popupStart.value = updated.start_time?.slice(0, 5) || ''
-        popupEnd.value = updated.end_time?.slice(0, 5) || ''
-        activePlace.value = updated
-        initializingPlaceTime = false
+        try {
+          popupDay.value = updated.planned_day || ''
+          popupStart.value = updated.start_time?.slice(0, 5) || ''
+          popupEnd.value = updated.end_time?.slice(0, 5) || ''
+          activePlace.value = updated
+        } finally { initializingPlaceTime = false }
       } else closePlacePopup()
     }
     refreshMarkerAppearances()
     saveTripSnapshot()
+    // A failure in a secondary query must not prevent metadata/marker refresh.
+    await Promise.all([loadActivities(), syncStopTravelModes()])
+    if (!realtimeDisposed && trips.currentTrip?.id === trip.id) saveTripSnapshot()
   } catch (cause) {
     console.error('Realtime-Aktualisierung fehlgeschlagen', cause)
+  } finally {
+    realtimeRefreshRunning = false
+    if (realtimeRefreshRequested) scheduleRealtimeRefresh()
   }
 }
-function scheduleRealtimeRefresh() {
-  cancelPendingPlaceFocus()
-  if (realtimeRefreshTimer) clearTimeout(realtimeRefreshTimer)
-  realtimeRefreshTimer = setTimeout(() => { realtimeRefreshTimer = null; void refreshRemotePlaces() }, 450)
+function scheduleRealtimeRefresh(delay = 450) {
+  if (realtimeDisposed || !navigator.onLine || !trips.currentTrip) return
+  realtimeRefreshRequested = true
+  if (realtimeRefreshRunning || realtimeRefreshTimer) return
+  realtimeRefreshTimer = setTimeout(() => {
+    realtimeRefreshTimer = null
+    void refreshRemotePlaces()
+  }, delay)
+}
+function subscribeTripRealtime() {
+  const trip = trips.currentTrip
+  if (realtimeDisposed || realtimeChannel || !trip || !navigator.onLine) return
+  realtimeChannel = supabase.channel('v3-trip-places-' + trip.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_places', filter: 'trip_id=eq.' + trip.id }, () => scheduleRealtimeRefresh())
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'places' }, payload => {
+      // RLS governs delivery; shared places have no trip_id column.
+      // Refresh only if the changed place is linked to this workspace.
+      if (isRelevantPlaceUpdate(payload.new, places.value)) scheduleRealtimeRefresh()
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_activities', filter: 'trip_id=eq.' + trip.id }, () => scheduleRealtimeRefresh())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_try_items', filter: 'trip_id=eq.' + trip.id }, () => { void loadTryItems() })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') scheduleRealtimeRefresh()
+    })
+}
+function handleRealtimeResume() {
+  if (document.visibilityState === 'hidden' || !navigator.onLine) return
+  subscribeTripRealtime()
+  scheduleRealtimeRefresh()
 }
 
 const visitedUpdating = ref<string[]>([])
@@ -3659,6 +3705,8 @@ async function savePlaceEdit() {
   }
   editingPlace.value = false
   refreshMarkerAppearances()
+  saveTripSnapshot()
+  scheduleRealtimeRefresh()
   if (position && (previousLat !== position.lat || previousLng !== position.lng)) {
     map?.panTo(position)
     window.requestAnimationFrame(() => {
@@ -4022,6 +4070,8 @@ onMounted(async () => {
   if (navigator.onLine && 'serviceWorker' in navigator) void checkWorkspaceUpdate(true)
   window.addEventListener('online', handleOfflineConnectivity)
   window.addEventListener('offline', handleOfflineConnectivity)
+  document.addEventListener('visibilitychange', handleRealtimeResume)
+  window.addEventListener('focus', handleRealtimeResume)
   openingClockTimer = setInterval(() => { openingClockTick.value++; refreshMarkerAppearances() }, 60_000)
   requestUserLocation()
   try {
@@ -4060,11 +4110,7 @@ onMounted(async () => {
     }
     void loadTripWeather()
     await refreshActivityMarkers()
-    realtimeChannel = supabase.channel('v3-trip-places-' + trips.currentTrip.id)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_places', filter: 'trip_id=eq.' + trips.currentTrip.id }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_activities', filter: 'trip_id=eq.' + trips.currentTrip.id }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_try_items', filter: 'trip_id=eq.' + trips.currentTrip.id }, () => { void loadTryItems() })
-      .subscribe()
+    subscribeTripRealtime()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Orte konnten nicht geladen werden.'
   } finally { loading.value = false }
@@ -4075,6 +4121,9 @@ onUnmounted(() => {
   if (crestObjectUrl) URL.revokeObjectURL(crestObjectUrl)
   window.removeEventListener('online', handleOfflineConnectivity)
   window.removeEventListener('offline', handleOfflineConnectivity)
+  realtimeDisposed = true
+  document.removeEventListener('visibilitychange', handleRealtimeResume)
+  window.removeEventListener('focus', handleRealtimeResume)
   hideOfflineMap()
   if (offlineToastTimer) clearTimeout(offlineToastTimer)
   if (offlineRefreshTimer) clearTimeout(offlineRefreshTimer)
