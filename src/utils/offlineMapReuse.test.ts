@@ -15,7 +15,7 @@ describe('offline map reuse',()=>{
     expect(coversMap({...request,min_lat:NaN},request)).toBe(false)
   })
   it('accepts insignificant double-precision serialization differences at each boundary',()=>{
-    const requested={min_lat:47.448135600000006,max_lat:47.565486500000004,min_lon:18.979669999999998,max_lon:19.151569700000003,max_zoom:15}
+    const requested={min_lat:47.4481356+1e-14,max_lat:47.5654865+1e-14,min_lon:18.97967-1e-14,max_lon:19.1515697+1e-14,max_zoom:15}
     expect(coversMap({min_lat:47.44813560000001,max_lat:47.5654865,min_lon:18.97967,max_lon:19.1515697,max_zoom:15},requested)).toBe(true)
     const london={min_lat:51.4324691,max_lat:51.5622723,min_lon:-0.350908374,max_lon:-0.029194526,max_zoom:15}
     expect(coversMap({...london,min_lat:london.min_lat+1e-14,max_lat:london.max_lat-1e-14,min_lon:london.min_lon+1e-15,max_lon:london.max_lon-1e-15},london)).toBe(true)
