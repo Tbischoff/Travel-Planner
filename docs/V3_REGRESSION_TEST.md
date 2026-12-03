@@ -44,7 +44,7 @@
 
 - A04: bestanden nach Korrektur der Passwort-Reset-Weiterleitung in Supabase (Nutzerrückmeldung).
 - R01: alle vier bisherigen Einzelprüfungen bestanden (Anlegen, Bearbeiten, Reisewechsel, Reisewechsel während Offline-Vorbereitung).
-- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03–R04 offen.
+- R02: Produktiv-Nachtest Beta 9.6.1 vollständig bestanden (11/11); R03: Beta 9.6.2 bestanden (23/23); R04 offen.
 - Andere manuelle Prüffälle: Status noch nicht vollständig bestätigt.
 
 ### R01-D – Duplikatprüfung (offener Zusatzbefund)
@@ -77,3 +77,7 @@ Nutzer bestätigt 11/11 ohne Auffälligkeiten: Version auf Smartphone und Deskto
 ### R03 – Ortsstammdaten-Realtime (03.12.2026)
 
 Beta 9.6.1 Produktion: 5/11 bestätigt (Suche, Hinzufügen Suche/Karte, Karten-Popup, Duplikaterkennung). R03 blockiert: Änderungen an Text und/oder Kategorie am Desktop erscheinen nicht unmittelbar auf dem Smartphone. Restliche Fälle nicht bestätigt. Ursache im Code: updatePlaceDetails schreibt public.places, die bestehende Subscription überwacht lediglich trip_places, trip_activities, trip_try_items. Beta 9.6.2 ergänzt UPDATE-Subscription für places, beschränkt Refresh auf IDs der aktuellen Reise, schützt laufende lokale Bearbeitung und bündelt parallele Refreshs; Nachladen beim Fokus-/Online-Wechsel und SUBSCRIBED. SQL place-realtime.sql ergänzt die Realtime-Publikation idempotent bei aktivierter RLS, keine Rechteerweiterung. Live-Publikationsstatus/Policies und Geräte-Nachtest offen. Test: Name/Kategorie/Notiz in beide Richtungen mit Karte, Liste, Popup ohne Neuladen; danach übrige R03-Prüffälle. R02 erneut stichprobenartig prüfen. Keine Produktivfreigabe in diesem Commit.
+
+### R03 – Geräte-Nachtest Beta 9.6.2 (03.12.2026)
+
+Nutzer meldet 23/23 bestanden, keine Auffälligkeiten: Version und Testreise auf beiden Geräten, Name/Kategorie/Notiz in beide Richtungen, automatische Ortsliste, Kartenmarker/Markerfarbe und geöffnetes Popup, Suche und Hinzufügen über Suche/Karte, Duplikaterkennung, Besuchsstatus setzen/zurücksetzen, Persistenz, Löschen, geplante Uhrzeit, Wiederverbindung nach Offline-Betrieb und aktualisierte Offline-Ortsdaten. Realtime-Publikation für alle vier Tabellen per SQL bestätigt; Replica Identity unauffällig. Separate RLS-Rollenprüfung bleibt offen. R03 geschlossen; R04 Karte als nächster manueller Testblock. Keine allgemeine Produktivfreigabe.
