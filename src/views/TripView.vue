@@ -3,6 +3,7 @@ const appVersion = import.meta.env.VITE_APP_VERSION
 import TransitLiveHint from '../components/TransitLiveHint.vue'
 import AgendaRouteLeg from '../components/AgendaRouteLeg.vue'
 import { RequestCache, plannedRouteKey } from '../utils/requestCache'
+import { markerChanges, placeMarkerPosition, type MarkerPosition } from '../utils/placeMarkers'
 import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
@@ -2937,6 +2938,7 @@ let map: MapInstance | null = null
 let infoWindow: InfoWindowInstance | null = null
 const markers = new Map<string, AdvancedMarkerInstance>()
 const markerElements = new Map<string, HTMLElement>()
+const markerPositions = new Map<string, MarkerPosition>()
 type ClusterPosition = { lat: number | (() => number); lng: number | (() => number) }
 type ClusterMap = MapInstance & { setCenter: (position: { lat: number; lng: number }) => void }
 type ClusterRendererInput = { count: number; position: ClusterPosition }
@@ -3138,17 +3140,7 @@ async function saveNewPlace() {
     const added = places.value.find(item => item.id === placeId)
     addPlaceOpen.value = false
     if (added) {
-      if (!markers.has(added.id) && added.latitude != null && added.longitude != null && map) {
-        const { AdvancedMarkerElement } = await getMarkerLibrary()
-        const marker = new AdvancedMarkerElement({
-          map, position: { lat: Number(added.latitude), lng: Number(added.longitude) },
-          title: added.name, content: markerContent(added), gmpClickable: true,
-          zIndex: added.category === 'hotel' ? 900 : added.is_local_tip ? 100 : 1,
-        })
-        marker.addEventListener('gmp-click', () => openPlace(added))
-        markers.set(added.id, marker)
-      }
-      syncMarkerVisibility()
+      refreshMarkerAppearances()
       openPlace(added, true)
     }
   } catch (cause) {
@@ -3296,10 +3288,38 @@ function markerSvg(category: string) {
   }
   return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (icons[category] || icons.other) + '</svg>'
 }
+function reconcilePlaceMarkers() {
+  if (!map) return
+  const changes = markerChanges(markerPositions, places.value)
+  for (const id of changes.remove) {
+    const marker = markers.get(id)
+    if (marker) marker.map = null
+    markers.delete(id)
+    markerElements.delete(id)
+    markerPositions.delete(id)
+  }
+  if (!changes.add.length) return
+  const { AdvancedMarkerElement } = getMarkerLibrarySync()
+  for (const { id, position } of changes.add) {
+    const place = places.value.find(item => item.id === id)
+    if (!place) continue
+    const marker = new AdvancedMarkerElement({
+      map: placeMarkerClusterer ? null : map, position, title: place.name,
+      content: markerContent(place), gmpClickable: true,
+      zIndex: place.category === 'hotel' ? 900 : place.is_local_tip ? 100 : 1,
+    })
+    marker.addEventListener('gmp-click', () => {
+      const current = places.value.find(item => item.id === id)
+      if (current) openPlace(current)
+    })
+    markers.set(id, marker)
+    markerPositions.set(id, position)
+  }
+}
 function refreshMarkerAppearances() {
-  // Keep the existing AdvancedMarker instances stable. MarkerClusterer tracks
-  // those object identities; replacing them during search/edit can leave the
-  // newly created marker detached until another filter change.
+  // Reconcile additions, removals and changed coordinates before styling.
+  // Stable marker identities are retained for ordinary metadata updates.
+  reconcilePlaceMarkers()
   for (const place of places.value) {
     const marker = markers.get(place.id)
     const element = markerElements.get(place.id)
@@ -3493,7 +3513,7 @@ async function refreshRemotePlaces() {
       } else closePlacePopup()
     }
     refreshMarkerAppearances()
-    syncMarkerVisibility()
+    saveTripSnapshot()
   } catch (cause) {
     console.error('Realtime-Aktualisierung fehlgeschlagen', cause)
   }
@@ -3561,21 +3581,6 @@ async function savePlaceEdit() {
     place.longitude = position.lng
   }
   editingPlace.value = false
-  let marker = markers.get(place.id)
-  if (marker && position) {
-    // MarkerClusterer keeps its own spatial state. Recreate the marker so the
-    // new coordinates are reflected immediately instead of only after reload.
-    marker.map = null
-    markers.delete(place.id)
-    markerElements.delete(place.id)
-    const { AdvancedMarkerElement } = await getMarkerLibrary()
-    marker = new AdvancedMarkerElement({
-      map: placeMarkerClusterer ? null : map, position, title: place.name, content: markerContent(place), gmpClickable: true,
-      zIndex: place.category === 'hotel' ? 900 : place.is_local_tip ? 100 : 1,
-    })
-    marker.addEventListener('gmp-click', () => openPlace(place))
-    markers.set(place.id, marker)
-  }
   refreshMarkerAppearances()
   if (position && (previousLat !== position.lat || previousLng !== position.lng)) {
     map?.panTo(position)
@@ -3590,10 +3595,8 @@ async function removeActivePlace() {
   const place = activePlace.value; const trip = trips.currentTrip
   if (!place || !trip || !confirm(`„${place.name}“ wirklich aus der Reise löschen?`)) return
   await deleteTripPlace(trip.id, place.id)
-  const marker = markers.get(place.id); if (marker) marker.map = null
-  markers.delete(place.id); markerElements.delete(place.id)
   places.value = places.value.filter(item => item.id !== place.id)
-  closePlacePopup(); syncMarkerVisibility()
+  closePlacePopup(); refreshMarkerAppearances()
 }
 
 function createClusterMarker({ count, position }: ClusterRendererInput, _stats: unknown, clusterMap: ClusterMap) {
@@ -3802,7 +3805,7 @@ async function renderMap() {
   try { center = await geocodeDestination(trips.currentTrip.destination) } catch { /* fallback */ }
   tripCenter = center
   const googleMaps = getGoogleMaps()
-  const { AdvancedMarkerElement } = await getMarkerLibrary()
+  await getMarkerLibrary()
   const mapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID
   if (!mapId) throw new Error('Google-Maps-Karten-ID fehlt.')
   map = new googleMaps.Map(mapHost.value, {
@@ -3870,19 +3873,13 @@ async function renderMap() {
   const bounds = new googleMaps.LatLngBounds()
   let markerCount = 0
   for (const place of places.value) {
-    if (place.latitude == null || place.longitude == null) continue
-    const position = { lat: Number(place.latitude), lng: Number(place.longitude) }
-    const marker = new AdvancedMarkerElement({
-      map, position, title: place.name, content: markerContent(place), gmpClickable: true,
-      zIndex: place.category === 'hotel' ? 900 : place.is_local_tip ? 100 : 1,
-    })
-    marker.addEventListener('gmp-click', () => openPlace(place))
-    markers.set(place.id, marker)
+    const position = placeMarkerPosition(place)
+    if (!position) continue
     bounds.extend(position)
     markerCount++
   }
   if (markerCount) map.fitBounds(bounds, 56)
-  syncMarkerVisibility()
+  refreshMarkerAppearances()
   if (userLocation.value && initialLocationPending) {
     const position = userLocation.value
     initialLocationPending = false
@@ -3925,6 +3922,7 @@ function fitMapToSelectedDay() {
 }
 
 watch(mapVisiblePlaces, () => { syncMarkerVisibility(); syncOfflinePinVisibility() }, { flush: 'post' })
+watch(() => places.value, () => { refreshMarkerAppearances() }, { flush: 'post' })
 watch([activeTab, selectedDay, () => places.value.map(p => p.visited)], () => syncOfflinePinVisibility(), { flush: 'post' })
 watch(activeTab, async () => {
   refreshMarkerAppearances()
@@ -4011,6 +4009,10 @@ onUnmounted(() => {
   if (openingClockTimer) clearInterval(openingClockTimer)
   if (realtimeRefreshTimer) clearTimeout(realtimeRefreshTimer)
   if (realtimeChannel) void supabase.removeChannel(realtimeChannel)
+  placeMarkerClusterer?.clearMarkers()
+  for (const marker of markers.values()) marker.map = null
+  markers.clear(); markerElements.clear(); markerPositions.clear()
+  map = null
   for (const marker of activityMarkers.values()) marker.map = null
 })
 </script>

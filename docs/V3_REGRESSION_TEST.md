@@ -57,6 +57,12 @@ Nachtest: eigenes Duplikat, Duplikat eines anderen Kontos ohne Mitgliedschaft, u
 
 Status: App-Anpassung und SQL-Migration in Beta 9.4.1 vorbereitet. Datenbankinstallation und Nachtest ausstehend. Die Datenbank speichert bei bestehenden Reisen keinen separaten Ersteller; deshalb wird der Benutzername des Besitzers (initial der Ersteller) angezeigt, nicht als historischer Ersteller behauptet. Keine E-Mail-Fallbacks. Siehe [SQL-Migration](../supabase/trip-duplicate-guard.sql).
 
+### R02-M – Kartenmarker bei Synchronisierung (03.12.2026)
+
+Produktion Beta 9.4.1: Testreise Florenz auf Smartphone und Desktop geöffnet. Neu angelegter Ort University Hospital Meyer erscheint auf dem Desktop in der Liste, aber der eigene Kartenmarker fehlt. R02 teilweise fehlgeschlagen; Uhrzeit-Synchronisierung noch offen.
+
+Ursache: Realtime lädt die Liste neu, aber die bisherige Markerpflege aktualisiert nur vorhandene Instanzen. Beta 9.4.3 gleicht den Markerbestand zentral ab. Nachtest: Ort hinzufügen, löschen, Koordinaten und Kategorie ändern; Marker und Liste auf beiden Geräten ohne Neuladen prüfen; Filter und Unterkunftsmarker kontrollieren. Danach Uhrzeit-Synchronisierung prüfen. Automatisierte Tests prüfen den Bestandsabgleich; Geräte-/Google-Maps-Test ausstehend.
+
 ## Freigabekriterien
 - GitHub CI: Typecheck, ESLint (0 Fehler / 0 Warnungen), Tests und Build erfolgreich.
 - Cloudflare Preview erfolgreich; Version auf Gerät bestätigt.
