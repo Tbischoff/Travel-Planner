@@ -1,0 +1,35 @@
+name: Offline map maintenance
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply staged cleanup (requires repository variable OFFLINE_MAP_CLEANUP_ENABLED=true)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: offline-map-maintenance
+  cancel-in-progress: false
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://fjlezfzninkltblcctds.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      OFFLINE_MAP_CLEANUP_ENABLED: ${{ vars.OFFLINE_MAP_CLEANUP_ENABLED }}
+      REQUEST_APPLY: ${{ inputs.apply }}
+      EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run maintenance (dry-run unless explicitly enabled)
+        run: |
+          set -euo pipefail
+          if [[ "$OFFLINE_MAP_CLEANUP_ENABLED" == "true" ]] && [[ "$REQUEST_APPLY" == "true" || "$EVENT_NAME" == "schedule" ]]; then
+            python3 scripts/offline_map_maintenance.py --apply
+          else
+            python3 scripts/offline_map_maintenance.py
+          fi

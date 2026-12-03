@@ -56,44 +56,36 @@ jobs:
       AWS_CLI_FILE_ENCODING: UTF-8
 
     steps:
-      - name: Mark job processing
+      - name: Validate and claim job
+        id: claim
         shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error \
-            -X PATCH "$SUPABASE_URL/rest/v1/offline_map_jobs?id=eq.${{ inputs.job_id }}" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Content-Type: application/json" \
-            -H "Prefer: return=minimal" \
-            --data '{"status":"processing","started_at":"'$(date -u +%Y-%m-%dT%H:%M:%SZ)'"}'
-
-      - name: Validate inputs
-        shell: bash
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          TRIP_ID: ${{ inputs.trip_id }}
+          MIN_LON: ${{ inputs.min_lon }}
+          MIN_LAT: ${{ inputs.min_lat }}
+          MAX_LON: ${{ inputs.max_lon }}
+          MAX_LAT: ${{ inputs.max_lat }}
+          MAX_ZOOM: ${{ inputs.max_zoom }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import math, uuid
-          vals = {}
-          raw = {
-              "min_lon": "${{ inputs.min_lon }}",
-              "min_lat": "${{ inputs.min_lat }}",
-              "max_lon": "${{ inputs.max_lon }}",
-              "max_lat": "${{ inputs.max_lat }}"
-          }
-          for key, value in raw.items():
-              vals[key] = float(value)
-              if not math.isfinite(vals[key]):
-                  raise SystemExit(f"{key} is not finite")
-          if not (-180 <= vals["min_lon"] < vals["max_lon"] <= 180):
-              raise SystemExit("Invalid longitude bounds")
-          if not (-90 <= vals["min_lat"] < vals["max_lat"] <= 90):
-              raise SystemExit("Invalid latitude bounds")
-          zoom = int("${{ inputs.max_zoom }}")
-          if not 1 <= zoom <= 18:
-              raise SystemExit("Invalid max_zoom")
-          uuid.UUID("${{ inputs.job_id }}")
-          uuid.UUID("${{ inputs.trip_id }}")
+          import math, os, uuid, json, urllib.request
+          e = os.environ
+          job, trip = (str(uuid.UUID(e[k])) for k in ("JOB_ID", "TRIP_ID"))
+          a,b,c,d = (float(e[k]) for k in ("MIN_LON","MIN_LAT","MAX_LON","MAX_LAT"))
+          z = int(e["MAX_ZOOM"])
+          if not all(map(math.isfinite,(a,b,c,d))) or not (-180 <= a < c <= 180 and -90 <= b < d <= 90 and 1 <= z <= 18):
+              raise SystemExit("Invalid map bounds or zoom")
+          payload = dict(p_job=job,p_trip=trip,p_min_lon=a,p_min_lat=b,p_max_lon=c,p_max_lat=d,p_zoom=z,p_run=int(e["GITHUB_RUN_ID"]))
+          req = urllib.request.Request(e["SUPABASE_URL"]+"/rest/v1/rpc/claim_offline_map_job",data=json.dumps(payload).encode(),
+              headers={"apikey":e["SUPABASE_SERVICE_ROLE_KEY"],"Authorization":"Bearer "+e["SUPABASE_SERVICE_ROLE_KEY"],"Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=30) as response:
+              claimed=json.load(response)
+          if claimed is not True:
+              raise SystemExit("Job no longer queued or does not match reservation; no file generated")
+          with open(e["GITHUB_OUTPUT"],"a") as out:
+              print("claimed=true",file=out)
           PY
 
       - name: Determine Protomaps build
@@ -115,22 +107,33 @@ jobs:
 
       - name: Extract PMTiles
         shell: bash
+        env:
+          BUILD_URL: ${{ steps.build.outputs.url }}
+          MIN_LON: ${{ inputs.min_lon }}
+          MIN_LAT: ${{ inputs.min_lat }}
+          MAX_LON: ${{ inputs.max_lon }}
+          MAX_LAT: ${{ inputs.max_lat }}
+          MAX_ZOOM: ${{ inputs.max_zoom }}
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD:/data" \
             ghcr.io/protomaps/go-pmtiles@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3 \
-            extract "${{ steps.build.outputs.url }}" "/data/$OUTPUT_FILE" \
-            --bbox="${{ inputs.min_lon }},${{ inputs.min_lat }},${{ inputs.max_lon }},${{ inputs.max_lat }}" \
-            --maxzoom="${{ inputs.max_zoom }}"
+            extract "$BUILD_URL" "/data/$OUTPUT_FILE" \
+            --bbox="$MIN_LON,$MIN_LAT,$MAX_LON,$MAX_LAT" \
+            --maxzoom="$MAX_ZOOM"
           test -s "$OUTPUT_FILE"
           ls -lh "$OUTPUT_FILE"
+          docker run --rm -v "$PWD:/data:ro" ghcr.io/protomaps/go-pmtiles@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3 verify "/data/$OUTPUT_FILE"
 
       - name: Upload PMTiles to Supabase Storage
         id: upload
         shell: bash
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          TRIP_ID: ${{ inputs.trip_id }}
         run: |
           set -euo pipefail
-          OBJECT_KEY="${{ inputs.trip_id }}/${{ inputs.job_id }}.pmtiles"
+          OBJECT_KEY="$TRIP_ID/$JOB_ID.pmtiles"
           # Native Supabase Storage API statt des S3-Kompatibilitätslayers.
           # Bei unseren ~20-MB-PMTiles war der S3-Upload der mit Abstand langsamste Schritt.
           curl --fail --silent --show-error \
@@ -147,40 +150,32 @@ jobs:
 
       - name: Mark job ready
         shell: bash
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          TRIP_ID: ${{ inputs.trip_id }}
+          FILE_SIZE: ${{ steps.upload.outputs.file_size }}
         run: |
           set -euo pipefail
-          OBJECT_KEY="${{ steps.upload.outputs.object_key }}"
-          FILE_SIZE="${{ steps.upload.outputs.file_size }}"
-          FILE_NAME="${{ inputs.job_id }}.pmtiles"
-          BODY="$(jq -nc \
-            --arg status "ready" \
-            --arg map_url "$OBJECT_KEY" \
-            --arg file_name "$FILE_NAME" \
-            --argjson file_size "$FILE_SIZE" \
-            --arg completed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{status:$status,map_url:$map_url,file_name:$file_name,file_size:$file_size,completed_at:$completed_at,error_message:null}')"
-          curl --fail --silent --show-error \
-            -X PATCH "$SUPABASE_URL/rest/v1/offline_map_jobs?id=eq.${{ inputs.job_id }}" \
+          BODY="$(jq -nc --arg job "$JOB_ID" --arg trip "$TRIP_ID" --argjson run "$GITHUB_RUN_ID" --argjson size "$FILE_SIZE" '{p_job:$job,p_trip:$trip,p_run:$run,p_size:$size}')"
+          RESULT="$(curl --fail --silent --show-error \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/finish_offline_map_job" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
             -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Content-Type: application/json" \
-            -H "Prefer: return=minimal" \
-            --data "$BODY"
+            -H "Content-Type: application/json" --data "$BODY")"
+          test "$RESULT" = true
 
-      - name: Mark job failed
-        if: failure()
+      - name: Mark claimed job failed
+        if: failure() && steps.claim.outputs.claimed == 'true'
         shell: bash
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          TRIP_ID: ${{ inputs.trip_id }}
         run: |
-          ERROR_MESSAGE="GitHub Actions konnte die Offline-Karte nicht erstellen oder speichern."
-          BODY="$(jq -nc \
-            --arg status "failed" \
-            --arg error_message "$ERROR_MESSAGE" \
-            --arg completed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{status:$status,error_message:$error_message,completed_at:$completed_at}')"
-          curl --silent --show-error \
-            -X PATCH "$SUPABASE_URL/rest/v1/offline_map_jobs?id=eq.${{ inputs.job_id }}" \
+          set -euo pipefail
+          BODY="$(jq -nc --arg completed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status:"failed",error_message:"GitHub Actions konnte die Offline-Karte nicht erstellen oder speichern.",completed_at:$completed_at}')"
+          curl --fail --silent --show-error \
+            -X PATCH "$SUPABASE_URL/rest/v1/offline_map_jobs?id=eq.$JOB_ID&trip_id=eq.$TRIP_ID&status=eq.processing&github_run_id=eq.$GITHUB_RUN_ID" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
             -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
             -H "Content-Type: application/json" \
-            -H "Prefer: return=minimal" \
-            --data "$BODY" || true
+            -H "Prefer: return=minimal" --data "$BODY"
