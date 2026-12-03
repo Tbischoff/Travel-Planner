@@ -40,3 +40,7 @@ Vor Release: alle CI-Jobs grün, Browser-Testabdeckung und offene manuelle Prüf
 ## CI-Nachbefund (03.12.2026)
 
 Run 47216527142: Quality-Job vollständig grün. Browser-Job scheiterte vor Testausführung bei Chromium-Installation: `Playwright does not support chromium on ubuntu26.04-x64`. Browser-Runner auf ubuntu-24.04 festgelegt; neuer CI-Lauf ausstehend. Die 20 Browser-Ausführungen sind noch nicht als bestanden zu werten. Lockfile-Übernahme weiterhin offen.
+
+## Browser-CI und P04-F
+
+Run 47218825720 erfolgreich, beide Browserprofile und Quality-Job grün. Lockfile des separaten QA-Pakets noch nicht übernommen. 10 weitere Vitest-Fälle zur freien Zeit/Zwischenstopps in Beta 9.6.4 ergänzt; Ausführung im neuen CI noch zu bestätigen.

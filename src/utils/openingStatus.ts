@@ -191,3 +191,15 @@ export function openingDetail(hours: string | null, destination: string | null |
   if (next && next[0] - clock.minutes <= 90) return { status: 'soon', label: 'Öffnet um ' + format(next[0]), rank: 1 }
   return { status: 'closed', label: next ? 'Geschlossen · öffnet um ' + format(next[0]) : 'Heute geschlossen', rank: 3 }
 }
+
+/** Remaining minutes in a known continuous opening interval at a planned local time. */
+export function openingMinutesAvailable(hours: string | null, date: string, time: string): number | null {
+  const clock = plannedClock(date, time)
+  const schedule = hours ? scheduleForHours(hours) : null
+  if (!clock || !schedule) return null
+  const intervals = [
+    ...(schedule.get(clock.weekday) || []).map(([start, end]) => [start, end <= start ? end + 1440 : end]),
+    ...(schedule.get((clock.weekday + 6) % 7) || []).filter(([start, end]) => end <= start).map(([start, end]) => [start - 1440, end]),
+  ]
+  return Math.max(0, ...intervals.filter(([start, end]) => clock.minutes >= start && clock.minutes < end).map(([, end]) => end - clock.minutes))
+}

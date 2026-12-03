@@ -117,3 +117,7 @@ Stufe 1 CI erfolgreich (Run 47215583720). Browser-Grundlage mit 10 Szenarien je 
 ### V3.0.0 – Migrationsabschluss und Browser-CI
 
 Erster Browser-CI-Lauf 47216527142: Quality erfolgreich, Browserinstallation auf Ubuntu 26.04 nicht unterstützt. Browserjob auf Ubuntu 24.04 festgelegt; Nachlauf offen. V2/V3-Codevergleich identifiziert freie Zeit/Zwischenstopps, Navigation-Wake-Lock und Wiederherstellung aktiver Navigation als noch zu migrierende Kernfunktionen. Altes V1-Backupformat optional; Parkplatzfunktion auf V3.1.0 verschoben. Siehe V3_RELEASE_ROADMAP.md. Keine Produktionsänderung.
+
+### P04-F – freie Zeit (V2-Migration)
+
+Beta 9.6.4 Entwicklung: in Heute nur am aktuellen Reisetag und mit Standort; nächster noch offener fester Termin, keine Empfehlung bei laufendem Termin, Hin- und Weiterweg, geschätzte Gehzeit, mindestens 15 Min. Reserve, mindestens 25 Min. Aufenthalt, bestätigte regelmäßige Öffnungszeiten begrenzen Besuchsdauer. Unbekannte oder nicht fußläufige Wege verlangen Routenprüfung. Keine Änderung der Planung durch Vorschlag. 10 automatisierte Unit-Fälle ergänzt; Geräte- und CI-Nachtest offen. Browser-CI des Vorgängercommits erfolgreich (47218825720).

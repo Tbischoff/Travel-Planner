@@ -18,6 +18,7 @@ import { isRelevantPlaceUpdate } from '../utils/placeRealtime'
 import type { StopTravelMode } from '../utils/stopTravelModes'
 import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/stopTravelModes'
 import { calculateScheduleForecast } from '../utils/scheduleForecast'
+import { freeTimeSuggestion } from '../utils/freeTime'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
@@ -1036,6 +1037,39 @@ const nearbySuggestions = computed<NearbySuggestion[]>(() => {
     .sort((a, b) => a.rank - b.rank || a.distanceKm - b.distanceKm)
     .slice(0, 3)
 })
+const todayFreeTime = computed(() => {
+  void openingClockTick.value
+  if (!todayIsTripDay.value || todayPreview.value || !userLocation.value) return null
+  return freeTimeSuggestion({
+    now: Date.now(),
+    origin: userLocation.value,
+    day: selectedDay.value,
+    safetyMinutes: Math.max(15, todaySafetyMinutes.value),
+    stops: remainingDayStops.value.map(stop => ({
+      id: stop.id,
+      name: stop.name,
+      point: stopCoordinates(stop),
+      start: dayScheduleTimestamp(stop.start_time),
+      end: dayScheduleTimestamp(stop.end_time),
+      mode: stopTravelMode(stop.id),
+    })),
+    places: places.value.map(place => ({
+      id: place.id,
+      name: place.name,
+      point: place.latitude == null || place.longitude == null ? null : { lat: Number(place.latitude), lng: Number(place.longitude) },
+      day: place.planned_day,
+      visited: place.visited,
+      category: place.category,
+      timed: Boolean(place.start_time || place.end_time),
+      openingHours: place.opening_hours,
+    })),
+    formatClock: time => transitClock(new Date(time)),
+  })
+})
+function openFreeTimePlace(id: string) {
+  const place = places.value.find(item => item.id === id)
+  if (place) openNearbySuggestion(place)
+}
 function openNearbySuggestion(place: TripPlace) {
   focusDayPlace(place)
   mobilePlacesOpen.value = false
@@ -4282,6 +4316,49 @@ onUnmounted(() => {
             >
               {{ weatherError || 'Für diesen Reisetag liegt noch keine Vorhersage vor (maximal 16 Tage im Voraus).' }}
             </p>
+          </section>
+
+          <section
+            v-if="activeTab === 'today' && todayFreeTime"
+            class="today-nearby"
+            aria-label="Freie Zeit sinnvoll nutzen"
+          >
+            <div class="today-nearby__heading">
+              <strong>⏱ Freie Zeit sinnvoll nutzen</strong><span>Nächster fester Stopp: {{ todayFreeTime.next.name }} · {{ transitClock(new Date(todayFreeTime.next.start)) }} Uhr</span>
+            </div>
+            <p
+              v-if="todayFreeTime.kind === 'route-needed'"
+              class="muted"
+            >
+              Eine verlässliche Gehzeit ist nicht abschätzbar. Aktuelle Route zum nächsten Termin prüfen; keine Zwischenstopp-Empfehlung.
+            </p>
+            <p
+              v-else-if="todayFreeTime.kind === 'leave'"
+              class="muted"
+            >
+              {{ todayFreeTime.freeMinutes <= 0 ? 'Jetzt aufbrechen und tatsächliche Route prüfen.' : 'Spätestens um ' + todayFreeTime.leaveBy + ' Uhr aufbrechen.' }} Kein ausreichender Puffer für einen zusätzlichen Besuch.
+            </p>
+            <template v-else>
+              <p class="muted">
+                Bis zu {{ todayFreeTime.freeMinutes }} Min. freie Zeit bei direktem Fußweg. Spätester geschätzter Aufbruch: {{ todayFreeTime.leaveBy }} Uhr.
+              </p>
+              <button
+                v-for="item in todayFreeTime.options"
+                :key="item.id"
+                type="button"
+                class="today-nearby__item"
+                @click="openFreeTimePlace(item.id)"
+              >
+                <span><strong>{{ item.name }}</strong><small>Hinweg ca. {{ item.toMinutes }} Min. · weiter zum Termin ca. {{ item.onwardMinutes }} Min.</small></span><span>Bis zu {{ item.stayMinutes }} Min.<small>Aufbruch {{ item.leaveBy }} Uhr</small></span>
+              </button>
+              <p
+                v-if="!todayFreeTime.options.length"
+                class="muted"
+              >
+                Kein geeigneter gespeicherter Zwischenstopp mit bestätigten regulären Öffnungszeiten gefunden.
+              </p>
+            </template>
+            <small class="muted">Grobe Gehzeit aus Luftlinie mit Umwegfaktor, mindestens {{ todayFreeTime.safetyMinutes }} Min. Reserve. Öffnungszeiten und tatsächliche Route vor dem Besuch prüfen.</small>
           </section>
 
           <section
