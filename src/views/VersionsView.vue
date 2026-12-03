@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.8.6.9 · Dezember 2026', changes: ['Kompakte Live-Prognosen mit hervorgehobener nächster Verbindung und Diagnose am Ende.', 'TfL automatisch alle 30 Sekunden nach manueller Aktivierung bei geöffneten Details; abgelaufene Prognosen ausblenden.', 'Alternative U-Bahn-Linien nur bei bestätigtem Streckenverlauf und gemeinsamem Ein- und Ausstieg.'] },
   { title: 'v3.0.0-beta.8.6.8 · Dezember 2026', changes: ['TfL: Streckenverlauf und Ausstieg prüfen; alternative Endstationen bei geeigneten Zügen berücksichtigen.', 'Countdown, Richtung, Bahnsteig bzw. Haltestelle und Ortszeit London; Diagnose standardmäßig geschlossen bei Erfolg.', 'Nahe Orte auf 5 km begrenzt und bei Reisevorschau ausgeblendet.'] },
   { title: 'v3.0.0-beta.8.6.7 · Dezember 2026', changes: ['ÖPNV-Details unabhängig von der Kartenroute; passende gespeicherte Linieninformationen auch offline; gezielte Neuberechnung fehlender Verbindungsdetails.'] },
   { title: 'v3.0.0-beta.8.6.6 · Dezember 2026', changes: ['TfL-Linienhaltestellen als primäre Quelle, lokale Entfernungsprüfung und verbesserte Zuordnungsdiagnose.'] },
