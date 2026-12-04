@@ -147,3 +147,28 @@ Nutzerrückmeldung für V3.0.0-rc.1: 23/23 bestanden, keine Anmerkungen.
 - [x] Nach erneutem App-Start erscheint keine beendete Navigationssitzung
 
 RC05 abgeschlossen. 80/80 manuell bestätigte Einzelprüfungen, 5/12 manuelle Checklisten abgeschlossen. RC06–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC06 – Navigation zur Unterkunft (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 13/13 bestanden, keine Anmerkungen.
+
+### Anzeige der Unterkunft
+- [x] Unterkunft wird unter Heute angezeigt
+- [x] Unterkunft lässt sich auf der Karte anzeigen
+- [x] Schaltfläche „Zum Hotel“ ist vorhanden
+
+### Navigation
+- [x] Navigation zur Unterkunft lässt sich direkt starten
+- [x] Richtige Unterkunft wird als Navigationsziel angezeigt
+- [x] Navigation enthält ausschließlich das Hotel als Ziel (Stopp 1/1)
+- [x] Verkehrsmittel lässt sich wechseln
+- [x] Route und Ankunftszeit sind plausibel
+
+### Wiederherstellung und Datenintegrität
+- [x] Hotelnavigation bleibt nach App-Neustart wiederherstellbar
+- [x] Navigation lässt sich vollständig beenden
+- [x] Unterkunft wird nicht zusätzlich in die Tagesplanung aufgenommen
+- [x] Besuchsstatus der übrigen Programmpunkte bleibt unverändert
+- [x] Ursprüngliche Tagesnavigation lässt sich anschließend wieder starten
+
+RC06 abgeschlossen. 93/93 manuell bestätigte Einzelprüfungen, 6/12 manuelle Checklisten abgeschlossen. RC07–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
