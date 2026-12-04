@@ -129,3 +129,7 @@ Beta 9.6.5 Entwicklung: aktive Navigation bei sichtbarer Seite fordert Screen Wa
 ### N01-S – persistente Navigation
 
 Beta 9.6.6 Entwicklung: Sitzung lokal benutzer- und reisbezogen mit stabilem Ziel, Tag, Modus, Zustand, Blickrichtung; 24h Ablauf. Banner nach Laden der Reise, keine automatische GPS-Navigation; bewusst fortsetzen, pausiert öffnen oder verwerfen; veraltete/fehlende Ziele abweisen. Bei Ende, Reisewechsel, Abmeldung bereinigen. 9 Unit-Prüfungen (Speicherung, Trennung, Ablauf, ungültige Daten, Reihenfolge, Speicherausfall); CI und Geräteprüfung ausstehend.
+
+### R03/R04/P01 – Browserautomation Stufe 1
+
+4 Szenarien je Desktop/Mobil ergänzt, siehe qa/e2e/planning.e2e.mjs. Datenbankpersistenz innerhalb der Fixture bei Ortserstellung, Bearbeitung, Besuchsstatus, Löschung und Planung wird per gespeicherten Zeilen und Reload geprüft. Kombinierte Filter und Marker-Sichtbarkeit sowie Tageswechsel geprüft. CI noch ausstehend. Echte Google Maps, Realtime, Offline, DnD und Aktivitäten nicht als bestanden gewertet.

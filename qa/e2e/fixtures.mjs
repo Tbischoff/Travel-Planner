@@ -27,16 +27,85 @@ function initialTrips() {
 }
 
 // All external HTTP requests are intercepted. No real credentials or databases.
-export async function installFixtures(context, rows = initialTrips()) {
+export async function installFixtures(context, rows = initialTrips(), workspace = false) {
   const calls = []
   const unexpected = []
   let serial = 0
+  const days = [
+    { id: 'day-one', trip_id: 'owner-trip', day_date: '2099-01-01', start_place_id: null, end_place_id: null },
+    { id: 'day-two', trip_id: 'owner-trip', day_date: '2099-01-02', start_place_id: null, end_place_id: null },
+  ]
+  const seed = (id, name, category, extra = {}) => ({ id, name, category, address: name + ' London', latitude: 51.5, longitude: -0.12, note: null, website: null, phone: null, opening_hours: 'Täglich 09:00-18:00', google_place_id: null, is_local_tip: false, favorite: false, ...extra })
+  const places = [seed('museum', 'QA Museum', 'culture'), seed('cafe', 'QA Café', 'cafe', { is_local_tip: true }), seed('tower', 'QA Tower', 'sight'), seed('hotel', 'QA Hotel', 'hotel')]
+  const relation = (id, day, extra = {}) => ({ id: 'rel-' + id, place_id: id, trip_id: 'owner-trip', trip_day_id: day, visited: false, planned_order: null, planned_time: null, planned_end_time: null, stay_from: null, stay_until: null, travel_mode_to_next: null, ...extra })
+  const relations = [relation('museum', 'day-one', { planned_order: 1 }), relation('cafe', null), relation('tower', 'day-two', { visited: true, planned_order: 1 }), relation('hotel', null, { stay_from: '2099-01-01', stay_until: '2099-01-05' })]
+  const activities = []
+  const tryItems = []
+  if (workspace) await context.routeWebSocket('**/*', ws => ws.close())
   await context.addInitScript(() => {
-    window.google = { maps: { Geocoder: class {
+    class Geocoder {
       async geocode() {
-        return { results: [{ geometry: { location: { lat: () => 51.5, lng: () => -0.12 } } }] }
+        return { results: [{ geometry: { location: { lat: () => 51.5, lng: () => -0.12 } }, address_components: [{ types: ['country'], short_name: 'GB' }] }] }
       }
-    } } }
+    }
+    class Map {
+      constructor(host, options) { this.host = host; this.zoom = options.zoom }
+      addListener(event, handler) {
+        const timer = event === 'idle' ? setTimeout(handler, 0) : null
+        return { remove() { if (timer !== null) clearTimeout(timer) } }
+      }
+      fitBounds() {}
+      panTo() {}
+      panBy() {}
+      setZoom(zoom) { this.zoom = zoom }
+      getZoom() { return this.zoom }
+    }
+    class AdvancedMarkerElement {
+      constructor(options) { this.content = options.content; this.position = options.position; this.title = options.title; this.map = options.map }
+      set map(value) {
+        this.owner = value
+        if (!this.content) return
+        if (value) value.host.appendChild(this.content)
+        else this.content.remove()
+      }
+      get map() { return this.owner }
+      addEventListener(event, handler) { if (event === 'gmp-click') this.content?.addEventListener('click', handler) }
+    }
+    class InfoWindow { close() {} setPosition() {} setContent() {} open() {} }
+    class LatLngBounds { extend() {} }
+    class Place {
+      constructor({ id }) {
+        this.id = id
+        this.displayName = 'QA Treffpunkt'
+        this.formattedAddress = 'QA Street London'
+        this.location = { lat: () => 51.501, lng: () => -0.121 }
+        this.types = ['museum']
+      }
+      async fetchFields() {}
+    }
+    class PlaceAutocompleteElement {
+      constructor() {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = 'QA Google-Treffpunkt auswählen'
+        button.addEventListener('click', () => {
+          const event = new Event('gmp-select')
+          Object.defineProperty(event, 'placePrediction', { value: { toPlace: () => new Place({ id: 'qa-google-meeting' }) } })
+          button.dispatchEvent(event)
+        })
+        return button
+      }
+    }
+    window.google = { maps: { Geocoder, Map, InfoWindow, LatLngBounds, marker: { AdvancedMarkerElement },
+      async importLibrary(name) {
+        if (name === 'marker') return { AdvancedMarkerElement }
+        if (name === 'places') return { Place, PlaceAutocompleteElement }
+        if (name === 'routes') return { Route: { async computeRoutes() { return { routes: [] } } } }
+        return {}
+      },
+    } }
+    // Clustering and real route geometry are deliberately not emulated in this suite.
+    Object.defineProperty(window, 'markerClusterer', { configurable: true, get: () => undefined, set() {} })
   })
   await context.route('**/*', async route => {
     const req = route.request()
@@ -64,6 +133,47 @@ export async function installFixtures(context, rows = initialTrips()) {
     if (method === 'GET' && path === '/rest/v1/trips') return reply(rows.map(({ role, ...row }) => { void role; return row }))
     if (method === 'GET' && path === '/rest/v1/trip_members') return reply(rows.map(row => ({ trip_id: row.id, role: row.role })))
     if (method === 'GET' && path === '/rest/v1/trip_user_preferences') return reply([])
+    if (workspace) {
+      const tables = { places, trip_days: days, trip_places: relations, trip_activities: activities, trip_try_items: tryItems }
+      const table = tables[path.split('/').pop()]
+      const matches = row => [...url.searchParams].every(([key, value]) => {
+        if (value.startsWith('eq.')) return String(row[key]) === value.slice(3)
+        if (value.startsWith('in.(')) return value.slice(4, -1).split(',').map(s => s.replace(/^"|"$/g, '')).includes(String(row[key]))
+        return true
+      })
+      const empty = () => route.fulfill({ status: 204, headers: cors })
+      if (table) {
+        if (method === 'GET') return reply(table.filter(matches))
+        if (method === 'PATCH') {
+          const selected = table.filter(matches)
+          selected.forEach(row => Object.assign(row, body))
+          if (req.headers().accept?.includes('object+json')) return selected.length === 1 ? reply(selected[0]) : reply({ message: 'Expected one row' }, 406)
+          return req.headers().prefer?.includes('return=representation') ? reply(selected) : empty()
+        }
+        if (method === 'POST') {
+          const inserted = { id: 'qa-row-' + (++serial), ...body }
+          if (table === relations) Object.assign(inserted, { visited: false, planned_time: null, planned_end_time: null })
+          table.push(inserted)
+          return req.headers().accept?.includes('object+json') ? reply(inserted, 201) : req.headers().prefer?.includes('return=representation') ? reply([inserted], 201) : empty()
+        }
+        if (method === 'DELETE') {
+          for (let i = table.length - 1; i >= 0; i--) if (matches(table[i])) table.splice(i, 1)
+          return empty()
+        }
+      }
+      if (method === 'POST' && path === '/rest/v1/rpc/delete_place_from_trip') {
+        const index = relations.findIndex(row => row.trip_id === body.p_trip_id && row.place_id === body.p_place_id)
+        if (index >= 0) relations.splice(index, 1)
+        return reply(null)
+      }
+      if (method === 'POST' && path === '/rest/v1/rpc/get_google_place_status') {
+        const place = places.find(row => row.google_place_id === body.p_google_place_id)
+        return reply({ exists: !!place, in_trip: !!place && relations.some(row => row.place_id === place.id && row.trip_id === body.p_trip_id), place_id: place?.id || null })
+      }
+      // Map generation is out of scope: reject locally, never create a real job.
+      if (method === 'GET' && path === '/rest/v1/offline_map_jobs') return reply([])
+      if (method === 'POST' && path === '/functions/v1/prepare-offline-map') return reply({ error: 'Offline map intentionally disabled in planning fixture' }, 503)
+    }
     if (method === 'POST' && path === '/rest/v1/rpc/create_trip') {
       if (rows.some(row => row.name === body.p_name && row.destination === body.p_destination && row.start_date === body.p_start_date && row.end_date === body.p_end_date)) {
         return reply({ message: 'Diese Reise existiert bereits.', code: 'P0001', details: null, hint: null }, 400)
@@ -86,7 +196,7 @@ export async function installFixtures(context, rows = initialTrips()) {
     unexpected.push(method + ' ' + path)
     return reply({ message: 'Unmocked QA request' }, 501)
   })
-  return { calls, rows, unexpected }
+  return { calls, rows, unexpected, places, relations, days, activities, tryItems }
 }
 
 export async function login(page) {

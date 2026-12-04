@@ -44,3 +44,7 @@ Run 47216527142: Quality-Job vollständig grün. Browser-Job scheiterte vor Test
 ## Browser-CI und P04-F
 
 Run 47218825720 erfolgreich, beide Browserprofile und Quality-Job grün. Lockfile des separaten QA-Pakets noch nicht übernommen. 10 weitere Vitest-Fälle zur freien Zeit/Zwischenstopps in Beta 9.6.4 ergänzt; Ausführung im neuen CI noch zu bestätigen.
+
+## Beta 9.7 – Planungs-Browsertests, erste Stufe
+
+Vier zusätzliche E2E-Szenarien in planning.e2e.mjs, je Desktop/Mobil (8 Ausführungen): kombinierte Filter/Marker, Orte CRUD mit Besuchsstatus und Reload, Tageszuordnung/Zeit-Autosave mit Reload, Tageswechsel/Alle-Orte. Zustandsbehaftete REST-Fixtures mit getrennten places/trip_places/trip_days, simulierte Map/Marker; externe Anfragen blockiert, Offline-Generierung bewusst abgelehnt, keine echte Realtime-/Routing-/Clusterprüfung. CI ausstehend; DnD/Aktivitäten nächste Stufe.

@@ -37,3 +37,7 @@ Beta 9.6.4 CI vollständig grün (Run 47219882767), Geräteabnahme P04-F offen. 
 ## Fortschritt: persistente Navigation
 
 Beta 9.6.6 Entwicklung: Navigation nach Neustart über Banner bewusst fortsetzen, pausiert öffnen oder verwerfen. Benutzer-/Reisebindung, stabiler Ziel-ID, Modus, Tag, Zustand, Blickrichtung; lokale Sitzung nach 24 Stunden ungültig. GPS/Route erst nach expliziter Wiederaufnahme, keine Koordinaten oder Live-Daten persistiert. Ende, expliziter Reisewechsel und Abmeldung entfernen Sitzung. 9 Unit-Fälle ergänzt. CI und Geräteprüfung offen; Beta 9.6.5 CI beim Beginn noch in Arbeit. QA-Lockfile und übrige Release-Prüfungen offen. Produktion unverändert.
+
+## Fortschritt: Planungsautomation
+
+Beta 9.6.6 CI 47221418955 erfolgreich und Produktivbranch aktualisiert (4ec8e30). Neue Freigaberegel: vollständig grüner CI-Lauf für den exakten Commit, nicht divergierender Produktivbranch und Backup, dann direkte Übernahme; Cloudflare separat bestätigen. Erste Stufe der Planungs-Browsertests ergänzt (4 Szenarien je Desktop/Mobil), CI offen. DnD/Aktivitäten und weitere Bereiche folgen. Keine Versionsanhebung für reine QA-Änderung; App-Funktionalität unverändert.
