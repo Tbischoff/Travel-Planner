@@ -342,3 +342,39 @@ Nutzerrückmeldung für V3.0.0-rc.1: 20/20 bestanden, keine Anmerkungen.
 - [x] Daten bleiben nach App-Neustart erhalten
 
 RC11 abgeschlossen. Format-2-Backup-Kompatibilität beider Versionen durch manuellen Nutzertest bestätigt; kein Nachweis für V1-Import oder atomare Wiederherstellung bei Fehlern. 195/195 manuell bestätigte Einzelprüfungen, 11/12 manuelle Checklisten abgeschlossen. RC12 und separate serverseitige RLS-Prüfung aus RC02 offen. Getesteter RC-Commit unverändert.
+
+## RC12 – Performance und Speicherverwaltung (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 20/20 bestanden, keine Anmerkungen.
+
+### Performance
+- [x] App startet nach vollständigem Schließen in angemessener Zeit
+- [x] Reiseauswahl wird zügig geladen
+- [x] Wechsel zwischen verschiedenen Reisen erfolgt ohne auffällige Verzögerung
+- [x] Wechsel zwischen Heute, Plan, Orte und Werkzeuge funktioniert flüssig
+- [x] Karte lässt sich flüssig verschieben und zoomen
+- [x] Auch bei vielen Kartenmarkern bleibt die App bedienbar
+- [x] Wiederholte Reisewechsel verursachen keine zunehmenden Verzögerungen
+
+### API-Abfragen und Routen
+- [x] Bereits berechnete Routen werden bei unveränderter Planung wiederverwendet
+- [x] Wiederholte Tageswechsel verursachen keine auffälligen Ladezeiten
+- [x] Routenberechnung blockiert nicht die restliche Bedienung
+- [x] Reisewechsel während laufender Offline-Vorbereitung bleibt möglich
+
+### Offline-Speicherverwaltung
+- [x] Erneute Vorbereitung eines unveränderten Kartenbereichs erzeugt keine zusätzlichen PMTiles-Dateien in Supabase
+- [x] Speicherverbrauch bleibt bei wiederholter Offline-Vorbereitung weitgehend konstant
+- [x] Unterschiedliche Reisen besitzen ihre jeweils passenden Kartenpakete
+- [x] Löschen einer eigens dafür angelegten Testreise entfernt nach erfolgreicher Speicherwartung das zugehörige Kartenpaket
+- [x] Andere Kartenpakete bleiben unverändert
+
+### Stabilität
+- [x] Keine Abstürze oder eingefrorenen Ansichten
+- [x] Keine dauerhaft blockierenden Ladeanzeigen
+- [x] Keine auffälligen Fehler in der Browserkonsole
+- [x] App bleibt nach längerer Nutzung zuverlässig bedienbar
+
+## Gesamtfazit der manuellen RC-Abnahme
+
+Alle 12 Checklisten RC01–RC12 laut Nutzerrückmeldung bestanden: 215/215 Einzelprüfungen, keine Anmerkungen. Performance qualitativ bestätigt; keine quantitativen Benchmarks vorgelegt. Exakter RC-Commit 2b7d24f62d733fea13803d39ff50d589374ff109: 144 Vitest-, 7 Python- und 64 Browser-Testausführungen erfolgreich (CI 47420146426), Cloudflare Preview erfolgreich. Zusammen 430 erfolgreiche Testausführungen, keine Aussage über vollständige Codeabdeckung oder Fehlerfreiheit. V2/V3-Backup-Format 2 beidseitig bestätigt. Echte serverseitige RLS-Negativtests als gesonderter technischer Freigabepunkt weiterhin offen; Rollenprüfung in der App ersetzt diese nicht. QA-Lockfile weiterhin technischer Restpunkt. Stable-Versionsanhebung und Produktivdeployment erst nach abschließender Bewertung und ausdrücklicher Nutzerfreigabe. Der RC-Commit und Produktivbranch bleiben unverändert.
