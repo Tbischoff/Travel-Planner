@@ -128,6 +128,12 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     const req = route.request()
     const url = new URL(req.url())
     if (url.origin === appOrigin) return route.continue()
+    if (workspace && url.origin === 'https://api.open-meteo.com') {
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({
+        daily: { time: ['2099-01-01'], weather_code: [2], temperature_2m_max: [9], temperature_2m_min: [3], precipitation_probability_max: [40] },
+        hourly: { time: ['2099-01-01T10:00'], temperature_2m: [7], apparent_temperature: [5], precipitation_probability: [30], weather_code: [2], wind_speed_10m: [12] },
+      }) })
+    }
     if (url.origin !== apiOrigin) return route.abort('blockedbyclient')
     const method = req.method()
     const path = url.pathname

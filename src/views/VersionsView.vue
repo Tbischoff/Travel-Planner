@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.9.9.1 · Dezember 2026', changes: ['V2-Funktionsabgleich: Offline-Wetter mit Zeitstand, reiseweite Statusübersicht, gezieltes Entfernen vorbereiteter Offline-Daten und manuelle Reaktivierung.'] },
   { title: 'v3.0.0-beta.9.9.0 · Dezember 2026', changes: ['Betrachter: Schreibaktionen in Ortsverwaltung, Tagesplanung und Besuchsstatus werden in der Oberfläche unterbunden. Browserprüfungen für Backup, lokale Reisedaten und veraltete Offline-Routen erweitert.'] },
   { title: 'v3.0.0-beta.9.8.0 · Dezember 2026', changes: ['Hinweis zur gespeicherten Navigation liegt auch auf Mobilgeräten oberhalb der Karte; Wiederaufnahme öffnet die Navigation ohne überlagernde Ortsliste. Browserregression für Heute, Verkehrsmittel, Navigation und Tagesprognose erweitert.'] },
   { title: 'v3.0.0-beta.9.7.0 · Dezember 2026', changes: ['Ortsliste schließt nach dem Hinzufügen eines Ortes, damit das Popup mobil bedienbar bleibt. Bestehende Google-Treffpunkte von Aktivitäten bleiben beim Bearbeiten erhalten. Automatisierte Browserregression für Reiseplanung erweitert.'] },

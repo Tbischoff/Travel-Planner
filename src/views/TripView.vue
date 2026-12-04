@@ -82,7 +82,7 @@ async function refreshDestinationCrest() {
 }
 async function prepareDestinationCrest() {
   const trip = trips.currentTrip
-  if (!trip || !navigator.onLine) return
+  if (!trip || !navigator.onLine || offlineCacheDisabled.value) return
   try {
     const url = await prepareCrest(trip.id,(trip.destination || '').trim(),destinationCountry.value)
     if (url && trips.currentTrip?.id === trip.id) destinationCrestUrl.value = url
@@ -340,9 +340,13 @@ function handleOfflineConnectivity() {
   if (navigator.onLine) {
     if (offlineVisible.value || !wasOnline) hideOfflineMap()
     void syncStopTravelModes()
-    if (!wasOnline) { handleRealtimeResume(); void calculateIndependentLegs(); if (routeVisible.value) void showWalkingRoute() }
+    if (!wasOnline) { handleRealtimeResume(); void calculateIndependentLegs(); void loadTripWeather(); if (routeVisible.value) void showWalkingRoute() }
     if (offlineReady.value && offlineRouteDayStatus.value.some(day => day.count >= 2 && !day.ready) && !offlineRoutesBusy.value && !offlineBusy.value) void prepareOfflineDayRoutes(true)
   } else {
+    ++weatherRequestId
+    weatherLoading.value = false
+    if (weatherForecast.value) weatherFromCache.value = true
+    else restoreCachedWeather()
     routeRequestId++
     routeBusy.value = false
     independentLegRequest++
@@ -368,6 +372,13 @@ function showOfflineToast(message: string) {
 }
 const offlineBusy = ref(false)
 let offlinePreparationPaused = false
+const offlineFullUpdateBusy = ref(false)
+const offlineCacheDisabled = ref(false)
+function offlineDisabledKey(id: string) { return 'travel-planner-v3-offline-disabled:' + auth.user?.id + ':' + id }
+watch(() => [auth.user?.id, trips.currentTrip?.id] as const, ([user, id]) => {
+  try { offlineCacheDisabled.value = !!user && !!id && localStorage.getItem(offlineDisabledKey(id)) === '1' }
+  catch { offlineCacheDisabled.value = false }
+}, { immediate: true, flush: 'sync' })
 const offlineStatus = ref('')
 const offlineError = ref('')
 async function offlineDb() {
@@ -416,7 +427,7 @@ async function removeOfflinePackage() {
 }
 async function prepareOfflinePackage() {
   const trip = trips.currentTrip
-  if (!trip || offlineBusy.value || offlinePreparationPaused) return
+  if (!trip || offlineBusy.value || offlinePreparationPaused || offlineCacheDisabled.value) return
   offlineError.value = ''
   if (!navigator.onLine) { offlineError.value = 'Internetverbindung erforderlich.'; return }
   const coords = [...places.value, ...activities.value]
@@ -541,17 +552,56 @@ async function prepareOfflinePackage() {
 }
 
 async function updateOfflineData() {
-  if (offlineBusy.value || offlineRoutesBusy.value || !navigator.onLine) return
-  await prepareOfflinePackage()
-  if (offlinePreparationPaused) return
-  saveTripSnapshot()
-  await prepareDestinationCrest()
-  if (offlinePreparationPaused) return
-  await prepareOfflineDayRoutes(true)
-  if (offlinePreparationPaused) return
-  offlineStatus.value = offlineRoutesProgress.value
-  const count = offlineRouteModeCounts.value
-  if (offlineReady.value) showOfflineToast('Offline-Daten verfügbar · Fuß ' + count.walking + ', Kombi ' + count.auto + ', ÖPNV ' + count.transit + ' Routen gespeichert')
+  if (offlineBusy.value || offlineRoutesBusy.value || offlineFullUpdateBusy.value || !navigator.onLine) return
+  const id = trips.currentTrip?.id
+  if (!id) return
+  offlineFullUpdateBusy.value = true
+  try {
+    if (offlineCacheDisabled.value) {
+      localStorage.removeItem(offlineDisabledKey(id))
+      offlineCacheDisabled.value = false
+    }
+    await prepareOfflinePackage()
+    if (offlinePreparationPaused) return
+    saveTripSnapshot()
+    await prepareDestinationCrest()
+    if (offlinePreparationPaused) return
+    await loadTripWeather()
+    await prepareOfflineDayRoutes(true)
+    if (offlinePreparationPaused) return
+    offlineStatus.value = offlineRoutesProgress.value
+    const count = offlineRouteModeCounts.value
+    if (offlineReady.value) showOfflineToast('Offline-Daten verfügbar · Fuß ' + count.walking + ', Kombi ' + count.auto + ', ÖPNV ' + count.transit + ' Routen gespeichert')
+  } catch (error) { offlineError.value = error instanceof Error ? error.message : 'Offline-Vorbereitung fehlgeschlagen.' }
+  finally { offlineFullUpdateBusy.value = false }
+}
+async function removeAllOfflineData() {
+  const id = trips.currentTrip?.id
+  if (!id || !auth.user || offlineBusy.value || offlineRoutesBusy.value || offlineFullUpdateBusy.value) return
+  if (!confirm('Alle vorbereiteten Offline-Daten dieser Reise auf diesem Gerät entfernen? Online-Reisedaten und Backups bleiben erhalten. Automatische Offline-Vorbereitung wird bis zur nächsten manuellen Vorbereitung pausiert.')) return
+  offlineBusy.value = true
+  offlineError.value = ''
+  offlineStatus.value = ''
+  try {
+    localStorage.setItem(offlineDisabledKey(id), '1')
+    offlineCacheDisabled.value = true
+    ++weatherRequestId
+    weatherLoading.value = false
+    await offlinePackage(id, null)
+    offlineReady.value = false
+    hideOfflineMap()
+    localStorage.removeItem(snapshotKey(id))
+    localStorage.removeItem(weatherCacheKey(id))
+    localStorage.removeItem(offlineRouteStorageKey(id))
+    offlineSnapshotTime.value = ''
+    offlineSnapshotError.value = ''
+    offlineRoutesRevision.value++
+    if (weatherFromCache.value) { weatherForecast.value = null; weatherSavedAt.value = ''; weatherFromCache.value = false }
+    await removeCrest(id)
+    destinationCrestUrl.value = ''
+    offlineStatus.value = 'Vorbereitete Offline-Daten dieser Reise entfernt. Online-Daten bleiben erhalten.'
+  } catch (error) { offlineError.value = 'Offline-Daten konnten nicht vollständig entfernt werden: ' + (error instanceof Error ? error.message : String(error)) }
+  finally { offlineBusy.value = false }
 }
 
 const backupExporting = ref(false)
@@ -690,6 +740,22 @@ const weatherForecast = ref<WeatherForecast | null>(null)
 const weatherLoading = ref(false)
 const weatherError = ref('')
 let weatherRequestId = 0
+const weatherSavedAt = ref('')
+const weatherFromCache = ref(false)
+function weatherCacheKey(tripId: string) { return 'travel-planner-v3-weather:' + auth.user?.id + ':' + tripId }
+function restoreCachedWeather(): boolean {
+  const trip = trips.currentTrip
+  if (!trip || !auth.user || offlineCacheDisabled.value) return false
+  try {
+    const cached = JSON.parse(localStorage.getItem(weatherCacheKey(trip.id)) || 'null')
+    if (!cached || cached.destination !== trip.destination || !Number.isFinite(Date.parse(cached.savedAt)) ||
+        !Array.isArray(cached.data?.daily?.time) || !Array.isArray(cached.data?.hourly?.time)) return false
+    weatherForecast.value = cached.data
+    weatherSavedAt.value = cached.savedAt
+    weatherFromCache.value = true
+    return true
+  } catch { return false }
+}
 function weatherIcon(code: number | undefined): string {
   if (code === 0) return '☀️'
   if (code === 1 || code === 2) return '🌤️'
@@ -718,8 +784,17 @@ function stopWeather(stop: { start_time: string | null; end_time: string | null 
 }
 async function loadTripWeather() {
   const requestId = ++weatherRequestId
-  weatherLoading.value = true
+  const trip = trips.currentTrip
+  if (!trip || !auth.user) return
+  const userId = auth.user.id
+  weatherLoading.value = false
   weatherError.value = ''
+  if (!navigator.onLine) {
+    if (!restoreCachedWeather()) weatherError.value = 'Offline keine gespeicherte Wettervorhersage verfügbar.'
+    return
+  }
+  weatherLoading.value = true
+  const current = () => requestId === weatherRequestId && trips.currentTrip?.id === trip.id && auth.user?.id === userId
   try {
     const params = new URLSearchParams({
       latitude: String(tripCenter.lat), longitude: String(tripCenter.lng),
@@ -730,9 +805,20 @@ async function loadTripWeather() {
     const response = await fetch('https://api.open-meteo.com/v1/forecast?' + params)
     if (!response.ok) throw new Error('HTTP ' + response.status)
     const data = await response.json() as WeatherForecast
-    if (requestId === weatherRequestId) weatherForecast.value = data
+    if (!Array.isArray(data?.daily?.time) || !Array.isArray(data?.hourly?.time)) throw new Error('Ungültige Wetterdaten.')
+    if (current()) {
+      weatherForecast.value = data
+      weatherSavedAt.value = new Date().toISOString()
+      weatherFromCache.value = false
+      if (!offlineCacheDisabled.value) try { localStorage.setItem(weatherCacheKey(trip.id), JSON.stringify({ destination: trip.destination, savedAt: weatherSavedAt.value, data })) } catch { /* Live forecast remains usable. */ }
+    }
   } catch {
-    if (requestId === weatherRequestId) { weatherForecast.value = null; weatherError.value = 'Wettervorhersage derzeit nicht verfügbar.' }
+    if (current() && !restoreCachedWeather()) {
+      weatherForecast.value = null
+      weatherSavedAt.value = ''
+      weatherFromCache.value = false
+      weatherError.value = 'Wettervorhersage derzeit nicht verfügbar.'
+    }
   } finally {
     if (requestId === weatherRequestId) weatherLoading.value = false
   }
@@ -946,6 +1032,44 @@ const dayStops = computed<DayStop[]>(() => {
 const remainingDayStops = computed(() => dayStops.value.filter(stop => !stop.place?.visited))
 const activeRouteStops = computed(() => activeTab.value === 'today' ? remainingDayStops.value : dayStops.value)
 const todayCompletedCount = computed(() => dayStops.value.filter(stop => stop.place?.visited).length)
+const tripOverview = computed(() => {
+  const all = places.value.filter(p => p.category !== 'hotel')
+  const planned = all.filter(p => !!p.planned_day)
+  const visited = planned.filter(p => p.visited).length
+  const daily = weatherForecast.value?.daily
+  const days = [...tripDays.value].sort((a,b) => a.day_date.localeCompare(b.day_date)).map(day => {
+    const ps = planned.filter(p => p.planned_day === day.day_date)
+    const acts = activities.value.filter(a => a.trip_day_id === day.id)
+    const stops = offlineDayStops(day.day_date)
+    const minutes = (clock: string | null | undefined) => clock && /^\d{2}:\d{2}/.test(clock) ? Number(clock.slice(0,2))*60 + Number(clock.slice(3,5)) : null
+    const saved = currentOfflineRoute(day.day_date,'auto')
+    const keys = savedRouteKeys(day.day_date)
+    let status: 'ok' | 'tight' | 'conflict' | 'unknown' = 'unknown'
+    let checked = 0, tight = false, conflict = false
+    for (let i=1;i<stops.length;i++) {
+      const from = stops[i-1]!, to = stops[i]!
+      const end = minutes(from.end), start = minutes(to.start)
+      if (end === null || start === null) continue
+      if (start < end) { conflict = true; continue }
+      const index = savedLegIndex(keys,from.id,to.id)
+      const metric = day.day_date === selectedDay.value ? plannedLegMetric(to.id) || saved?.metrics?.[index] : saved?.metrics?.[index]
+      if (!metric) continue
+      checked++
+      const buffer = start-end-metric.durationMillis/60000
+      if (buffer < 0) conflict = true
+      else if (buffer < todaySafetyMinutes.value) tight = true
+    }
+    if (conflict) status = 'conflict'
+    else if (stops.length > 1 && checked === stops.length-1) status = tight ? 'tight' : 'ok'
+    const wi = daily?.time?.indexOf(day.day_date) ?? -1
+    return { date: day.day_date, places: ps.length, activities: acts.length, visited: ps.filter(p => p.visited).length, status, weather: wi >= 0 ? weatherIcon(daily?.weather_code?.[wi])+' '+(daily?.temperature_2m_max?.[wi] ?? '–')+' °C' : '–' }
+  })
+  return { planned: planned.length, unplanned: all.length-planned.length, activities: activities.value.length, visited, percent: planned.length ? Math.round(visited/planned.length*100) : 0, days }
+})
+function selectOverviewDay(date: string) {
+  selectedDay.value = date
+  lastPlanDay = date
+}
 const openingClockTick = ref(0)
 const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE', { timeZone: transitTimeZone() }) })
 const todayRecommendation = computed(() => {
@@ -1593,7 +1717,7 @@ function extractOfflineTransitConnections(segments: ComputedRoute[], stopNames: 
 }
 function saveOfflineRoute(segments: ComputedRoute[], metrics: RouteLegMetric[], connections: TransitConnection[] = []) {
   const id = trips.currentTrip?.id
-  if (!id || selectedDay.value === 'unplanned' || activeTab.value === 'today') return
+  if (!id || offlineCacheDisabled.value || selectedDay.value === 'unplanned' || activeTab.value === 'today') return
   if (routeStart.value === 'location' || routeEnd.value === 'location') return
   const savedSegments: OfflineRouteSegment[] = segments.map((segment, index) => ({
     mode: (metrics[index]?.mode === 'transit' ? 'transit' : metrics[index]?.mode === 'driving' ? 'driving' : 'walking') as OfflineRouteSegment['mode'],
@@ -1679,7 +1803,7 @@ const offlineRouteDayStatus = computed(() => {
 })
 async function prepareOfflineDayRoutes(onlyMissing = false) {
   const tripId = trips.currentTrip?.id
-  if (!tripId || offlineRoutesBusy.value || offlinePreparationPaused) return
+  if (!tripId || offlineRoutesBusy.value || offlinePreparationPaused || offlineCacheDisabled.value) return
   if (!navigator.onLine) { offlineRoutesProgress.value = 'Für die Routenvorbereitung ist eine Internetverbindung erforderlich.'; return }
   offlineRoutesBusy.value = true
   let savedCount = 0, skipped = 0, failed = 0
@@ -3910,7 +4034,7 @@ const offlineSnapshotError = ref('')
 function snapshotKey(tripId: string) { return 'travel-planner-v3-snapshot:' + auth.user?.id + ':' + tripId }
 function saveTripSnapshot() {
   const trip = trips.currentTrip
-  if (!trip || !auth.user || !navigator.onLine || tryError.value) return
+  if (!trip || !auth.user || !navigator.onLine || tryError.value || offlineCacheDisabled.value) return
   try {
     const savedAt = new Date().toISOString()
     localStorage.setItem(snapshotKey(trip.id), JSON.stringify({ trip, places: places.value, days: tripDays.value, activities: activities.value, tryItems: tryItems.value, savedAt }))
@@ -4218,6 +4342,7 @@ onMounted(async () => {
       await nextTick()
       if (offlineReady.value) await showOfflineMap()
       void refreshDestinationCrest()
+      void loadTripWeather()
       return
     }
     await restoreTrip()
@@ -4234,7 +4359,7 @@ onMounted(async () => {
     void refreshDestinationCrest()
     handleOfflineConnectivity()
     // Prepare a package once per device/trip; manual refresh remains in Werkzeuge.
-    if (navigator.onLine && !offlinePreparationPaused) {
+    if (navigator.onLine && !offlinePreparationPaused && !offlineCacheDisabled.value) {
       const currentTripId = trips.currentTrip?.id
       if (currentTripId) {
         try {
@@ -4472,12 +4597,28 @@ onUnmounted(() => {
           </button>
         </template>
         <template v-if="activeTab === 'plan' || activeTab === 'today'">
+          <details v-if="activeTab === 'plan'" class="trip-overview" aria-label="Reiseübersicht">
+            <summary><strong>Reiseübersicht</strong> · {{ tripOverview.planned + tripOverview.activities }} Programmpunkte · {{ tripOverview.percent }} % besucht</summary>
+            <div class="trip-overview__counts">
+              <span>{{ tripOverview.planned }} geplant</span><span>{{ tripOverview.activities }} Aktivitäten</span><span>{{ tripOverview.unplanned }} offen</span><span>{{ tripOverview.visited }} besucht</span>
+            </div>
+            <progress :value="tripOverview.percent" max="100" aria-label="Reisefortschritt" />
+            <small class="muted">Machbarkeit anhand bekannter Zeiten und berechneter bzw. gespeicherter Wege. Fehlende Daten bleiben offen.</small>
+            <button v-for="day in tripOverview.days" :key="day.date" type="button" class="trip-overview__day"
+              :aria-pressed="selectedDay === day.date" @click="selectOverviewDay(day.date)">
+              <span><strong>{{ new Date(day.date+'T12:00:00').toLocaleDateString('de-DE',{ weekday:'short',day:'2-digit',month:'2-digit' }) }}</strong><small>{{ day.places }} Orte · {{ day.activities }} Aktivitäten · {{ day.visited }}/{{ day.places }} besucht</small></span>
+              <span>{{ day.weather }}<small>{{ day.status === 'conflict' ? '🔴 Konflikt' : day.status === 'tight' ? '🟡 Knapp' : day.status === 'ok' ? '🟢 Machbar' : '⚪ Offen' }}</small></span>
+            </button>
+          </details>
           <section
             v-if="selectedDayRecord"
             class="day-weather"
             aria-label="Wettervorhersage für den Reisetag"
           >
             <strong>Wetter am Reisetag</strong>
+            <p v-if="weatherFromCache && weatherSavedAt" class="muted" role="status">
+              Gespeicherte Vorhersage · Stand {{ new Date(weatherSavedAt).toLocaleString('de-DE') }} · keine Live-Wetterdaten
+            </p>
             <p
               v-if="weatherLoading"
               class="muted"
@@ -5410,7 +5551,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="place-sort-button tools-primary"
-                :disabled="offlineBusy || offlineRoutesBusy"
+                :disabled="offlineBusy || offlineRoutesBusy || offlineFullUpdateBusy || !offlineNetworkOnline"
                 @click="updateOfflineData"
               >
                 {{ offlineBusy || offlineRoutesBusy ? 'Offline-Daten werden vorbereitet …' : offlineReady ? 'Offline-Daten aktualisieren' : 'Offline-Daten vorbereiten' }}
@@ -5418,7 +5559,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="place-sort-button"
-                :disabled="offlineBusy || offlineRoutesBusy"
+                :disabled="offlineBusy || offlineRoutesBusy || offlineFullUpdateBusy || offlineCacheDisabled || !offlineNetworkOnline"
                 @click="prepareOfflineDayRoutes(true)"
               >
                 Nur Tagesrouten aktualisieren
@@ -5426,13 +5567,19 @@ onUnmounted(() => {
                 v-if="offlineReady"
                 type="button"
                 class="place-sort-button tools-danger"
-                :disabled="offlineBusy"
+                :disabled="offlineBusy || offlineRoutesBusy || offlineFullUpdateBusy"
                 @click="removeOfflinePackage"
               >
                 Offline-Karte entfernen
               </button>
+              <button type="button" class="place-sort-button tools-danger"
+                :disabled="offlineBusy || offlineRoutesBusy || offlineFullUpdateBusy"
+                @click="removeAllOfflineData">
+                Alle vorbereiteten Offline-Daten entfernen
+              </button>
+              <p v-if="offlineCacheDisabled" class="muted">Automatische Offline-Vorbereitung pausiert. Über „Offline-Daten vorbereiten“ erneut aktivieren.</p>
               <p
-                v-if="offlineBusy || offlineRoutesBusy"
+                v-if="offlineBusy || offlineRoutesBusy || offlineFullUpdateBusy || offlineStatus"
                 role="status"
               >
                 {{ offlineRoutesBusy ? offlineRoutesProgress : offlineStatus }}
@@ -6832,3 +6979,7 @@ onUnmounted(() => {
 </style>
 
 <style scoped>.version-link{font:inherit;color:#2f625d;text-decoration:underline;background:none;border:0;padding:0;cursor:pointer}</style>
+
+<style scoped>
+.trip-overview{display:grid;gap:8px;border:1px solid #dce5e1;border-radius:12px;padding:12px;margin:0 0 10px;background:#fff}.trip-overview summary{cursor:pointer;font-size:.86rem}.trip-overview__counts{display:flex;flex-wrap:wrap;gap:8px;font-size:.8rem;margin:10px 0}.trip-overview progress{width:100%;accent-color:#2f625d}.trip-overview__day{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;border:1px solid #dce5e1;border-radius:9px;padding:9px;margin-top:6px;background:#fff;font:inherit;color:inherit;gap:8px}.trip-overview__day[aria-pressed=true]{background:#e8f2ef}.trip-overview__day small{display:block;font-size:.72rem;color:#596d65}
+</style>
