@@ -48,3 +48,30 @@ Nutzerrückmeldung für V3.0.0-rc.1: 15/15 bestanden, keine Anmerkungen.
 - [x] Identische Reise mit zweitem Benutzerkonto kann nicht erneut angelegt werden
 
 Manuelle Rollen-/Zugriffsprüfung bestanden; direkte serverseitige RLS-Negativtests (Schreib- und Leseversuche mit tatsächlichen Testbenutzer-JWTs, ohne privilegierte Schlüssel) nicht separat nachgewiesen. Kontoübergreifender Duplikatschutz in der App vom Nutzer bestätigt; parallele Anlage nicht gesondert geprüft. RC02 UI-Abnahme abgeschlossen, RLS-Nachweis als technischer Restpunkt vor Stable. RC03–RC12 offen. 25/25 manuell bestätigte Einzelprüfungen, 2/12 manuelle Checklisten abgeschlossen. Getesteter RC-Commit unverändert.
+
+## RC03 – Synchronisierung und Touch-Drag-&-Drop (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 13/13 bestanden, keine Anmerkungen.
+
+### Desktop → Smartphone
+- [x] Ort hinzufügen – Liste und Kartenmarker erscheinen automatisch
+- [x] Kategorie und Notiz ändern – Änderungen werden übernommen
+- [x] Geplante Uhrzeit ändern – Tagesplanung wird aktualisiert
+
+### Smartphone → Desktop
+- [x] Besuchsstatus ändern – Änderung wird übernommen
+- [x] Ort einem anderen Reisetag zuordnen – Tagesplanung wird aktualisiert
+- [x] Testort löschen – Liste und Kartenmarker werden aktualisiert
+
+### Drag & Drop
+- [x] Stoppreihenfolge auf dem Smartphone per Touch ändern
+- [x] Animation und Schriftbild bleiben sauber
+- [x] Neue Reihenfolge erscheint automatisch auf dem Desktop
+- [x] Routenberechnung berücksichtigt die neue Reihenfolge
+- [x] Reihenfolge bleibt nach App-Neustart erhalten
+
+### Datenintegrität
+- [x] Keine manuelle Aktualisierung zur Synchronisierung erforderlich
+- [x] Keine doppelten oder verschwundenen Orte und Kartenmarker
+
+RC03 abgeschlossen. 38/38 manuell bestätigte Einzelprüfungen, 3/12 manuelle Checklisten abgeschlossen. RC04–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
