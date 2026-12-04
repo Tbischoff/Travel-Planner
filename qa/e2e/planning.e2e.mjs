@@ -178,7 +178,10 @@ test('P02: booked activity validation, creation, edit and deletion', async ({ pa
   await dialog.getByLabel('Status').selectOption('booked')
   await dialog.getByLabel('Notizen').fill('15 Minuten vorher')
   await dialog.getByLabel('Buchungs-/Ticket-Link').fill('https://tickets.example.invalid/qa')
-  await dialog.getByRole('button', { name: 'QA Google-Treffpunkt auswählen' }).click()
+  // The actual autocomplete host is nested in a label; use the fixture's stable ID.
+  const autocomplete = dialog.getByTestId('qa-google-autocomplete')
+  await expect(autocomplete, 'Google autocomplete fixture mounted in activity dialog').toBeVisible()
+  await autocomplete.click()
   await expect(dialog).toContainText('Ausgewählt: QA Treffpunkt')
   await dialog.getByRole('button', { name: 'Aktivität speichern' }).click()
   await expect(dialog).toContainText('Das Ende darf nicht vor dem Beginn liegen.')

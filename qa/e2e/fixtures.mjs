@@ -88,6 +88,8 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         const button = document.createElement('button')
         button.type = 'button'
         button.textContent = 'QA Google-Treffpunkt auswählen'
+        button.setAttribute('aria-label', 'QA Google-Treffpunkt auswählen')
+        button.dataset.testid = 'qa-google-autocomplete'
         button.addEventListener('click', () => {
           const event = new Event('gmp-select')
           Object.defineProperty(event, 'placePrediction', { value: { toPlace: () => new Place({ id: 'qa-google-meeting' }) } })
