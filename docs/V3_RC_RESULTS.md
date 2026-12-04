@@ -277,3 +277,36 @@ Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
 - [x] Kein manueller App-Neustart erforderlich
 
 RC09 abgeschlossen. 156/156 manuell bestätigte Einzelprüfungen, 9/12 manuelle Checklisten abgeschlossen. RC10–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC10 – Downloadabbruch und Offline-Datenverwaltung (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
+
+### Downloadabbruch
+- [x] Offline-Aktualisierung einer vorbereiteten Testreise starten
+- [x] Internetverbindung während der laufenden Aktualisierung unterbrechen
+- [x] Verständlicher Hinweis bei fehlgeschlagener Aktualisierung erscheint
+- [x] Vorhandenes Offline-Kartenpaket bleibt erhalten
+- [x] Bereits gespeicherte Tagesrouten bleiben verfügbar
+- [x] Nach Wiederverbindung lässt sich die Aktualisierung erneut durchführen
+
+### Aktualisierung und veraltete Routen
+- [x] Tagesplanung ändern und veraltete Offline-Routen werden erkannt
+- [x] Nur Tagesrouten aktualisieren funktioniert
+- [x] Aktualisierte Routen entsprechen der neuen Tagesplanung
+
+### Offline-Daten entfernen
+- [x] Nur Offline-Karte entfernen funktioniert
+- [x] Gespeicherte Reisedaten und Tagesrouten bleiben dabei erhalten
+- [x] Alle vorbereiteten Offline-Daten entfernen funktioniert
+- [x] Automatische Offline-Vorbereitung wird pausiert
+- [x] Entfernte Offline-Daten werden nach Neustart nicht automatisch neu erstellt
+- [x] Andere vorbereitete Reisen bleiben unverändert
+- [x] Online-Reisedaten in Supabase bleiben vollständig erhalten
+
+### Erneute Vorbereitung
+- [x] Offline-Daten lassen sich manuell erneut vorbereiten
+- [x] Pausierung der automatischen Vorbereitung wird aufgehoben
+- [x] Offline-Karte, Routen und Wetter sind erneut verfügbar
+
+RC10 abgeschlossen. 175/175 manuell bestätigte Einzelprüfungen, 10/12 manuelle Checklisten abgeschlossen. RC11–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
