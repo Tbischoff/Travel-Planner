@@ -41,7 +41,7 @@ export function freeTimeSuggestion(input: Input): Result | null {
   if (freeMinutes < 35) return { ...base, kind: 'leave', freeMinutes, leaveBy }
   const options: Option[] = []
   for (const place of places) {
-    if (place.visited || place.category === 'hotel' || place.timed || (place.day && place.day !== day) || 'place:' + place.id === next.id) continue
+    if (place.visited || (place.category === 'hotel' || place.category === 'parking') || place.timed || (place.day && place.day !== day) || 'place:' + place.id === next.id) continue
     const toMinutes = walkMinutes(origin, place.point)
     const onwardMinutes = walkMinutes(place.point, next.point)
     if (toMinutes === null || onwardMinutes === null) continue

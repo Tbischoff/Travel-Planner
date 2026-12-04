@@ -20,6 +20,7 @@ import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/s
 import { calculateScheduleForecast } from '../utils/scheduleForecast'
 import { freeTimeSuggestion } from '../utils/freeTime'
 import { NavigationWakeLock } from '../utils/navigationWakeLock'
+import { parkingPosition, nextParkingOrder, isSeparatePlaceMarker } from '../utils/parking'
 import { readNavigationSession, writeNavigationSession, clearNavigationSession, resolveNavigationSession, type NavigationSession } from '../utils/navigationSession'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
@@ -183,7 +184,7 @@ function syncOfflinePinVisibility() {
     const activity = pin.activity ? activities.value.find(a => a.id === pin.id) : undefined
     pin.element.style.display = (pin.activity ? !!activity && activeTab.value !== 'places' && activity.trip_day_id === selectedDayRecord.value?.id : ids.has(pin.id)) ? '' : 'none'
     const place = !pin.activity ? places.value.find(p => p.id === pin.id) : undefined
-    pin.element.style.opacity = place?.visited && place.category !== 'hotel' ? '0.65' : '1'
+    pin.element.style.opacity = place?.visited && !isSeparatePlaceMarker(place.category) ? '0.65' : '1'
   }
 }
 // Structural types for the CDN-loaded map libraries (no new runtime dependency).
@@ -300,7 +301,7 @@ async function showOfflineMap() {
         const pin = document.createElement('button')
         pin.type = 'button'
         pin.className = 'offline-map-pin'
-        pin.textContent = 'category' in p && p.category === 'hotel' ? '🏨' : activities.value.includes(p as Activity) ? '🎟️' : '📍'
+        pin.textContent = 'category' in p && p.category === 'hotel' ? '🏨' : 'category' in p && p.category === 'parking' ? '🅿' : activities.value.includes(p as Activity) ? '🎟️' : '📍'
         pin.title = p.name
         pin.setAttribute('aria-label', 'Details zu ' + p.name + ' anzeigen')
         pin.addEventListener('pointerdown', event => event.stopPropagation())
@@ -1165,7 +1166,7 @@ const nearbySuggestions = computed<NearbySuggestion[]>(() => {
   if (!origin || !todayIsTripDay.value || todayPreview.value) return []
   const radius = Math.PI / 180
   return places.value
-    .filter(place => !place.visited && place.category !== 'hotel' && (!place.planned_day || place.planned_day === selectedDay.value) && place.latitude != null && place.longitude != null)
+    .filter(place => !place.visited && !isSeparatePlaceMarker(place.category) && (!place.planned_day || place.planned_day === selectedDay.value) && place.latitude != null && place.longitude != null)
     .map(place => {
       const latitude = Number(place.latitude) * radius
       const longitude = Number(place.longitude) * radius
@@ -3305,6 +3306,8 @@ const addPlaceStayFrom = ref('')
 const addPlaceStayUntil = ref('')
 const addPlaceSaving = ref(false)
 const addPlaceMessage = ref('')
+const parkingMessage = ref('')
+const parkingSaving = ref(false)
 const addPlaceDuplicateId = ref<string | null>(null)
 const sortByDistance = ref(false)
 // Build refresh 2026-10-07: no functional change; triggers a fresh preview deployment.
@@ -3349,8 +3352,9 @@ const visiblePlaces = computed(() => {
     return distanceFromUser(a) - distanceFromUser(b)
   })
 })
-const mapVisiblePlaces = computed(() => places.value.filter(p => p.category === 'hotel' || visiblePlaces.value.some(v => v.id === p.id)))
-const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','other']
+const mapVisiblePlaces = computed(() => places.value.filter(p => isSeparatePlaceMarker(p.category) || visiblePlaces.value.some(v => v.id === p.id)))
+const todayParking = computed(() => places.value.filter(p => p.category === 'parking' && p.planned_day === selectedDay.value).sort((a,b) => (a.planned_order || 0) - (b.planned_order || 0)))
+const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','parking','other']
 const categories = computed(() => [...new Set(places.value.map(place => place.category || 'other'))].sort())
 
 const activePlaceDistance = computed(() => {
@@ -3420,10 +3424,53 @@ function requestUserLocation(center = false) {
 }
 
 
+async function saveParkingAtLocation() {
+  const trip = trips.currentTrip
+  const day = selectedDayRecord.value
+  if (!trip || !day || !trips.canEditContent || !navigator.onLine || offlineVisible.value || todayPreview.value || addPlaceSaving.value || parkingSaving.value || navigationState.value !== 'idle') return
+  if (!navigator.geolocation) { parkingMessage.value = 'Standortbestimmung wird nicht unterstützt.'; return }
+  parkingSaving.value = true
+  parkingMessage.value = 'Aktueller GPS-Standort wird ermittelt …'
+  const userId = auth.user?.id
+  try {
+    const fix = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }))
+    const position = parkingPosition(fix.coords, fix.timestamp, Date.now())
+    if (!position) { parkingMessage.value = 'GPS-Position ist zu ungenau oder veraltet. Bitte erneut versuchen.'; return }
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId || !trips.canEditContent || selectedDayRecord.value?.id !== day.id || todayPreview.value || !navigator.onLine) { parkingMessage.value = 'Reise, Reisetag oder Verbindung hat sich geändert. Bitte erneut versuchen.'; return }
+    const order = nextParkingOrder(dayStops.value)
+    const address = 'GPS: ' + position.lat.toFixed(6) + ', ' + position.lng.toFixed(6)
+    const id = await addTripPlace(trip.id, {
+      name: 'Parkplatz', address, latitude: position.lat, longitude: position.lng,
+      category: 'parking', dayId: day.id, plannedOrder: order,
+      note: null, isLocalTip: false,
+    })
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId) return
+    try {
+      const fresh = await listTripPlaces(trip.id)
+      if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId) return
+      places.value = fresh
+      refreshMarkerAppearances()
+      saveTripSnapshot()
+      const added = fresh.find(p => p.id === id)
+      if (added) {
+        mobilePlacesOpen.value = false
+        openPlace(added, true)
+      }
+      parkingMessage.value = 'Parkplatz gespeichert und dem Reisetag hinzugefügt.'
+    } catch {
+      parkingMessage.value = 'Parkplatz gespeichert. Anzeige wird erneut synchronisiert.'
+      scheduleRealtimeRefresh()
+    }
+  } catch (cause) {
+    parkingMessage.value = cause instanceof Error ? cause.message : 'Parkplatz konnte nicht gespeichert werden. Standortfreigabe und Verbindung prüfen.'
+  } finally { parkingSaving.value = false }
+}
+
 function googlePlaceCategory(place: import('../services/google/maps').GooglePlaceDetails) {
   const types = new Set([...(place.types || []), place.primaryType].filter(Boolean))
   const has = (...values: string[]) => values.some(value => types.has(value))
   if (has('lodging','hotel','motel','hostel','bed_and_breakfast','guest_house','resort_hotel')) return 'hotel'
+  if (has('parking')) return 'parking'
   if (has('cafe','coffee_shop','bakery')) return 'cafe'
   if (has('bar','night_club')) return 'bar'
   if (has('restaurant','meal_takeaway','meal_delivery','food')) return 'food'
@@ -3580,7 +3627,7 @@ function centerOnDestination() {
 }
 
 function label(category: string) {
-  return ({ food:'Essen', cafe:'Café', bar:'Bar', sight:'Sehenswürdigkeit', culture:'Kultur', leisure:'Freizeit', thermal:'Thermalbad', viewpoint:'Aussicht', transport:'Verkehr', area:'Gebiet', hotel:'Unterkunft', other:'Sonstiges' } as Record<string,string>)[category] || category
+  return ({ food:'Essen', cafe:'Café', bar:'Bar', sight:'Sehenswürdigkeit', culture:'Kultur', leisure:'Freizeit', thermal:'Thermalbad', viewpoint:'Aussicht', transport:'Verkehr', area:'Gebiet', hotel:'Unterkunft', parking:'Parkplatz', other:'Sonstiges' } as Record<string,string>)[category] || category
 }
 
 let openingClockTimer: ReturnType<typeof setInterval> | null = null
@@ -3591,11 +3638,11 @@ function statusForPlace(place: TripPlace) {
     planned && place.planned_day === selectedDay.value ? place.planned_day : null,
     planned && place.planned_day === selectedDay.value ? place.start_time : null)
 }
-const markerColors: Record<string,string> = { food:'#f97316', cafe:'#a16207', bar:'#7c3aed', sight:'#2563eb', culture:'#db2777', leisure:'#16a34a', thermal:'#0891b2', viewpoint:'#ca8a04', transport:'#475569', area:'#dc2626', hotel:'#0f766e', other:'#64748b' }
+const markerColors: Record<string,string> = { food:'#f97316', cafe:'#a16207', bar:'#7c3aed', sight:'#2563eb', culture:'#db2777', leisure:'#16a34a', thermal:'#0891b2', viewpoint:'#ca8a04', transport:'#475569', area:'#dc2626', hotel:'#0f766e', parking:'#1d4ed8', other:'#64748b' }
 
 function markerState(place: TripPlace) {
-  if (place.category === 'hotel') {
-    return { color: markerColors.hotel, scale: 1.2, opacity: 1, order: null as number | null, localTip: false, opening: 'unknown' as const }
+  if (isSeparatePlaceMarker(place.category)) {
+    return { color: markerColors[place.category!], scale: 1.2, opacity: 1, order: null as number | null, localTip: false, opening: 'unknown' as const }
   }
   const concreteDaySelected = activeTab.value !== 'places' && tripDays.value.some(day => day.day_date === selectedDay.value)
   const isInSelectedDay = concreteDaySelected && place.planned_day === selectedDay.value
@@ -3663,6 +3710,7 @@ function markerSvg(category: string) {
     transport: '<path d="M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-1 8h12M8 21l2-3M16 21l-2-3M8 7h8"/>',
     area: '<path d="M12 21s7-6 7-12a7 7 0 1 0-14 0c0 6 7 12 7 12Zm0-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/>',
     hotel: '<path d="M4 19V6M4 14h16v5M7 10h5a3 3 0 0 1 3 3v1M7 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>',
+    parking: '<path d="M8 20V4h6a5 5 0 0 1 0 10H8"/>',
     other: '<circle cx="12" cy="12" r="3"/>',
   }
   return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (icons[category] || icons.other) + '</svg>'
@@ -3685,7 +3733,7 @@ function reconcilePlaceMarkers() {
     const marker = new AdvancedMarkerElement({
       map: placeMarkerClusterer ? null : map, position, title: place.name,
       content: markerContent(place), gmpClickable: true,
-      zIndex: place.category === 'hotel' ? 900 : place.is_local_tip ? 100 : 1,
+      zIndex: isSeparatePlaceMarker(place.category) ? 900 : place.is_local_tip ? 100 : 1,
     })
     marker.addEventListener('gmp-click', () => {
       const current = places.value.find(item => item.id === id)
@@ -3726,7 +3774,7 @@ function refreshMarkerAppearances() {
     }
     if (labelElement) labelElement.textContent = place.name
     marker.title = place.name
-    marker.zIndex = place.category === 'hotel' ? 900 :
+    marker.zIndex = isSeparatePlaceMarker(place.category) ? 900 :
       (tripDays.value.some(day => day.day_date === selectedDay.value) && place.planned_day === selectedDay.value)
         ? 500 + (place.planned_order || 0)
         : place.is_local_tip ? 100 : 1
@@ -3872,7 +3920,7 @@ let realtimeRefreshRequested = false
 let realtimeDisposed = false
 function realtimeWritePending() {
   return loading.value || editingPlace.value || pendingPlanningWrites > 0 || dayPlanSaving.value
-    || activitySaving.value || addPlaceSaving.value || backupImporting.value || anchorSaving.value
+    || activitySaving.value || addPlaceSaving.value || parkingSaving.value || backupImporting.value || anchorSaving.value
     || visitedUpdating.value.length > 0 || Boolean(stopDrag)
 }
 async function refreshRemotePlaces() {
@@ -4049,7 +4097,7 @@ function createClusterMarker({ count, position }: ClusterRendererInput, _stats: 
 
 function syncMarkerVisibility() {
   const visibleIds = new Set(mapVisiblePlaces.value.map((place) => place.id))
-  const hotelIds = new Set(places.value.filter(p => p.category === 'hotel').map(p => p.id))
+  const separateIds = new Set(places.value.filter(p => isSeparatePlaceMarker(p.category)).map(p => p.id))
   const visibleMarkers: AdvancedMarkerInstance[] = []
 
   if (placeMarkerClusterer) {
@@ -4058,7 +4106,7 @@ function syncMarkerVisibility() {
     // must also be detached explicitly to avoid stale markers on the map.
     placeMarkerClusterer.clearMarkers()
     for (const [id, marker] of markers) {
-      if (hotelIds.has(id)) {
+      if (separateIds.has(id)) {
         marker.map = map
       } else if (visibleIds.has(id)) {
         visibleMarkers.push(marker)
@@ -4162,7 +4210,7 @@ const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
 const tripSwitchError = ref('')
 const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
-const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
 function hasTripSnapshot(id: string): boolean {
   try {
     const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
@@ -4829,6 +4877,23 @@ onUnmounted(() => {
               ›
             </button>
           </div>
+          <section v-if="activeTab === 'today' && todayIsTripDay && (todayParking.length || (trips.canEditContent && !todayPreview))" class="today-nearby" aria-label="Parkplatz">
+            <strong>🅿 Parkplatz</strong>
+            <button
+              v-if="trips.canEditContent && !todayPreview"
+              type="button"
+              class="place-add-button"
+              :disabled="parkingSaving || addPlaceSaving || !offlineNetworkOnline || offlineVisible || navigationState !== 'idle'"
+              @click="saveParkingAtLocation"
+            >
+              {{ parkingSaving ? 'Standort wird gespeichert …' : 'Parkplatz am aktuellen Standort speichern' }}
+            </button>
+            <small v-if="!offlineNetworkOnline && trips.canEditContent" class="muted">Zum Speichern eines neuen Parkplatzes ist eine Internetverbindung erforderlich.</small>
+            <p v-if="parkingMessage" class="muted" role="status">{{ parkingMessage }}</p>
+            <button v-for="parking in todayParking" :key="parking.id" type="button" class="today-nearby__item" @click="openPlace(parking, true); mobilePlacesOpen = false">
+              <span><strong>{{ parking.name }}</strong><small>{{ parking.address }}</small></span><span aria-hidden="true">›</span>
+            </button>
+          </section>
           <section v-if="activeTab === 'today' && todayHotels.length" class="today-nearby" aria-label="Unterkünfte des Reisetags">
             <strong>🏨 Unterkunft</strong>
             <div v-for="hotel in todayHotels" :key="hotel.id" class="today-hotel-row">

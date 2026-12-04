@@ -627,3 +627,28 @@ test('P04: planned opening conflicts appear in Plan, Today and trip overview', a
   await expect(page.getByLabel('Tagesbegleiter').locator('.today-day-check')).toContainText('Geplanter Aufenthalt endet nach Schließung um 18:00 Uhr')
   await expect(page.locator('.today-what-now-card')).toContainText('Geplante Besuchszeit prüfen')
 })
+
+test('parking: save current GPS fix as day stop and keep marker across filters and reload', async ({ page, context }) => {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' })
+  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/London' })
+  Object.assign(fixture.rows.find(row => row.id === 'owner-trip'), { start_date: today, end_date: tomorrow })
+  fixture.days[0].day_date = today
+  fixture.days[1].day_date = tomorrow
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 51.501, longitude: -0.123, accuracy: 10 })
+  await workspace(page)
+  await tab(page, 'Heute')
+  await page.getByRole('button', { name: 'Parkplatz am aktuellen Standort speichern' }).click()
+  const popup = page.locator('.place-popup')
+  await expect(popup.getByRole('heading', { name: 'Parkplatz', exact: true })).toBeVisible()
+  const place = fixture.places.find(row => row.category === 'parking')
+  expect(place).toMatchObject({ name: 'Parkplatz', latitude: 51.501, longitude: -0.123 })
+  expect(fixture.relations.find(row => row.place_id === place.id)).toMatchObject({ trip_id: 'owner-trip', trip_day_id: 'day-one' })
+  await page.reload()
+  await tab(page, 'Orte')
+  await page.getByPlaceholder('Orte durchsuchen …').fill('Museum')
+  await expect(page.locator('.v3-place-marker[data-place-id="' + place.id + '"]')).toHaveCount(1)
+  await tab(page, 'Plan')
+  await page.getByLabel('Orte nach Reisetag filtern').selectOption(today)
+  await expect(page.locator('[data-day-stop-id="place:' + place.id + '"]')).toBeVisible()
+})
