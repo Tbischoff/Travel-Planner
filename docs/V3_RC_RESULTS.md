@@ -246,3 +246,34 @@ Nutzerrückmeldung für V3.0.0-rc.1: 25/25 bestanden, keine Anmerkungen.
 - [x] Keine blockierenden Ladeanzeigen oder Fehlermeldungen
 
 RC08 abgeschlossen. 137/137 manuell bestätigte Einzelprüfungen, 8/12 manuelle Checklisten abgeschlossen. RC09–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC09 – Offline-Reisewechsel und Wiederverbindung (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
+
+### Tages- und Routenwechsel
+- [x] Zwischen verschiedenen Reisetagen wechseln
+- [x] Orte, Aktivitäten und Unterkunft werden dem richtigen Tag zugeordnet
+- [x] Zwischen Fuß-, Kombi- und ÖPNV-Routen wechseln
+- [x] Gespeicherte Routengeometrie und Fahrzeiten passen zum gewählten Modus
+- [x] Nicht vorbereitete Routen werden als nicht verfügbar gekennzeichnet
+
+### Offline-Reisewechsel
+- [x] Reiseauswahl lässt sich offline öffnen
+- [x] Zu einer anderen vorbereiteten Reise wechseln
+- [x] Passende Offline-Karte wird geladen
+- [x] Orte, Tagesplanung und Wetter gehören zur ausgewählten Reise
+- [x] Zur ursprünglichen Reise zurückwechseln
+- [x] Keine Vermischung von Reisedaten oder Kartenmarkern
+
+### Wiederverbindung
+- [x] Flugmodus deaktivieren
+- [x] Online-Status wird automatisch erkannt
+- [x] Online-Karte ist wieder verfügbar
+- [x] Aktuelle Wetterdaten werden erneut geladen
+- [x] Live-Fahrplanabfragen funktionieren wieder
+- [x] Routen lassen sich erneut online berechnen
+- [x] Änderungen an Reisedaten werden wieder synchronisiert
+- [x] Kein manueller App-Neustart erforderlich
+
+RC09 abgeschlossen. 156/156 manuell bestätigte Einzelprüfungen, 9/12 manuelle Checklisten abgeschlossen. RC10–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
