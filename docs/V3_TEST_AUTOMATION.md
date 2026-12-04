@@ -56,3 +56,7 @@ Erster Lauf 47349072623: Quality grün, Browser 26/28; R03 Desktop scheiterte am
 ## Nachlauf Beta 9.7.0
 
 Run 47349948949: Quality grün, Browser 30/32. Alle bisherigen Planungs-, Filter- und Orts-Tests sowie DnD-Pointer in Desktop/Mobil erfolgreich; P02 scheitert in beiden Profilen beim Auffinden des simulierten Google-Auswahlbuttons. Die Fixture erhält eindeutigen zugänglichen Namen und Test-ID; der Test prüft explizit die gemountete Komponente. Ursache des fehlenden Locators (umgebendes Label) ist eine Hypothese, neuer CI-Lauf muss sie bestätigen. Keine echte Google-Suche geprüft. Produktion bleibt bis zum grünen Gesamtlauf unverändert.
+
+## Reisebegleitung – erste Browser-Szenarien
+
+Drei weitere isolierte Szenarien in planning.e2e.mjs (je Desktop/Mobil): P04 Heute-Fortschritt und nächste Empfehlung nach Besuch/Reload, P03-M Verkehrsmittel je Zielstopp inkl. korrekter Place-ID und Reset/Reload, N01-S Wiederherstellung einer gespeicherten Sitzung bewusst pausiert mit Ziel/Modus und Löschung bei Beenden. Insgesamt 38 vorgesehene Browser-Ausführungen. Keine echte GPS-/Routen-/Wake-Lock- oder Netzprüfung. CI ausstehend; Vorgängercommit bleibt unabhängig freigabefähig, falls dessen CI grün ist.
