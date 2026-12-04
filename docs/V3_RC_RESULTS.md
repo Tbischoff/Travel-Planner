@@ -108,3 +108,42 @@ Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
 - [x] Tagesroute lässt sich korrekt anzeigen
 
 RC04 abgeschlossen. 57/57 manuell bestätigte Einzelprüfungen, 4/12 manuelle Checklisten abgeschlossen. RC05–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC05 – GPS-Navigation und Wake Lock (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 23/23 bestanden, keine Anmerkungen.
+
+### Navigationsstart
+- [x] Navigation aus Heute starten
+- [x] Aktueller GPS-Standort wird korrekt ermittelt
+- [x] Route zum ausgewählten Ziel wird angezeigt
+- [x] Entfernung und voraussichtliche Ankunftszeit sind plausibel
+
+### Aktive Navigation
+- [x] Positionsmarker folgt der tatsächlichen Bewegung
+- [x] Karte folgt dem Standort
+- [x] Live-Wegweisung aktualisiert sich während der Bewegung
+- [x] Verbleibende Entfernung und Gehzeit werden aktualisiert
+- [x] Abweichung von der Route führt zu einer sinnvollen Neuberechnung
+
+### Wake Lock und Steuerung
+- [x] Bildschirm bleibt während aktiver Navigation eingeschaltet
+- [x] Navigation lässt sich pausieren
+- [x] Bildschirmaktivhaltung wird bei Pause aufgehoben
+- [x] Navigation lässt sich fortsetzen
+- [x] Bildschirmaktivhaltung wird erneut aktiviert
+
+### Wiederherstellung
+- [x] App während aktiver Navigation vollständig schließen und erneut öffnen
+- [x] Hinweis auf gespeicherte Navigation erscheint
+- [x] Navigation lässt sich pausiert wiederherstellen
+- [x] Richtiges Ziel und Verkehrsmittel bleiben erhalten
+- [x] Nach Fortsetzen wird der aktuelle Standort neu ermittelt
+
+### Ziel und Abschluss
+- [x] Zielerreichung wird korrekt erkannt
+- [x] Wechsel zum nächsten Stopp funktioniert
+- [x] Navigation lässt sich vollständig beenden
+- [x] Nach erneutem App-Start erscheint keine beendete Navigationssitzung
+
+RC05 abgeschlossen. 80/80 manuell bestätigte Einzelprüfungen, 5/12 manuelle Checklisten abgeschlossen. RC06–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
