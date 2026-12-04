@@ -65,3 +65,7 @@ Beta 9.9.2: V2 Unterkunft-Direktnavigation (V2 computeNavigationRoute, V3 Einzie
 Beta 9.9.3: V2 analyzeDayFeasibility/plannedOpeningStatus und whatNowRecommendation mit V3 abgeglichen. Geplante Öffnungszeitwarnungen in Agenda, Prognose, Heute und Reiseübersicht ergänzt (Beginn außerhalb, Ende nach Schließung, <=60 Minuten bis Schließung; unbekannte Zeiten bleiben ungeprüft). Empfehlung nutzt Ortszeit über Wetter-Zeitzone, Länder-/Ziel-Fallback, bei unbekannter Zone Gerätezeit. Fünf Unit-Fälle und P04 Browser-Szenario je Profil; 64 geplante Ausführungen. CI offen, keine echten Live-Daten bestätigt.
 
 Beta 9.9.2 CI 47418400609: 60/62, Hotelstart in beiden Profilen fehlgeschlagen. Hotelziel im Reorder-Watcher separat behandeln; Kamera-Mock ergänzt. Beta 9.9.3 enthält Korrektur und Öffnungszeitwarnungen. Produktion bleibt 9.9.1 bis grünem Gesamtlauf.
+
+## Vorbereitung Release Candidate (04.12.2026)
+
+README auf V3 aktualisiert, historische V2-README nach docs/V2_HISTORY.md verschoben. Implementierungsstand und bewusste Ausnahmen in V3_PARITY_AUDIT.md dokumentiert; V3_RC_ACCEPTANCE.md bündelt 12 reale Restabnahmeblöcke. Beta 9.9.3 Quality Run 47419310876: 144 Unit-Tests in 24 Dateien und 7 Offline-Wartungstests bestanden, Typecheck/Lint/Build grün. Browser-Nachlauf noch offen. RC-Versionsanhebung erst nach grünem Lauf, nur Preview; abschließende Stable-Freigabe bleibt ausdrücklich erforderlich.
