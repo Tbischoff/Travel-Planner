@@ -51,3 +51,5 @@ Reisebegleitung Stufe 2: deterministische Routenmetriken und Prognose/Reserve/fe
 Beta 9.8.0: 37/38 im Run 47355633269, mobile Überlagerung bei gespeicherter Navigation korrigiert. 42 Browser-Ausführungen vorgesehen; CI noch offen. Produktiv bleibt Beta 9.7.0.
 
 Backup-Browserautomation begonnen (B01, zwei Szenarien je Profil), 46 vorgesehene Ausführungen. Keine echte Datenbankmutation; keine neue App-Version für QA-Änderungen. Vorherigen Beta-9.8.0-Commit separat freigeben, falls dessen CI grün.
+
+Offline-Datenmodus-Neustart und erneuter Online-Reload als Browser-Szenario ergänzt; 48 geplante Ausführungen. Keine echte Offline-App-Shell, PMTiles oder Live-Reconnect geprüft.

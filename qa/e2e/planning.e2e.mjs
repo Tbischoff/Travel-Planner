@@ -367,6 +367,7 @@ test('B01: export v2 backup, restore modified data, prune obsolete rows and keep
   fixture.activities.push({ id: 'obsolete-activity', trip_id: 'owner-trip', trip_day_id: 'day-one' }, { id: 'other-activity', trip_id: 'viewer-trip', name: 'Unverändert' })
   fixture.tryItems[0].tried = true
   fixture.tryItems.push({ id: 'obsolete-try', trip_id: 'owner-trip' })
+  const reloaded = page.waitForEvent('framenavigated', frame => frame === page.mainFrame())
   page.once('dialog', dialog => dialog.accept())
   await page.locator('input[type=file][accept=".json,application/json"]').setInputFiles({ name: 'qa-backup.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
   await expect.poll(() => fixture.activities.some(row => row.id === 'obsolete-activity')).toBe(false)
@@ -377,6 +378,7 @@ test('B01: export v2 backup, restore modified data, prune obsolete rows and keep
   expect(fixture.activities.find(row => row.id === 'qa-backup-activity')?.name).toBe('QA Führung')
   expect(fixture.activities.find(row => row.id === 'other-activity')?.name).toBe('Unverändert')
   expect(fixture.tryItems.find(row => row.id === 'qa-backup-try')?.tried).toBe(false)
+  await reloaded
   await expect(page.locator('.v3-place-marker[data-place-id="museum"]')).toHaveCount(1)
   await tab(page, 'Orte')
   await expect(page.locator('.place-row').filter({ hasText: 'QA Museum' })).toBeVisible()
@@ -397,4 +399,41 @@ test('B01: invalid backup or foreign trip is rejected before any database mutati
   await upload({ ...base, supabase: { ...base.supabase, trip: { id: 'owner-trip' }, tripPlaces: [{ trip_id: 'owner-trip', place_id: 'missing' }] } })
   await expect(panel.getByRole('alert')).toContainText('ungültige Referenzen')
   expect(fixture.calls.filter(call => ['POST', 'PATCH', 'DELETE'].includes(call.method) && call.path.startsWith('/rest/v1/'))).toHaveLength(baseline)
+})
+
+
+test('O05/O06: local trip snapshot survives offline data-mode restart and online refresh', async ({ page }) => {
+  // The local app shell remains available from the preview server; this is a
+  // data-mode test, not a service worker cache or actual airplane-mode test.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => sessionStorage.getItem('qa-offline') !== '1' })
+  })
+  await workspace(page)
+  const snapshotKey = 'travel-planner-v3-snapshot:00000000-0000-4000-8000-000000000001:owner-trip'
+  const snapshot = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), snapshotKey)
+  expect(snapshot.trip.id).toBe('owner-trip')
+  expect(snapshot.places).toHaveLength(4)
+  expect(snapshot.days).toHaveLength(2)
+  expect(snapshot.savedAt).toBeTruthy()
+  Object.assign(fixture.places.find(row => row.id === 'museum'), { name: 'QA Online geändert' })
+  await page.evaluate(() => sessionStorage.setItem('qa-offline', '1'))
+  const reads = () => fixture.calls.filter(call => call.method === 'GET' && ['trips', 'trip_places', 'trip_days', 'places', 'trip_activities', 'trip_try_items'].some(table => call.path === '/rest/v1/' + table)).length
+  const baseline = reads()
+  await page.reload()
+  await tab(page, 'Orte')
+  await expect(page.locator('.place-row')).toHaveCount(4)
+  await expect(page.locator('.place-row').filter({ hasText: 'QA Museum' })).toBeVisible()
+  await expect(page.locator('.place-row').filter({ hasText: 'QA Online geändert' })).toHaveCount(0)
+  await tab(page, 'Plan')
+  await page.getByLabel('Orte nach Reisetag filtern').selectOption('2099-01-01')
+  await expect(page.locator('[data-day-stop-id="place:museum"]')).toContainText('QA Museum')
+  await tab(page, 'Werkzeuge')
+  await expect(page.getByText(/Reisedaten gespeichert:/)).toBeVisible()
+  expect(reads()).toBe(baseline)
+  await page.evaluate(() => sessionStorage.removeItem('qa-offline'))
+  await page.reload()
+  await tab(page, 'Orte')
+  await expect(page.locator('.place-row').filter({ hasText: 'QA Online geändert' })).toBeVisible()
+  expect(reads()).toBeGreaterThan(baseline)
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').places?.find(row => row.id === 'museum')?.name, snapshotKey)).toBe('QA Online geändert')
 })

@@ -72,3 +72,5 @@ Run 47355633269: 37/38 Browser-Ausführungen; Heute und Verkehrsmittel in beiden
 ## Offline und Datensicherheit – erste Backup-Szenarien
 
 B01 Export V2 mit Orte/Tage/Zuordnungen/Aktivitäten/Probierliste, Roundtrip mit absichtlich geänderten Testdaten und Löschen überholter Zuordnungen, Schutz eines Eintrags anderer Reise. Zweiter Test lehnt falsche Backup-Version, fremde Reise und ungültige Ortsreferenzen vor DB-Schreibzugriff ab. Fixture unterstützt Einzelabruf Reise sowie Upsert und not.in-Pruning. 46 vorgesehene Browser-Ausführungen; keine reale Supabase-Transaktion/RLS oder V2-Dateikompatibilität bestätigt. CI offen.
+
+O05/O06: Datenmodus-Neustart mit lokalem Snapshot, keine Reise-REST-Lesezugriffe, Rückkehr online per Reload und Aktualisierung des Snapshots. Die App-Shell kommt aus dem Preview-Server, kein Service Worker oder Flugmodus nachgestellt. Backup-Roundtrip wartet auf die tatsächliche Seitennavigation nach Import. 48 geplante Browser-Ausführungen, CI offen.
