@@ -310,3 +310,35 @@ Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
 - [x] Offline-Karte, Routen und Wetter sind erneut verfügbar
 
 RC10 abgeschlossen. 175/175 manuell bestätigte Einzelprüfungen, 10/12 manuelle Checklisten abgeschlossen. RC11–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC11 – Backup-Kompatibilität zwischen V2 und V3 (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 20/20 bestanden, keine Anmerkungen.
+
+### V2 → V3
+- [x] Backup in V2 exportieren
+- [x] JSON-Datei wird erfolgreich heruntergeladen
+- [x] Testort oder geplante Uhrzeit nach dem Export verändern
+- [x] Backup in V3 importieren
+- [x] Ursprüngliche Daten werden wiederhergestellt
+- [x] Orte, Kategorien und Notizen sind vollständig vorhanden
+- [x] Tageszuordnung, Uhrzeiten und Reihenfolge stimmen
+- [x] Aktivitäten und Probierliste sind vollständig vorhanden
+
+### V3 → V2
+- [x] Backup in V3 exportieren
+- [x] JSON-Datei wird erfolgreich heruntergeladen
+- [x] Testdaten nach dem Export verändern
+- [x] Backup lässt sich in V2 importieren
+- [x] Ursprüngliche Testdaten werden wiederhergestellt
+- [x] Tagesplanung und Aktivitäten stimmen überein
+
+### Sicherheit und Datenintegrität
+- [x] Backup einer anderen Reise wird in V3 abgelehnt
+- [x] Ungültige JSON-Datei wird in V3 abgelehnt
+- [x] Andere Reisen bleiben unverändert
+- [x] Keine doppelten Orte oder Aktivitäten nach Wiederherstellung
+- [x] Wiederhergestellte Daten erscheinen auch auf dem zweiten Gerät
+- [x] Daten bleiben nach App-Neustart erhalten
+
+RC11 abgeschlossen. Format-2-Backup-Kompatibilität beider Versionen durch manuellen Nutzertest bestätigt; kein Nachweis für V1-Import oder atomare Wiederherstellung bei Fehlern. 195/195 manuell bestätigte Einzelprüfungen, 11/12 manuelle Checklisten abgeschlossen. RC12 und separate serverseitige RLS-Prüfung aus RC02 offen. Getesteter RC-Commit unverändert.
