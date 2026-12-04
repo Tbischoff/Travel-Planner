@@ -205,3 +205,44 @@ Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
 - [x] Nach Wiederherstellung der Internetverbindung funktionieren die Abfragen erneut
 
 RC07 abgeschlossen. 112/112 manuell bestätigte Einzelprüfungen, 7/12 manuelle Checklisten abgeschlossen. RC08–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC08 – Offline-Nutzung und PWA-Neustart im Flugmodus (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 25/25 bestanden, keine Anmerkungen.
+
+### Vorbereitung
+- [x] Offline-Daten lassen sich vollständig vorbereiten
+- [x] Offline-Kartenpaket wird erfolgreich heruntergeladen
+- [x] Tagesrouten für Fuß, Kombi und ÖPNV werden gespeichert
+- [x] Lokale Reisedaten und Wetterdaten sind verfügbar
+
+### Offline-Neustart
+- [x] Flugmodus aktivieren und App vollständig schließen
+- [x] Installierte PWA lässt sich offline erneut öffnen
+- [x] Anmeldung bleibt erhalten
+- [x] Vorbereitete Reise lässt sich öffnen
+
+### Offline-Karte und GPS
+- [x] Offline-Karte wird vollständig angezeigt
+- [x] Straßen und Kartenbeschriftungen sind sichtbar
+- [x] Zoomen und Verschieben der Karte funktioniert
+- [x] Orte und Kartenmarker werden korrekt angezeigt
+- [x] Unterkunft wird weiterhin separat angezeigt
+- [x] Aktueller GPS-Standort lässt sich bei verfügbarem GPS anzeigen
+
+### Offline-Planung und Routen
+- [x] Gespeicherte Orte und Aktivitäten sind verfügbar
+- [x] Tagesplanung und Reihenfolge werden korrekt angezeigt
+- [x] Gespeicherte Reiseübersicht ist verfügbar
+- [x] Tagesroute lässt sich offline anzeigen
+- [x] Entfernungen und Fahrzeiten entsprechen den vorbereiteten Daten
+- [x] Gespeicherte ÖPNV-Details sind verfügbar
+
+### Wetter und Stabilität
+- [x] Gespeicherte Wettervorhersage wird angezeigt
+- [x] Stundenwetter an geplanten Stopps ist verfügbar
+- [x] Zeitpunkt der Wetteraktualisierung wird angezeigt
+- [x] Offline-Status ist eindeutig erkennbar
+- [x] Keine blockierenden Ladeanzeigen oder Fehlermeldungen
+
+RC08 abgeschlossen. 137/137 manuell bestätigte Einzelprüfungen, 8/12 manuelle Checklisten abgeschlossen. RC09–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
