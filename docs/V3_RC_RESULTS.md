@@ -398,3 +398,7 @@ Nutzer erteilt ausdrückliche Stable-Freigabe nach 12/12 manuellen Checklisten (
 ## Stable-Promotion (04.12.2026)
 
 Nutzer hat Produktivdeployment nach erfolgreichem CI ausdrücklich beauftragt. Stable-Commit 136e765c3e08b802d40f959be27d1fa50689e8ad: CI 47427287726 abgeschlossen, Quality und Desktop/Mobil-Browserregression erfolgreich; Cloudflare-Preview f7a2c427 erfolgreich. Backup-Branch vor Promotion auf f67313da verifiziert, Vergleich ahead 3/behind 0. Produktivbranch feature/v3-activities per Fast-Forward auf exakt geprüften Stable-Commit aktualisiert und anschließend verifiziert. Cloudflare-Produktivbuild a7a93ab2-7cb1-48d8-befe-b94b9782cd69 und neuer Push-CI 47428380808 gestartet; Live-Bereitstellung und PWA-Update noch nicht bestätigt. Keine weiteren Funktions- oder Datenbankänderungen; dokumentierte Sicherheitsrestpunkte unverändert.
+
+## Stable-Produktivbuild bestätigt (04.12.2026)
+
+Produktivbranch weiterhin 136e765c3e08b802d40f959be27d1fa50689e8ad. Push-CI 47428380808 abgeschlossen, success; Quality und Desktop/Mobil-Browserregression erfolgreich. Cloudflare-Check 145375121887 meldet Deploy successful für denselben Commit und das Produktivdeployment a7a93ab2-7cb1-48d8-befe-b94b9782cd69. Direkter Abruf von https://travel-planner-v3.pages.dev/version.json aus Assistenzumgebung nicht möglich; ausgelieferte Version auf Hauptdomain und installiertes PWA-Update noch durch Nutzer zu bestätigen. Technische Sicherheitsrestpunkte unverändert, V2 und vorherige Beta gesichert.
