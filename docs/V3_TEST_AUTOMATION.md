@@ -74,3 +74,7 @@ Run 47355633269: 37/38 Browser-Ausführungen; Heute und Verkehrsmittel in beiden
 B01 Export V2 mit Orte/Tage/Zuordnungen/Aktivitäten/Probierliste, Roundtrip mit absichtlich geänderten Testdaten und Löschen überholter Zuordnungen, Schutz eines Eintrags anderer Reise. Zweiter Test lehnt falsche Backup-Version, fremde Reise und ungültige Ortsreferenzen vor DB-Schreibzugriff ab. Fixture unterstützt Einzelabruf Reise sowie Upsert und not.in-Pruning. 46 vorgesehene Browser-Ausführungen; keine reale Supabase-Transaktion/RLS oder V2-Dateikompatibilität bestätigt. CI offen.
 
 O05/O06: Datenmodus-Neustart mit lokalem Snapshot, keine Reise-REST-Lesezugriffe, Rückkehr online per Reload und Aktualisierung des Snapshots. Die App-Shell kommt aus dem Preview-Server, kein Service Worker oder Flugmodus nachgestellt. Backup-Roundtrip wartet auf die tatsächliche Seitennavigation nach Import. 48 geplante Browser-Ausführungen, CI offen.
+
+## Beta 9.9.0
+
+Run 47357049635: Quality grün, Browser 46/48; ungültige Backups und Offline-Datenmodus in beiden Profilen bestanden. Roundtrip-Datenbankassertions bestanden, Markerassertion vor Wechsel von Standardfilter Noch offen zu Orte fehlgeschlagen; Testreihenfolge korrigiert. Ergänzt: A03 Viewer-UI und Schreibguards, O03/O07 drei gespeicherte Routenmodi, veraltete Signaturen und erneutes Aktualisieren bei simulierten Routen. Insgesamt 52 vorgesehene Browser-Ausführungen. Keine echte RLS-, PMTiles- oder Service-Worker-Prüfung. CI ausstehend.

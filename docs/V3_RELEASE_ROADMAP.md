@@ -53,3 +53,5 @@ Beta 9.8.0: 37/38 im Run 47355633269, mobile Überlagerung bei gespeicherter Nav
 Backup-Browserautomation begonnen (B01, zwei Szenarien je Profil), 46 vorgesehene Ausführungen. Keine echte Datenbankmutation; keine neue App-Version für QA-Änderungen. Vorherigen Beta-9.8.0-Commit separat freigeben, falls dessen CI grün.
 
 Offline-Datenmodus-Neustart und erneuter Online-Reload als Browser-Szenario ergänzt; 48 geplante Ausführungen. Keine echte Offline-App-Shell, PMTiles oder Live-Reconnect geprüft.
+
+Beta 9.9.0: 46/48 in Run 47357049635, B01 Markerassertion nach Filterwechsel korrigiert. Viewer-Bedienoberfläche und Handler für gemeinsame Daten abgesichert. Zusätzliche Offline-Routen-Signaturtests; 52 geplante Browser-Ausführungen. Echte Supabase-RLS, PMTiles, PWA und Gerätepraxis bleiben separat offen. Produktiv bleibt Beta 9.8.0 bis grüner CI.

@@ -147,3 +147,7 @@ Run 47355633269: 37/38; Fehler bei mobiler Wiederherstellung durch Kartenüberla
 ### B01 – Backup-Browserautomation
 
 Export/Import-Roundtrip und Ablehnung von Version/Fremdreise/ungültigen Referenzen ergänzt. Fixtures simulieren REST-Schreibzugriffe, keine echte RLS-/Transaktionsprüfung. CI ausstehend.
+
+### B01 / O05 / O06 / A03 / O03 / O07
+
+Run 47357049635: 46/48; Offline-Datenmodus und Backup-Ablehnung in beiden Profilen bestanden. Roundtrip Markerassertion nach Standardfilter korrigiert. Betrachter-Schreibschutz UI/Handler ergänzt, Offline-Routen-Signatur und Aktualisierung simuliert. CI 9.9.0 noch offen.

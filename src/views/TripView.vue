@@ -841,7 +841,7 @@ async function loadActivities() {
 }
 async function createActivity() {
   const trip = trips.currentTrip
-  if (!trip || activitySaving.value) return
+  if (!trip || !trips.canEditContent || activitySaving.value) return
   activitySaving.value = true
   activityError.value = ''
   try {
@@ -2170,7 +2170,7 @@ function clearStopDrag() {
   document.querySelectorAll('.day-plan-ghost').forEach(ghost => ghost.remove())
 }
 function onStopPointerDown(event: PointerEvent, id: string) {
-  if (dayPlanSaving.value || (event.button !== undefined && event.button !== 0)) return
+  if (!trips.canEditContent || dayPlanSaving.value || (event.button !== undefined && event.button !== 0)) return
   const handle = event.currentTarget as HTMLElement
   const row = handle.closest<HTMLElement>('.day-plan-stop')
   if (!row) return
@@ -3262,6 +3262,7 @@ function googlePlaceCategory(place: import('../services/google/maps').GooglePlac
 }
 
 async function openAddPlace() {
+  if (!trips.canEditContent) return
   addPlaceOpen.value = true
   addPlaceMessage.value = ''
   addPlaceDuplicateId.value = null
@@ -3307,6 +3308,7 @@ async function openAddPlace() {
 }
 
 async function saveNewPlace() {
+  if (!trips.canEditContent) return
   const trip = trips.currentTrip
   if (!trip || !addPlaceName.value.trim() || !addPlaceAddress.value.trim()) {
     addPlaceMessage.value = 'Bitte Name und Adresse eintragen.'
@@ -3646,6 +3648,7 @@ let planningQueue = Promise.resolve()
 let pendingPlanningWrites = 0
 let localPlanningRevision = 0
 function savePlanning() {
+  if (!trips.canEditContent) return
   const place = activePlace.value
   const trip = trips.currentTrip
   if (!place || !trip) return
@@ -3774,7 +3777,7 @@ function handleRealtimeResume() {
 const visitedUpdating = ref<string[]>([])
 async function toggleTodayVisited(place: TripPlace) {
   const trip = trips.currentTrip
-  if (!trip || visitedUpdating.value.includes(place.id)) return
+  if (!trip || !trips.canEditContent || visitedUpdating.value.includes(place.id)) return
   const previous = Boolean(place.visited)
   place.visited = !previous
   visitedUpdating.value = [...visitedUpdating.value, place.id]
@@ -3798,6 +3801,7 @@ async function toggleVisited() {
 }
 
 async function savePlaceEdit() {
+  if (!trips.canEditContent) return
   const place = activePlace.value
   if (!place) return
   const previousLat = place.latitude
@@ -3842,7 +3846,7 @@ async function savePlaceEdit() {
 
 async function removeActivePlace() {
   const place = activePlace.value; const trip = trips.currentTrip
-  if (!place || !trip || !confirm(`„${place.name}“ wirklich aus der Reise löschen?`)) return
+  if (!place || !trip || !trips.canEditContent || !confirm(`„${place.name}“ wirklich aus der Reise löschen?`)) return
   await deleteTripPlace(trip.id, place.id)
   places.value = places.value.filter(item => item.id !== place.id)
   closePlacePopup(); refreshMarkerAppearances()
@@ -4094,6 +4098,7 @@ async function renderMap() {
           if (trips.currentTrip?.id !== tripId) return
           poiWindow.close()
           if (duplicate) { openPlace(duplicate, true); return }
+          if (!trips.canEditContent) return
           await openAddPlace()
           if (trips.currentTrip?.id !== tripId) return
           selectedGooglePlace = place
@@ -4102,7 +4107,8 @@ async function renderMap() {
           addPlaceCategory.value = googlePlaceCategory(place)
           addPlaceMessage.value = 'Google-Kartenort ausgewählt.'
         }
-        content.append(name, address, button)
+        content.append(name, address)
+        if (duplicate || trips.canEditContent) content.append(button)
         poiWindow.setContent(content)
         poiWindow.setPosition({ lat: place.location.lat(), lng: place.location.lng() })
         poiWindow.open({ map })
@@ -4404,6 +4410,7 @@ onUnmounted(() => {
           <div class="places-panel__toolbar">
             <button
               type="button"
+              v-if="trips.canEditContent"
               class="place-add-button"
               @click="openAddPlace"
             >
@@ -4780,7 +4787,7 @@ onUnmounted(() => {
                   v-if="todayNextStop.place"
                   type="button"
                   class="today-companion__complete"
-                  :disabled="visitedUpdating.includes(todayNextStop.place.id)"
+                  :disabled="!trips.canEditContent || visitedUpdating.includes(todayNextStop.place.id)"
                   @click="toggleTodayVisited(todayNextStop.place)"
                 >
                   ✓ Als besucht markieren
@@ -4848,7 +4855,7 @@ onUnmounted(() => {
                       v-if="stop.place"
                       type="button"
                       class="today-companion__check"
-                      :disabled="visitedUpdating.includes(stop.place.id)"
+                      :disabled="!trips.canEditContent || visitedUpdating.includes(stop.place.id)"
                       :aria-label="stop.place?.visited ? stop.name + ' als offen markieren' : stop.name + ' als besucht markieren'"
                       @click="stop.place && toggleTodayVisited(stop.place)"
                     >
@@ -4916,6 +4923,7 @@ onUnmounted(() => {
                 :data-day-stop-id="stop.id"
               >
                 <span
+                  v-if="trips.canEditContent"
                   class="day-plan-stop__handle"
                   aria-label="Stopp verschieben"
                   @pointerdown="onStopPointerDown($event, stop.id)"
@@ -5178,7 +5186,7 @@ onUnmounted(() => {
                   type="button"
                   class="today-visited-toggle"
                   :class="{ 'today-visited-toggle--active': entry.stop.place.visited }"
-                  :disabled="visitedUpdating.includes(entry.stop.place.id)"
+                  :disabled="!trips.canEditContent || visitedUpdating.includes(entry.stop.place.id)"
                   :aria-pressed="Boolean(entry.stop.place.visited)"
                   :aria-label="entry.stop.place.visited ? entry.name + ' als nicht besucht markieren' : entry.name + ' als besucht markieren'"
                   @click.stop="toggleTodayVisited(entry.stop.place)"
@@ -5859,6 +5867,7 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
+            v-if="trips.canEditContent"
             class="map-toolbar__add"
             @click="openAddPlace"
           >
@@ -5982,7 +5991,7 @@ onUnmounted(() => {
               </div>
             </template>
             <template v-else>
-              <label>Reisetag<select v-model="popupDay"><option value="">Noch offen</option><option
+              <label>Reisetag<select v-model="popupDay" :disabled="!trips.canEditContent"><option value="">Noch offen</option><option
                 v-for="day in tripDays"
                 :key="day.id"
                 :value="day.day_date"
@@ -5997,16 +6006,19 @@ onUnmounted(() => {
                   inputmode="numeric"
                   placeholder="--:--"
                   maxlength="5"
+                  :disabled="!trips.canEditContent"
                   aria-label="Beginn manuell eingeben"
                   @input="manualTimeDraft.popupStart = ($event.target as HTMLInputElement).value"
                   @blur="!suppressManualTimeBlur && commitManualTime('popupStart', ($event.target as HTMLInputElement).value)"
                 ><button
                   type="button"
+                  :disabled="!trips.canEditContent"
                   aria-label="Beginn über Uhr auswählen"
                   @pointerdown="suppressManualTimeBlur = true"
                   @click="openTimePicker"
                 >◷</button><input
                   :value="popupStart"
+                  :disabled="!trips.canEditContent"
                   type="time"
                   step="60"
                   tabindex="-1"
@@ -6019,16 +6031,19 @@ onUnmounted(() => {
                   inputmode="numeric"
                   placeholder="--:--"
                   maxlength="5"
+                  :disabled="!trips.canEditContent"
                   aria-label="Ende manuell eingeben"
                   @input="manualTimeDraft.popupEnd = ($event.target as HTMLInputElement).value"
                   @blur="!suppressManualTimeBlur && commitManualTime('popupEnd', ($event.target as HTMLInputElement).value)"
                 ><button
                   type="button"
+                  :disabled="!trips.canEditContent"
                   aria-label="Ende über Uhr auswählen"
                   @pointerdown="suppressManualTimeBlur = true"
                   @click="openTimePicker"
                 >◷</button><input
                   :value="popupEnd"
+                  :disabled="!trips.canEditContent"
                   type="time"
                   step="60"
                   tabindex="-1"
@@ -6039,7 +6054,7 @@ onUnmounted(() => {
             </template>
             <div class="place-popup__actions">
               <p
-                v-if="activePlace.category !== 'hotel'"
+                v-if="activePlace.category !== 'hotel' && trips.canEditContent"
                 class="muted"
               >
                 {{ planningSaving ? 'Speichert automatisch …' : 'Änderungen werden automatisch gespeichert' }}
@@ -6051,6 +6066,7 @@ onUnmounted(() => {
               </p>
               <button
                 v-if="activePlace.category !== 'hotel'"
+                :disabled="!trips.canEditContent"
                 class="popup-button popup-button--status"
                 :class="{ 'popup-button--visited': activePlace.visited }"
                 type="button"
@@ -6059,6 +6075,7 @@ onUnmounted(() => {
                 <span class="popup-button__icon">{{ activePlace.visited ? '✓' : '○' }}</span><span>{{ activePlace.visited ? 'Besucht' : 'Als besucht markieren' }}</span>
               </button>
               <button
+                v-if="trips.canEditContent"
                 class="popup-button popup-button--edit"
                 type="button"
                 @click="editOriginalAddress = activePlace.address || ''; editingPlace = true"
@@ -6066,6 +6083,7 @@ onUnmounted(() => {
                 <span class="popup-button__icon">✎</span><span>Bearbeiten</span>
               </button>
               <button
+                v-if="trips.canEditContent"
                 class="popup-button popup-button--danger"
                 type="button"
                 @click="removeActivePlace"
