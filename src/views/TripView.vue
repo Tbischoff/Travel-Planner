@@ -779,7 +779,8 @@ async function openActivityDialog(activity?: Activity) {
   activityStatus.value = activity?.status === 'booked' ? 'booked' : 'planned'
   activityNote.value = activity?.note || ''
   activityBookingUrl.value = activity?.booking_url || ''
-  activityMeeting.value = activity?.meeting_place_name || ''
+  activityMeetingFromGoogle = activity?.meeting_place_name || ''
+  activityMeeting.value = activityMeetingFromGoogle
   activityDayId.value = activity?.trip_day_id || selectedDayRecord.value?.id || tripDays.value[0]?.id || ''
   activityPlaceError.value = ''
   activityAddress.value = activity?.address || ''
