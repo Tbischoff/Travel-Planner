@@ -735,7 +735,7 @@ async function deleteTryItem() {
   await loadTryItems()
 }
 
-type WeatherForecast = { hourly?: { time?: string[]; temperature_2m?: number[]; apparent_temperature?: number[]; precipitation_probability?: number[]; weather_code?: number[]; wind_speed_10m?: number[] }; daily?: { time?: string[]; weather_code?: number[]; temperature_2m_max?: number[]; temperature_2m_min?: number[]; precipitation_probability_max?: number[] } }
+type WeatherForecast = { current?: { time?: string; temperature_2m?: number; apparent_temperature?: number; weather_code?: number; wind_speed_10m?: number }; hourly?: { time?: string[]; temperature_2m?: number[]; apparent_temperature?: number[]; precipitation_probability?: number[]; weather_code?: number[]; wind_speed_10m?: number[] }; daily?: { time?: string[]; weather_code?: number[]; temperature_2m_max?: number[]; temperature_2m_min?: number[]; precipitation_probability_max?: number[] } }
 const weatherForecast = ref<WeatherForecast | null>(null)
 const weatherLoading = ref(false)
 const weatherError = ref('')
@@ -767,6 +767,19 @@ function weatherIcon(code: number | undefined): string {
   if ([95,96,99].includes(code ?? -1)) return '⛈️'
   return '🌤️'
 }
+const currentWeather = computed(() => {
+  const value = weatherForecast.value?.current
+  if (!value || !Number.isFinite(value.temperature_2m)) return null
+  return { ...value, icon: weatherIcon(value.weather_code) }
+})
+const dayWeatherPeriods = computed(() => [
+  { label: 'Morgens', time: '09:00' },
+  { label: 'Mittags', time: '13:00' },
+  { label: 'Abends', time: '18:00' },
+].flatMap(period => {
+  const weather = stopWeather({ start_time: period.time, end_time: null })
+  return weather && Number.isFinite(weather.temp) ? [{ ...weather, label: period.label }] : []
+}))
 const selectedDayWeather = computed(() => {
   const daily = weatherForecast.value?.daily
   const index = daily?.time?.indexOf(selectedDay.value) ?? -1
@@ -798,6 +811,7 @@ async function loadTripWeather() {
   try {
     const params = new URLSearchParams({
       latitude: String(tripCenter.lat), longitude: String(tripCenter.lng),
+      current: 'temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
       daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
       hourly: 'temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m',
       timezone: 'auto', forecast_days: '16',
@@ -2514,6 +2528,7 @@ function releaseNavigationWakeLock() {
 }
 watch(navigationState, syncNavigationWakeLock, { flush: 'sync' })
 const navigationTargetIndex = ref(0)
+const navigationHotelId = ref<string | null>(null)
 const navigationAccuracy = ref<number | null>(null)
 const navigationMessage = ref('')
 let navigationWatchId: number | null = null
@@ -2614,7 +2629,7 @@ const navigationDownstreamRisks = computed<DownstreamScheduleRisk[]>(() => {
   let projectedEnd = Math.max(arrival.getTime(), currentStart.getTime()) + (currentEnd.getTime() - currentStart.getTime())
   let previousPlannedEnd = currentEnd.getTime()
   const risks: DownstreamScheduleRisk[] = []
-  for (const stop of dayStops.value.slice(navigationTargetIndex.value + 1)) {
+  for (const stop of navigationStops.value.slice(navigationTargetIndex.value + 1)) {
     const start = plannedTransitTime(stop.start_time)
     const end = plannedTransitTime(stop.end_time)
     // Without both times we cannot safely propagate a schedule forecast.
@@ -2842,7 +2857,7 @@ function checkNavigationArrivalV3(position: RoutePoint, accuracy: number) {
   } else navigationArrivalSamples = 0
 }
 function confirmNavigationArrivalV3() {
-  if (navigationTargetIndex.value >= dayStops.value.length - 1) stopDayNavigationV3()
+  if (navigationTargetIndex.value >= navigationStops.value.length - 1) stopDayNavigationV3()
   else nextNavigationStopV3()
 }
 function distanceBetween(a: RoutePoint, b: RoutePoint): number {
@@ -2888,7 +2903,7 @@ async function updateNavigationRouteV3(force = false) {
       navigationOffline.value = true
       const row = currentOfflineRoute(selectedDay.value,'auto')
       const target = navigationTarget.value.id
-      const previous = dayStops.value[navigationTargetIndex.value-1]?.id
+      const previous = navigationStops.value[navigationTargetIndex.value-1]?.id
       const index = previous ? savedLegIndex(savedRouteKeys(selectedDay.value),previous,target) : -1
       const segment = index>=0 ? row?.segments[index] : undefined
       const metric = index>=0 ? row?.metrics?.[index] : undefined
@@ -3050,7 +3065,20 @@ async function updateNavigationRouteV3(force = false) {
   }
 }
 
-const navigationTarget = computed(() => dayStops.value[navigationTargetIndex.value] || null)
+const todayHotels = computed(() => places.value.filter(p => p.category === 'hotel' && p.stay_from && p.stay_until && p.stay_from <= selectedDay.value && p.stay_until >= selectedDay.value).sort((a,b) => a.name.localeCompare(b.name,'de')))
+function hotelNavigationStop(hotel: TripPlace): DayStop {
+  return { id: 'place:' + hotel.id, name: hotel.name, start_time: null, end_time: null, planned_order: null, kind: 'place', place: hotel }
+}
+const navigationStops = computed<DayStop[]>(() => {
+  if (!navigationHotelId.value) return dayStops.value
+  const hotel = todayHotels.value.find(p => p.id === navigationHotelId.value)
+  return hotel && validCoordinates(hotel.latitude,hotel.longitude) ? [hotelNavigationStop(hotel)] : []
+})
+const navigationTarget = computed(() => navigationStops.value[navigationTargetIndex.value] || null)
+function startHotelNavigation(hotel: TripPlace) {
+  if (navigationState.value !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)) return
+  startDayNavigationV3('place:' + hotel.id, hotel.id)
+}
 function stopNavigationTracking() {
   if (navigationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(navigationWatchId)
   navigationWatchId = null
@@ -3086,15 +3114,17 @@ function startNavigationTracking(fresh = false) {
   )
   return true
 }
-function startDayNavigationV3(targetId?: string) {
-  if (!dayStops.value.length) { navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
-  const index = dayStops.value.findIndex(stop => targetId ? stop.id === targetId : !stop.place?.visited)
-  if (index < 0) { navigationMessage.value = 'Kein passendes Navigationsziel verfügbar.'; return }
+function startDayNavigationV3(targetId?: string, hotelId: string | null = null) {
+  if (navigationState.value !== 'idle') return
+  navigationHotelId.value = hotelId
+  if (!navigationStops.value.length) { navigationHotelId.value = null; navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
+  const index = navigationStops.value.findIndex(stop => targetId ? stop.id === targetId : !stop.place?.visited)
+  if (index < 0) { navigationHotelId.value = null; navigationMessage.value = 'Kein passendes Navigationsziel verfügbar.'; return }
   discardSavedNavigation()
   navigationTargetIndex.value = index
   navigationArrived.value = false
   navigationArrivalSamples = 0
-  if (!startNavigationTracking()) return
+  if (!startNavigationTracking()) { navigationHotelId.value = null; return }
   navigationState.value = 'active'
   startNavigationOrientationTracking()
   if (userLocation.value) void updateNavigationPositionMarker(userLocation.value)
@@ -3130,6 +3160,7 @@ function stopDayNavigationV3() {
   discardSavedNavigation()
   stopNavigationTracking()
   navigationState.value = 'idle'
+  navigationHotelId.value = null
   navigationInitialZoomPending = false
   resetNavigationOrientation()
   mobilePlacesOpen.value = false
@@ -3140,7 +3171,7 @@ function stopDayNavigationV3() {
   navigationMessage.value = ''
 }
 function nextNavigationStopV3() {
-  if (navigationTargetIndex.value < dayStops.value.length - 1) { navigationTargetIndex.value++; navigationTravelMode.value = plannedNavigationMode(); navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0; clearNavigationRouteV3(); if (navigationState.value === 'active') void updateNavigationRouteV3(true) }
+  if (navigationTargetIndex.value < navigationStops.value.length - 1) { navigationTargetIndex.value++; navigationTravelMode.value = plannedNavigationMode(); navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0; clearNavigationRouteV3(); if (navigationState.value === 'active') void updateNavigationRouteV3(true) }
 }
 const savedNavigation = ref<NavigationSession | null>(null)
 const restoringNavigation = ref(false)
@@ -3176,6 +3207,7 @@ function loadSavedNavigation() {
   const targets = [
     ...places.value.filter(place => place.category !== 'hotel' && !place.visited && place.planned_day && place.latitude != null && place.longitude != null).map(place => ({ id: 'place:' + place.id, day: place.planned_day! })),
     ...activities.value.filter(activity => activity.latitude != null && activity.longitude != null).map(activity => ({ id: 'activity:' + activity.id, day: tripDays.value.find(day => day.id === activity.trip_day_id)?.day_date || '' })),
+    ...places.value.filter(p => p.category === 'hotel' && validCoordinates(p.latitude,p.longitude) && p.stay_from && p.stay_until).flatMap(p => days.filter(day => p.stay_from! <= day && day <= p.stay_until!).map(day => ({ id: 'place:' + p.id, day }))),
   ]
   if (resolveNavigationSession(saved, days, targets)) savedNavigation.value = saved
   else clearNavigationSession(localStorage, userId, tripId)
@@ -3190,8 +3222,9 @@ async function restoreSavedNavigation(resume: boolean) {
     if (activeTab.value !== 'today') openWorkspaceTab('today')
     selectedDay.value = saved.day
     await nextTick()
-    const index = dayStops.value.findIndex(stop => stop.id === saved.targetId && !stop.place?.visited && !!stopCoordinates(stop))
-    if (index < 0 || trips.currentTrip?.id !== saved.tripId) { discardSavedNavigation(); return }
+    navigationHotelId.value = todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || null
+    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (stop.place?.category === 'hotel' || !stop.place?.visited) && !!stopCoordinates(stop))
+    if (index < 0 || trips.currentTrip?.id !== saved.tripId) { navigationHotelId.value = null; discardSavedNavigation(); return }
     // Never use a location, manoeuvre or transit prediction retained from a previous session.
     ++locationRequestId
     locationLoading.value = false
@@ -3226,7 +3259,7 @@ watch(selectedDay, () => {
   if (!restoringNavigation.value && navigationState.value !== 'idle') stopDayNavigationV3()
 })
 // Retain the current target by ID when Realtime or drag/drop changes the order.
-watch(dayStops, (next, previous) => {
+watch(navigationStops, (next, previous) => {
   if (restoringNavigation.value || navigationState.value === 'idle') return
   const id = previous[navigationTargetIndex.value]?.id
   if (!id) { stopDayNavigationV3(); return }
@@ -4615,6 +4648,11 @@ onUnmounted(() => {
             class="day-weather"
             aria-label="Wettervorhersage für den Reisetag"
           >
+            <div v-if="activeTab === 'today' && currentWeather" class="weather-current" aria-label="Wetter am Reiseziel">
+              <strong>{{ trips.currentTrip?.destination }} · {{ weatherFromCache ? 'zuletzt gespeichert' : 'aktuell' }}</strong>
+              <p>{{ currentWeather.icon }} {{ currentWeather.temperature_2m }} °C · gefühlt {{ currentWeather.apparent_temperature ?? '–' }} °C · Wind {{ currentWeather.wind_speed_10m ?? '–' }} km/h</p>
+              <small v-if="currentWeather.time" class="muted">Messzeit am Reiseziel: {{ currentWeather.time.replace('T', ' ') }}</small>
+            </div>
             <strong>Wetter am Reisetag</strong>
             <p v-if="weatherFromCache && weatherSavedAt" class="muted" role="status">
               Gespeicherte Vorhersage · Stand {{ new Date(weatherSavedAt).toLocaleString('de-DE') }} · keine Live-Wetterdaten
@@ -4637,6 +4675,9 @@ onUnmounted(() => {
             >
               {{ weatherError || 'Für diesen Reisetag liegt noch keine Vorhersage vor (maximal 16 Tage im Voraus).' }}
             </p>
+            <div v-if="dayWeatherPeriods.length" class="weather-periods" aria-label="Wetter im Tagesverlauf">
+              <div v-for="period in dayWeatherPeriods" :key="period.time"><strong>{{ period.label }} · {{ period.time }}</strong><span>{{ period.icon }} {{ period.temp }} °C</span><small>Regen {{ period.rain ?? '–' }} % · gefühlt {{ period.feels ?? '–' }} °C</small></div>
+            </div>
           </section>
 
           <section
@@ -4770,6 +4811,16 @@ onUnmounted(() => {
               ›
             </button>
           </div>
+          <section v-if="activeTab === 'today' && todayHotels.length" class="today-nearby" aria-label="Unterkünfte des Reisetags">
+            <strong>🏨 Unterkunft</strong>
+            <div v-for="hotel in todayHotels" :key="hotel.id" class="today-hotel-row">
+              <button type="button" class="today-nearby__item" @click="openPlace(hotel, true); mobilePlacesOpen = false">
+                <span><strong>{{ hotel.name }}</strong><small>{{ hotel.address }}</small></span><span aria-hidden="true">›</span>
+              </button>
+              <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)" @click="startHotelNavigation(hotel)">Zum Hotel</button>
+            </div>
+            <small v-if="!offlineNetworkOnline" class="muted">Eine neue Route vom aktuellen Standort benötigt eine Online-Verbindung, sofern keine passende Offline-Route vorliegt.</small>
+          </section>
           <div
             v-if="activeTab === 'today' && todayIsTripDay"
             class="today-route-controls"
@@ -4813,7 +4864,7 @@ onUnmounted(() => {
             <strong>🧭 Tagesnavigation</strong>
             <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span><span v-if="navigationScreenAwake"> · Bildschirm bleibt aktiv</span></p>
             <p v-if="navigationTarget">
-              Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ dayStops.length }})
+              Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ navigationStops.length }})
             </p><p v-if="navigationDistance !== null && navigationDuration !== null">
               🧭 {{ navigationManeuverDistance === null ? '' : legDistance(navigationManeuverDistance) + ' bis zum Manöver · ' }}{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} verbleibend · {{ legDuration(navigationRemainingDuration ?? navigationDuration) }} · Ankunft ca. {{ new Date(Date.now() + (navigationRemainingDuration ?? navigationDuration)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr
             </p><p
@@ -4830,7 +4881,7 @@ onUnmounted(() => {
                 type="button"
                 @click="confirmNavigationArrivalV3"
               >
-                {{ navigationTargetIndex >= dayStops.length - 1 ? 'Navigation abschließen' : 'Weiter zum nächsten Stopp →' }}
+                {{ navigationTargetIndex >= navigationStops.length - 1 ? 'Navigation abschließen' : 'Weiter zum nächsten Stopp →' }}
               </button>
             </div>
             <div class="today-navigation-v3__actions">
@@ -4850,7 +4901,7 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
-                :disabled="navigationTargetIndex >= dayStops.length - 1"
+                :disabled="navigationTargetIndex >= navigationStops.length - 1"
                 @click="nextNavigationStopV3"
               >
                 Nächster Stopp →
@@ -5717,7 +5768,7 @@ onUnmounted(() => {
           role="region"
         >
           <div class="navigation-map-overlay__topline">
-            <div><small>Navigation · Stopp {{ navigationTargetIndex + 1 }}/{{ dayStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
+            <div><small>Navigation · Stopp {{ navigationTargetIndex + 1 }}/{{ navigationStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
             <div class="navigation-map-overlay__topbuttons">
               <button
                 v-if="navigationState === 'active'"
@@ -5933,7 +5984,7 @@ onUnmounted(() => {
             <button
               v-else
               type="button"
-              :disabled="navigationTargetIndex >= dayStops.length - 1"
+              :disabled="navigationTargetIndex >= navigationStops.length - 1"
               @click="nextNavigationStopV3"
             >
               ⏭ Stopp
@@ -6982,4 +7033,8 @@ onUnmounted(() => {
 
 <style scoped>
 .trip-overview{display:grid;gap:8px;border:1px solid #dce5e1;border-radius:12px;padding:12px;margin:0 0 10px;background:#fff}.trip-overview summary{cursor:pointer;font-size:.86rem}.trip-overview__counts{display:flex;flex-wrap:wrap;gap:8px;font-size:.8rem;margin:10px 0}.trip-overview progress{width:100%;accent-color:#2f625d}.trip-overview__day{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;border:1px solid #dce5e1;border-radius:9px;padding:9px;margin-top:6px;background:#fff;font:inherit;color:inherit;gap:8px}.trip-overview__day[aria-pressed=true]{background:#e8f2ef}.trip-overview__day small{display:block;font-size:.72rem;color:#596d65}
+</style>
+
+<style scoped>
+.weather-current{border-bottom:1px solid #dce5e1;padding-bottom:8px;margin-bottom:8px}.weather-current p{margin:4px 0}.weather-periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:8px}.weather-periods>div{display:grid;gap:4px;background:#f4f7f6;border-radius:8px;padding:7px;min-width:0;font-size:.75rem}.weather-periods small{font-size:.7rem;overflow-wrap:anywhere}.today-hotel-row{display:flex;align-items:center;gap:8px}.today-hotel-row>.today-nearby__item{flex:1;min-width:0}.today-hotel-row>button:last-child{flex-shrink:0}
 </style>

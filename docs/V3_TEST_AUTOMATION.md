@@ -80,3 +80,5 @@ O05/O06: Datenmodus-Neustart mit lokalem Snapshot, keine Reise-REST-Lesezugriffe
 Run 47357049635: Quality grün, Browser 46/48; ungültige Backups und Offline-Datenmodus in beiden Profilen bestanden. Roundtrip-Datenbankassertions bestanden, Markerassertion vor Wechsel von Standardfilter Noch offen zu Orte fehlgeschlagen; Testreihenfolge korrigiert. Ergänzt: A03 Viewer-UI und Schreibguards, O03/O07 drei gespeicherte Routenmodi, veraltete Signaturen und erneutes Aktualisieren bei simulierten Routen. Insgesamt 52 vorgesehene Browser-Ausführungen. Keine echte RLS-, PMTiles- oder Service-Worker-Prüfung. CI ausstehend.
 
 Beta 9.9.0 Run 47414483224: 52/52 grün. Beta 9.9.1 ergänzt drei Szenarien je Profil (58 geplant): simuliertes Tages-/Stundenwetter mit Offline-Datenmodus, Reiseübersicht/Tageswechsel, gezielte lokale Löschung/Pause/erneute Vorbereitung. Keine tatsächliche Wetter-API, Flugmodus, PMTiles- oder RLS-Prüfung. CI offen.
+
+Beta 9.9.2: P05 aktuelle Wetterwerte und Tagesperioden, N01-H Einzelziel Hotel mit simuliertem GPS und pausierter Sitzungswiederherstellung; 62 geplante Browser-Ausführungen. CI offen.

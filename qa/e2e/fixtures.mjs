@@ -130,8 +130,9 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     if (url.origin === appOrigin) return route.continue()
     if (workspace && url.origin === 'https://api.open-meteo.com') {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({
+        current: { time: '2099-01-01T10:00', temperature_2m: 7, apparent_temperature: 5, weather_code: 2, wind_speed_10m: 12 },
         daily: { time: ['2099-01-01'], weather_code: [2], temperature_2m_max: [9], temperature_2m_min: [3], precipitation_probability_max: [40] },
-        hourly: { time: ['2099-01-01T10:00'], temperature_2m: [7], apparent_temperature: [5], precipitation_probability: [30], weather_code: [2], wind_speed_10m: [12] },
+        hourly: { time: ['2099-01-01T09:00','2099-01-01T10:00','2099-01-01T13:00','2099-01-01T18:00'], temperature_2m: [6,7,9,4], apparent_temperature: [4,5,7,2], precipitation_probability: [20,30,40,10], weather_code: [2,2,3,1], wind_speed_10m: [10,12,12,8] },
       }) })
     }
     if (url.origin !== apiOrigin) return route.abort('blockedbyclient')
