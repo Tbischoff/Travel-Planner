@@ -172,3 +172,36 @@ Nutzerrückmeldung für V3.0.0-rc.1: 13/13 bestanden, keine Anmerkungen.
 - [x] Ursprüngliche Tagesnavigation lässt sich anschließend wieder starten
 
 RC06 abgeschlossen. 93/93 manuell bestätigte Einzelprüfungen, 6/12 manuelle Checklisten abgeschlossen. RC07–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC07 – Live-Daten und Wetter (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
+
+### Deutsche Bahn
+- [x] Koblenz Hbf über die Stationssuche finden
+- [x] Aktuelle Abfahrten werden angezeigt
+- [x] Aktuelle Ankünfte werden angezeigt
+- [x] Gleis- und Verspätungsinformationen sind plausibel
+- [x] Manuelle Aktualisierung funktioniert
+
+### Transport for London
+- [x] Paddington über die Stationssuche finden
+- [x] Unterschiedliche Teilstationen lassen sich auswählen
+- [x] Live-Ankünfte mit Linien und Fahrtrichtungen werden angezeigt
+- [x] Linienstatus und Verkehrsstörungen werden angezeigt
+- [x] Manuelle Aktualisierung funktioniert
+
+### Wetter (Open-Meteo)
+- [x] Aktuelles Wetter am Reiseziel wird angezeigt
+- [x] Temperatur, gefühlte Temperatur und Wind sind plausibel
+- [x] Tagesvorhersage mit Regenwahrscheinlichkeit wird angezeigt
+- [x] Morgen-, Mittags- und Abendprognose werden angezeigt
+- [x] Stundenwetter an geplanten Stopps entspricht der Besuchszeit
+- [x] Bei fehlender Vorhersage werden keine erfundenen Wetterwerte angezeigt
+
+### Fehlerbehandlung
+- [x] DB- und TfL-Live-Abfragen im Flugmodus erzeugen verständliche Hinweise
+- [x] Gespeicherte Wetterdaten werden offline entsprechend gekennzeichnet
+- [x] Nach Wiederherstellung der Internetverbindung funktionieren die Abfragen erneut
+
+RC07 abgeschlossen. 112/112 manuell bestätigte Einzelprüfungen, 7/12 manuelle Checklisten abgeschlossen. RC08–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
