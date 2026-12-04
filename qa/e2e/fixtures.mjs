@@ -147,7 +147,11 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     if (path === '/auth/v1/user' && method === 'GET') return reply(user)
     if (path === '/auth/v1/logout' && method === 'POST') return route.fulfill({ status: 204, headers: cors })
     if (path === '/auth/v1/recover' && method === 'POST') return reply({})
-    if (method === 'GET' && path === '/rest/v1/trips') return reply(rows.map(({ role, ...row }) => { void role; return row }))
+    if (method === 'GET' && path === '/rest/v1/trips') {
+      const id = url.searchParams.get('id')
+      const selected = rows.filter(row => !id || id === 'eq.' + row.id).map(({ role, ...row }) => { void role; return row })
+      return req.headers().accept?.includes('object+json') ? selected.length === 1 ? reply(selected[0]) : reply({ message: 'Expected one trip' }, 406) : reply(selected)
+    }
     if (method === 'GET' && path === '/rest/v1/trip_members') return reply(rows.map(row => ({ trip_id: row.id, role: row.role })))
     if (method === 'GET' && path === '/rest/v1/trip_user_preferences') return reply([])
     if (workspace) {
@@ -156,6 +160,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
       const matches = row => [...url.searchParams].every(([key, value]) => {
         if (value.startsWith('eq.')) return String(row[key]) === value.slice(3)
         if (value.startsWith('in.(')) return value.slice(4, -1).split(',').map(s => s.replace(/^"|"$/g, '')).includes(String(row[key]))
+        if (value.startsWith('not.in.(')) return !value.slice(8, -1).split(',').map(s => s.replace(/^"|"$/g, '')).includes(String(row[key]))
         return true
       })
       const empty = () => route.fulfill({ status: 204, headers: cors })
@@ -166,6 +171,16 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
           selected.forEach(row => Object.assign(row, body))
           if (req.headers().accept?.includes('object+json')) return selected.length === 1 ? reply(selected[0]) : reply({ message: 'Expected one row' }, 406)
           return req.headers().prefer?.includes('return=representation') ? reply(selected) : empty()
+        }
+        if (method === 'POST' && req.headers().prefer?.includes('resolution=merge-duplicates')) {
+          const columns = (url.searchParams.get('on_conflict') || 'id').split(',')
+          const batch = Array.isArray(body) ? body : [body]
+          for (const row of batch) {
+            const existing = table.find(item => columns.every(column => item[column] === row[column]))
+            if (existing) Object.assign(existing, row)
+            else table.push({ ...row })
+          }
+          return empty()
         }
         if (method === 'POST') {
           const inserted = { id: 'qa-row-' + (++serial), ...body }

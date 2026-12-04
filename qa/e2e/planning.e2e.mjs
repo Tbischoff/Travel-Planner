@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { Buffer } from 'node:buffer'
 import { installFixtures, login } from './fixtures.mjs'
 
 let fixture
@@ -337,4 +338,63 @@ test('P04: missing route information remains unverified, not a feasible schedule
   await expect(check).toContainText('0 von 1 Übergängen geprüft')
   await expect(check).toContainText('die tatsächliche Wegzeit fehlt noch')
   await expect(check).not.toContainText('mit Sicherheitspuffer machbar')
+})
+
+
+test('B01: export v2 backup, restore modified data, prune obsolete rows and keep other trip', async ({ page }) => {
+  fixture.activities.push({ id: 'qa-backup-activity', trip_id: 'owner-trip', trip_day_id: 'day-one', name: 'QA Führung', start_time: '14:00', end_time: '15:00', planned_order: 2, meeting_place_name: 'QA Museum', latitude: 51.5, longitude: -0.12, status: 'booked' })
+  fixture.tryItems.push({ id: 'qa-backup-try', trip_id: 'owner-trip', name: 'QA Tee', category: 'food', note: 'Probieren', tried: false, created_at: '2026-01-01T10:00:00Z' })
+  await workspace(page)
+  await tab(page, 'Werkzeuge')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Backup exportieren', exact: true }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toMatch(/^qa-london-backup-.*\.json$/)
+  const stream = await download.createReadStream()
+  let raw = ''
+  for await (const chunk of stream) raw += chunk.toString()
+  const backup = JSON.parse(raw)
+  expect(backup).toMatchObject({ app: 'Travel Planner', backupVersion: 2, backupType: 'supabase-trip', supabase: { trip: { id: 'owner-trip' } } })
+  expect(backup.supabase.places).toHaveLength(4)
+  expect(backup.supabase.tripPlaces).toHaveLength(4)
+  expect(backup.supabase.tripDays).toHaveLength(2)
+  expect(backup.supabase.activities).toHaveLength(1)
+  expect(backup.supabase.tryItems).toHaveLength(1)
+  Object.assign(fixture.places.find(row => row.id === 'museum'), { name: 'QA Verändert' })
+  Object.assign(fixture.relations.find(row => row.place_id === 'museum'), { visited: true })
+  fixture.relations.push({ id: 'obsolete-rel', trip_id: 'owner-trip', place_id: 'obsolete-place' })
+  fixture.activities[0].name = 'QA Verändert'
+  fixture.activities.push({ id: 'obsolete-activity', trip_id: 'owner-trip', trip_day_id: 'day-one' }, { id: 'other-activity', trip_id: 'viewer-trip', name: 'Unverändert' })
+  fixture.tryItems[0].tried = true
+  fixture.tryItems.push({ id: 'obsolete-try', trip_id: 'owner-trip' })
+  page.once('dialog', dialog => dialog.accept())
+  await page.locator('input[type=file][accept=".json,application/json"]').setInputFiles({ name: 'qa-backup.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
+  await expect.poll(() => fixture.activities.some(row => row.id === 'obsolete-activity')).toBe(false)
+  await expect.poll(() => fixture.tryItems.some(row => row.id === 'obsolete-try')).toBe(false)
+  await expect.poll(() => fixture.relations.some(row => row.id === 'obsolete-rel')).toBe(false)
+  await expect.poll(() => fixture.places.find(row => row.id === 'museum')?.name).toBe('QA Museum')
+  expect(fixture.relations.find(row => row.place_id === 'museum')?.visited).toBe(false)
+  expect(fixture.activities.find(row => row.id === 'qa-backup-activity')?.name).toBe('QA Führung')
+  expect(fixture.activities.find(row => row.id === 'other-activity')?.name).toBe('Unverändert')
+  expect(fixture.tryItems.find(row => row.id === 'qa-backup-try')?.tried).toBe(false)
+  await expect(page.locator('.v3-place-marker[data-place-id="museum"]')).toHaveCount(1)
+  await tab(page, 'Orte')
+  await expect(page.locator('.place-row').filter({ hasText: 'QA Museum' })).toBeVisible()
+})
+
+test('B01: invalid backup or foreign trip is rejected before any database mutation', async ({ page }) => {
+  await workspace(page)
+  await tab(page, 'Werkzeuge')
+  const input = page.locator('input[type=file][accept=".json,application/json"]')
+  const panel = page.locator('.backup-export-panel').filter({ has: page.getByRole('heading', { name: /Datensicherung/ }) })
+  const baseline = fixture.calls.filter(call => ['POST', 'PATCH', 'DELETE'].includes(call.method) && call.path.startsWith('/rest/v1/')).length
+  const upload = value => input.setInputFiles({ name: 'qa-invalid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) })
+  await upload({ app: 'Travel Planner', backupVersion: 1 })
+  await expect(panel.getByRole('alert')).toContainText('Version 2')
+  const base = { app: 'Travel Planner', backupVersion: 2, backupType: 'supabase-trip', supabase: { trip: { id: 'viewer-trip' }, tripDays: [], tripPlaces: [], places: [], tryItems: [], activities: [] } }
+  await upload(base)
+  await expect(panel.getByRole('alert')).toContainText('nicht zur aktuell geöffneten Reise')
+  await upload({ ...base, supabase: { ...base.supabase, trip: { id: 'owner-trip' }, tripPlaces: [{ trip_id: 'owner-trip', place_id: 'missing' }] } })
+  await expect(panel.getByRole('alert')).toContainText('ungültige Referenzen')
+  expect(fixture.calls.filter(call => ['POST', 'PATCH', 'DELETE'].includes(call.method) && call.path.startsWith('/rest/v1/'))).toHaveLength(baseline)
 })

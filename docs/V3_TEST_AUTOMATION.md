@@ -68,3 +68,7 @@ Zwei weitere Browser-Szenarien je Profil (42 Ausführungen insgesamt). Google-Ro
 ## Beta 9.8.0 – mobile Navigationswiederherstellung
 
 Run 47355633269: 37/38 Browser-Ausführungen; Heute und Verkehrsmittel in beiden Profilen, gespeicherte Navigation am Desktop bestanden. Mobil blockierte die Karte den Wiederherstellungsbutton. Banner im mobilen Viewport fixiert mit eigenem Stapelindex, Ortsliste bei Wiederherstellung geschlossen. Nachlauf inklusive neuer Routen-/Prognose-Szenarien ausstehend; reale GPS-/Offline-/Wake-Lock-Prüfung bleibt offen.
+
+## Offline und Datensicherheit – erste Backup-Szenarien
+
+B01 Export V2 mit Orte/Tage/Zuordnungen/Aktivitäten/Probierliste, Roundtrip mit absichtlich geänderten Testdaten und Löschen überholter Zuordnungen, Schutz eines Eintrags anderer Reise. Zweiter Test lehnt falsche Backup-Version, fremde Reise und ungültige Ortsreferenzen vor DB-Schreibzugriff ab. Fixture unterstützt Einzelabruf Reise sowie Upsert und not.in-Pruning. 46 vorgesehene Browser-Ausführungen; keine reale Supabase-Transaktion/RLS oder V2-Dateikompatibilität bestätigt. CI offen.

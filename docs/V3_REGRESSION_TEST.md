@@ -143,3 +143,7 @@ Nachlauf 47349948949: 30/32 Browser-Ausführungen bestanden. R03-Korrektur und D
 ### P04 / P03-M / N01-S – Reisebegleitung
 
 Run 47355633269: 37/38; Fehler bei mobiler Wiederherstellung durch Kartenüberlagerung. Banner und Ortsliste korrigiert. Routen-/Prognose-Szenarien ergänzt; vollständiger Nachlauf Beta 9.8.0 offen.
+
+### B01 – Backup-Browserautomation
+
+Export/Import-Roundtrip und Ablehnung von Version/Fremdreise/ungültigen Referenzen ergänzt. Fixtures simulieren REST-Schreibzugriffe, keine echte RLS-/Transaktionsprüfung. CI ausstehend.
