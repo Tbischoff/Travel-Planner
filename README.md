@@ -18,7 +18,7 @@ Installierbare Reise-PWA für mehrere Reisen mit gemeinsamem Supabase-Datenbesta
 - V2: `main`, Version 2.8.3, als Rückfalloption bis nach London.
 - Die konkrete V3-Version steht in `package.json`; die Cloudflare-Bereitstellung muss separat bestätigt werden.
 
-V3 importiert reisebezogene Supabase-Backups im Format 2 für dieselbe Reise. Alte V1-Backups werden nicht direkt unterstützt; V2 bleibt dafür als Rückfalloption. Ein echter V2/V3-Backup-Roundtrip und Datenbankrollen sind Teil der Restabnahme.
+V3 importiert reisebezogene Supabase-Backups im Format 2 für dieselbe Reise. Alte V1-Backups werden nicht direkt unterstützt; V2 bleibt dafür als Rückfalloption. Der V2/V3-Backup-Roundtrip und die manuelle Rollenabnahme wurden mit RC.1 erfolgreich bestätigt. Der direkte Datenbank-Rollennachtest und die Prüfung reiseübergreifender Ortsreferenzen bleiben dokumentierte Restpunkte.
 
 ## Entwicklung und Qualität
 
@@ -42,4 +42,4 @@ Browserregression siehe [Testautomatisierung](docs/V3_TEST_AUTOMATION.md). Die B
 - [Regressionstest](docs/V3_REGRESSION_TEST.md)
 - [Historische V2-Dokumentation](docs/V2_HISTORY.md)
 
-Keine Stable-Freigabe ohne bestätigte Restabnahme und ausdrückliche Freigabe. Parkplatzfunktion erst V3.1.0.
+V3.0.0: explizite Freigabe vom 04.12.2026 nach 12/12 manuellen Testblöcken und 215/215 automatisierten RC-Tests. [Abnahmeprotokoll und offene technische Restpunkte](https://github.com/Tbischoff/Travel-Planner/blob/docs/v3-post-stable-roadmap/docs/V3_RC_RESULTS.md). Parkplatzfunktion ab V3.1.0.

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0 · Dezember 2026', changes: ['Erste Stable-Freigabe nach bestandener manueller und automatisierter RC-Abnahme. Funktionsumfang von RC.1 unverändert; serverseitige Löschberechtigung separat korrigiert.'] },
   { title: 'v3.0.0-rc.1 · Dezember 2026', changes: ['Release Candidate zur abschließenden Geräte- und Datenbankabnahme. Funktionsumfang der Beta 9.9.3 unverändert; keine neuen Funktionen.'] },
   { title: 'v3.0.0-beta.9.9.3 · Dezember 2026', changes: ['V2-Funktionsabgleich: Öffnungszeitwarnungen im Tagesplan, Heute und Reiseübersicht, Ortszeit des Reiseziels für Handlungsempfehlungen.'] },
   { title: 'v3.0.0-beta.9.9.2 · Dezember 2026', changes: ['V2-Funktionsabgleich: Unterkunft in Heute mit direkter Einziel-Navigation und Sitzungswiederherstellung; aktuelle Wetterwerte am Reiseziel und Morgen-/Mittag-/Abendprognose.'] },
