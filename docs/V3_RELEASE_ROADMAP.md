@@ -41,3 +41,5 @@ Beta 9.6.6 Entwicklung: Navigation nach Neustart über Banner bewusst fortsetzen
 ## Fortschritt: Planungsautomation
 
 Beta 9.6.6 CI 47221418955 erfolgreich und Produktivbranch aktualisiert (4ec8e30). Neue Freigaberegel: vollständig grüner CI-Lauf für den exakten Commit, nicht divergierender Produktivbranch und Backup, dann direkte Übernahme; Cloudflare separat bestätigen. Erste Stufe der Planungs-Browsertests ergänzt (4 Szenarien je Desktop/Mobil), CI offen. DnD/Aktivitäten und weitere Bereiche folgen. Keine Versionsanhebung für reine QA-Änderung; App-Funktionalität unverändert.
+
+Beta 9.7.0: erste Planungs-CI 26/28; Ortsdialog-Überlagerung mobil und R03-Statuslocator korrigiert, Aktivitäts-Treffpunkt beim Editieren erhalten. DnD-Pointer und Aktivitäts-CRUD automatisiert ergänzt. 32 Browser-Ausführungen vorgesehen; Produktionsfreigabe erst bei vollständig grünem CI.

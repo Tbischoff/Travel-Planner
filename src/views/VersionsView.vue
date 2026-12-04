@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.0.0-beta.9.7.0 · Dezember 2026', changes: ['Ortsliste schließt nach dem Hinzufügen eines Ortes, damit das Popup mobil bedienbar bleibt. Bestehende Google-Treffpunkte von Aktivitäten bleiben beim Bearbeiten erhalten. Automatisierte Browserregression für Reiseplanung erweitert.'] },
   { title: 'v3.0.0-beta.9.6.6 · Dezember 2026', changes: ['Navigation nach Neustart wiederherstellen: Ziel-ID, Reisetag, Verkehrsmittel und Zustand lokal gespeichert; bewusst fortsetzen oder pausiert öffnen. Keine alten GPS- oder Live-Daten.'] },
   { title: 'v3.0.0-beta.9.6.5 · Dezember 2026', changes: ['Screen Wake Lock während aktiver Navigation, automatische Freigabe bei Pause, Ende und Hintergrund; erneute Anforderung beim Fortsetzen und Rückkehr.'] },
   { title: 'v3.0.0-beta.9.6.4 · Dezember 2026', changes: ['Heute: freie Zeit vor dem nächsten festen Termin, passende Zwischenstopps mit geschätztem Hin- und Weiterweg, Öffnungszeiten und Sicherheitsreserve. Keine Empfehlungen bei nicht abschätzbarer Route.'] },

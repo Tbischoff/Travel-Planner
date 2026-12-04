@@ -133,3 +133,7 @@ Beta 9.6.6 Entwicklung: Sitzung lokal benutzer- und reisbezogen mit stabilem Zie
 ### R03/R04/P01 – Browserautomation Stufe 1
 
 4 Szenarien je Desktop/Mobil ergänzt, siehe qa/e2e/planning.e2e.mjs. Datenbankpersistenz innerhalb der Fixture bei Ortserstellung, Bearbeitung, Besuchsstatus, Löschung und Planung wird per gespeicherten Zeilen und Reload geprüft. Kombinierte Filter und Marker-Sichtbarkeit sowie Tageswechsel geprüft. CI noch ausstehend. Echte Google Maps, Realtime, Offline, DnD und Aktivitäten nicht als bestanden gewertet.
+
+### R03/P01/P02 – Browserautomation Stufe 2
+
+CI 47349072623: 26/28; Desktop-R03 Locator mit Symbol und Mobile-R03 Overlay nach Ortsanlage korrigiert. Zwei zusätzliche Browser-Szenarien in beiden Profilen für DnD-Pointer/Reihenfolge/Ghost-Typografie sowie Aktivitäts-CRUD, Zeitvalidierung und Erhalt des Treffpunkts. Beta 9.7.0 CI und echte Touch-/Geräteprüfung ausstehend.

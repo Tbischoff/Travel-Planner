@@ -3341,6 +3341,7 @@ async function saveNewPlace() {
     addPlaceOpen.value = false
     if (added) {
       refreshMarkerAppearances()
+      mobilePlacesOpen.value = false
       openPlace(added, true)
     }
   } catch (cause) {

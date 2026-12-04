@@ -48,3 +48,7 @@ Run 47218825720 erfolgreich, beide Browserprofile und Quality-Job grün. Lockfil
 ## Beta 9.7 – Planungs-Browsertests, erste Stufe
 
 Vier zusätzliche E2E-Szenarien in planning.e2e.mjs, je Desktop/Mobil (8 Ausführungen): kombinierte Filter/Marker, Orte CRUD mit Besuchsstatus und Reload, Tageszuordnung/Zeit-Autosave mit Reload, Tageswechsel/Alle-Orte. Zustandsbehaftete REST-Fixtures mit getrennten places/trip_places/trip_days, simulierte Map/Marker; externe Anfragen blockiert, Offline-Generierung bewusst abgelehnt, keine echte Realtime-/Routing-/Clusterprüfung. CI ausstehend; DnD/Aktivitäten nächste Stufe.
+
+## Planungsautomation Stufe 2 – Beta 9.7.0
+
+Erster Lauf 47349072623: Quality grün, Browser 26/28; R03 Desktop scheiterte am exakten Buttonnamen (Symbol plus Text), Mobile an überlagerndem Orte-Panel nach Anlage. Statusprüfung auf Klasse und Text umgestellt, Panel nach erfolgreicher Anlage geschlossen. Zwei weitere Szenarien je Desktop/Mobil: Drag & Drop mit Maus-Pointer (auch im mobilen Viewport), Ghost-Typografie und gespeicherter Reihenfolge; gebuchte Aktivität mit Zeitvalidierung, Treffpunkt, Buchung, Bearbeitung, Tageswechsel und Löschung. Korrektur: bestehende Google-Treffpunktdaten bleiben beim Öffnen einer Aktivität zur Bearbeitung erhalten. Insgesamt 32 geplante Browser-Ausführungen, neuer CI-Lauf ausstehend; echte Touch-Gesten, Realtime, Kartenrouting und Geräteprüfung weiterhin offen.
