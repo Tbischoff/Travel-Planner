@@ -45,3 +45,5 @@ Beta 9.6.6 CI 47221418955 erfolgreich und Produktivbranch aktualisiert (4ec8e30)
 Beta 9.7.0: erste Planungs-CI 26/28; Ortsdialog-Überlagerung mobil und R03-Statuslocator korrigiert, Aktivitäts-Treffpunkt beim Editieren erhalten. DnD-Pointer und Aktivitäts-CRUD automatisiert ergänzt. 32 Browser-Ausführungen vorgesehen; Produktionsfreigabe erst bei vollständig grünem CI.
 
 Erste Reisebegleitungstests (P04, P03-M, N01-S) ergänzt, 38 Browser-Ausführungen vorgesehen. CI offen, keine neue App-Version für reine QA-Änderung. Der vorherige Beta-9.7.0-Commit e24698f bleibt der separate Freigabekandidat, solange sein CI geprüft wird.
+
+Reisebegleitung Stufe 2: deterministische Routenmetriken und Prognose/Reserve/fehlende Wegzeit in Browserprüfungen ergänzt, 42 geplante Ausführungen. Keine echte Live-Verbindung geprüft; App-Version für reine QA unverändert. CI ausstehend.

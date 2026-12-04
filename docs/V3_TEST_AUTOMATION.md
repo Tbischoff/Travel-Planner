@@ -60,3 +60,7 @@ Run 47349948949: Quality grün, Browser 30/32. Alle bisherigen Planungs-, Filter
 ## Reisebegleitung – erste Browser-Szenarien
 
 Drei weitere isolierte Szenarien in planning.e2e.mjs (je Desktop/Mobil): P04 Heute-Fortschritt und nächste Empfehlung nach Besuch/Reload, P03-M Verkehrsmittel je Zielstopp inkl. korrekter Place-ID und Reset/Reload, N01-S Wiederherstellung einer gespeicherten Sitzung bewusst pausiert mit Ziel/Modus und Löschung bei Beenden. Insgesamt 38 vorgesehene Browser-Ausführungen. Keine echte GPS-/Routen-/Wake-Lock- oder Netzprüfung. CI ausstehend; Vorgängercommit bleibt unabhängig freigabefähig, falls dessen CI grün ist.
+
+## Reisebegleitung – Routenmetriken und Prognose
+
+Zwei weitere Browser-Szenarien je Profil (42 Ausführungen insgesamt). Google-Routes-Fixture liefert nur auf explizite Aktivierung feste Testwerte (Fuß 20, ÖPNV 12, Auto 5 Minuten); keine realen Fahrplandaten oder Geometrieprüfung. Der Test prüft Konflikt -5 Min., knappe Reserve 3 Min., machbar 10 Min., veränderte Sicherheitsreserve und Anzeige in Heute. Zusätzlich fehlende Wegzeit darf nicht als machbar erscheinen. CI ausstehend.

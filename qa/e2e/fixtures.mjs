@@ -102,7 +102,22 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
       async importLibrary(name) {
         if (name === 'marker') return { AdvancedMarkerElement }
         if (name === 'places') return { Place, PlaceAutocompleteElement }
-        if (name === 'routes') return { Route: { async computeRoutes() { return { routes: [] } } } }
+        if (name === 'routes') return { Route: {
+        async computeRoutes(request) {
+          // Explicit deterministic scenario, enabled only by route tests.
+          const durations = window.__qaRouteDurations
+          if (!durations) return { routes: [] }
+          const minutes = durations[request.travelMode]
+          if (!Number.isFinite(minutes)) return { routes: [] }
+          return { routes: [{
+            path: [request.origin, request.destination],
+            distanceMeters: request.travelMode === 'WALKING' ? 1200 : 1800,
+            durationMillis: minutes * 60000,
+            legs: [],
+            createPolylines() { return [{ setMap() {} }] },
+          }] }
+        },
+      } }
         return {}
       },
     } }
