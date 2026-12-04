@@ -84,3 +84,5 @@ Beta 9.9.0 Run 47414483224: 52/52 grün. Beta 9.9.1 ergänzt drei Szenarien je P
 Beta 9.9.2: P05 aktuelle Wetterwerte und Tagesperioden, N01-H Einzelziel Hotel mit simuliertem GPS und pausierter Sitzungswiederherstellung; 62 geplante Browser-Ausführungen. CI offen.
 
 Beta 9.9.3: geplante Öffnungszeiten (5 Unit-Fälle, Browser P04 in zwei Profilen), Warnhinweise in Plan/Heute/Übersicht, Ortszeit für Empfehlungen. 64 geplante Browser-Ausführungen, CI offen.
+
+Beta 9.9.2 CI 47418400609: 60/62; Hotelnavigation in beiden Profilen beim Start nicht sichtbar. Ursache aus Codeanalyse: Watcher übernimmt beim Wechsel auf die separate Hotel-Stoppfolge noch die vorherige Tagesstopp-ID. Hotelzweig korrigiert, Google-Maps-Fixture um Kamera-/Zentrierfunktionen für aktive GPS-Navigation ergänzt. Nachlauf gemeinsam mit Beta 9.9.3 offen.

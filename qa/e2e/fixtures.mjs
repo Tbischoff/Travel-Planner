@@ -59,6 +59,17 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
       panBy() {}
       setZoom(zoom) { this.zoom = zoom }
       getZoom() { return this.zoom }
+      setCenter(center) { this.center = center }
+      getCenter() { return this.center }
+      setHeading(heading) { this.heading = heading }
+      getHeading() { return this.heading || 0 }
+      setTilt(tilt) { this.tilt = tilt }
+      moveCamera(options) {
+        if (options.center) this.setCenter(options.center)
+        if (options.zoom !== undefined) this.setZoom(options.zoom)
+        if (options.heading !== undefined) this.setHeading(options.heading)
+        if (options.tilt !== undefined) this.setTilt(options.tilt)
+      }
     }
     class AdvancedMarkerElement {
       constructor(options) { this.content = options.content; this.position = options.position; this.title = options.title; this.map = options.map }

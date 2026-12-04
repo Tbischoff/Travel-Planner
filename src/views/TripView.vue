@@ -3273,6 +3273,12 @@ watch(selectedDay, () => {
 // Retain the current target by ID when Realtime or drag/drop changes the order.
 watch(navigationStops, (next, previous) => {
   if (restoringNavigation.value || navigationState.value === 'idle') return
+  // The initial switch from the day agenda to an explicit hotel is intentional.
+  // Keep the hotel as a single target, but stop if it is removed or no longer valid.
+  if (navigationHotelId.value) {
+    if (next.length !== 1 || next[0]?.id !== 'place:' + navigationHotelId.value) stopDayNavigationV3()
+    return
+  }
   const id = previous[navigationTargetIndex.value]?.id
   if (!id) { stopDayNavigationV3(); return }
   const index = next.findIndex(stop => stop.id === id)
