@@ -88,3 +88,5 @@ Beta 9.9.3: geplante Öffnungszeiten (5 Unit-Fälle, Browser P04 in zwei Profile
 Beta 9.9.2 CI 47418400609: 60/62; Hotelnavigation in beiden Profilen beim Start nicht sichtbar. Ursache aus Codeanalyse: Watcher übernimmt beim Wechsel auf die separate Hotel-Stoppfolge noch die vorherige Tagesstopp-ID. Hotelzweig korrigiert, Google-Maps-Fixture um Kamera-/Zentrierfunktionen für aktive GPS-Navigation ergänzt. Nachlauf gemeinsam mit Beta 9.9.3 offen.
 
 Beta 9.9.3 Quality Run 47419310876: 144 Vitest-Tests (24 Dateien) und 7 Python-Wartungstests grün; Browser-Lauf zum Zeitpunkt der Dokumentation noch ausstehend. Reale Restabnahme gebündelt in V3_RC_ACCEPTANCE.md.
+
+Beta 9.9.3 Run 47419310876: 215/215 automatisierte Ausführungen (64 Browser, 144 Vitest, 7 Python). RC.1 ohne funktionale Änderungen, eigener CI-Lauf offen. QA-Lockfile weiterhin nicht eingecheckt (lokaler npm-Registry-Zugriff EAI_AGAIN); exakter Playwright-Pin und CI-Artefakt bleiben.

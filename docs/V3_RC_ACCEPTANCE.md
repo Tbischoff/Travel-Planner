@@ -1,6 +1,6 @@
 # V3.0.0-rc.1 – kompakte Restabnahme
 
-Status: vorbereitet, noch keine RC-Freigabe. Nur Testreisen/Testkonten benutzen, keine produktiven Reise-Backups importieren und keine realen Reisepakete löschen. Smartphone mit installierter PWA und Desktop verwenden. Version, Gerät, Datum und Ergebnis pro Block erfassen: bestanden / fehlgeschlagen / nicht geprüft. Bei Fehler Screenshot und Reproduktionsschritte. Frühere Detailtests bleiben als Nachweise erhalten; diese Liste konzentriert sich auf nicht realistisch simulierte Funktionen.
+Status: RC.1 auf Entwicklungsbranch vorbereitet; eigener CI-Lauf und Cloudflare-Preview müssen bestätigt werden. Nur Testreisen/Testkonten benutzen, keine produktiven Reise-Backups importieren und keine realen Reisepakete löschen. Smartphone mit installierter PWA und Desktop verwenden. Version, Gerät, Datum und Ergebnis pro Block erfassen: bestanden / fehlgeschlagen / nicht geprüft. Bei Fehler Screenshot und Reproduktionsschritte. Frühere Detailtests bleiben als Nachweise erhalten; diese Liste konzentriert sich auf nicht realistisch simulierte Funktionen.
 
 | ID | Prüfschritt | Soll-Ergebnis |
 |---|---|---|
