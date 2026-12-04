@@ -64,3 +64,7 @@ Drei weitere isolierte Szenarien in planning.e2e.mjs (je Desktop/Mobil): P04 Heu
 ## Reisebegleitung – Routenmetriken und Prognose
 
 Zwei weitere Browser-Szenarien je Profil (42 Ausführungen insgesamt). Google-Routes-Fixture liefert nur auf explizite Aktivierung feste Testwerte (Fuß 20, ÖPNV 12, Auto 5 Minuten); keine realen Fahrplandaten oder Geometrieprüfung. Der Test prüft Konflikt -5 Min., knappe Reserve 3 Min., machbar 10 Min., veränderte Sicherheitsreserve und Anzeige in Heute. Zusätzlich fehlende Wegzeit darf nicht als machbar erscheinen. CI ausstehend.
+
+## Beta 9.8.0 – mobile Navigationswiederherstellung
+
+Run 47355633269: 37/38 Browser-Ausführungen; Heute und Verkehrsmittel in beiden Profilen, gespeicherte Navigation am Desktop bestanden. Mobil blockierte die Karte den Wiederherstellungsbutton. Banner im mobilen Viewport fixiert mit eigenem Stapelindex, Ortsliste bei Wiederherstellung geschlossen. Nachlauf inklusive neuer Routen-/Prognose-Szenarien ausstehend; reale GPS-/Offline-/Wake-Lock-Prüfung bleibt offen.

@@ -3084,6 +3084,7 @@ async function restoreSavedNavigation(resume: boolean) {
     navigationArrived.value = false
     navigationArrivalSamples = 0
     navigationState.value = 'paused'
+    mobilePlacesOpen.value = false
     navigationMessage.value = 'Gespeicherte Navigation wiederhergestellt.'
     savedNavigation.value = null
     if (resume && startNavigationTracking(true)) {
@@ -4315,9 +4316,8 @@ onUnmounted(() => {
     </p>
     <section
       v-if="savedNavigation"
-      class="today-navigation-v3"
+      class="today-navigation-v3 saved-navigation-banner"
       aria-label="Gespeicherte Navigation"
-      style="margin:8px 12px"
     >
       <strong>🧭 Gespeicherte Navigation</strong>
       <p>{{ savedNavigationTargetName }} · {{ savedNavigation.day.split('-').reverse().join('.') }} · zuvor {{ savedNavigation.state === 'active' ? 'aktiv' : 'pausiert' }}</p>
@@ -6470,6 +6470,10 @@ onUnmounted(() => {
 <style scoped>
 .today-navigation-v3 { display:grid; gap:8px; margin:10px 0; padding:12px; border:1px solid #b9d3cc; border-radius:12px; background:#f5faf8; }
 .today-navigation-v3 p { margin:0; font-size:.87rem; }
+.saved-navigation-banner { position:relative; z-index:30; margin:8px auto; max-width:1376px; box-sizing:border-box; }
+@media (max-width:760px) {
+  .saved-navigation-banner { position:fixed; top:max(12px,env(safe-area-inset-top)); left:12px; right:12px; margin:0; max-height:calc(100dvh - 92px); overflow:auto; box-shadow:0 6px 24px #0003; }
+}
 .today-navigation-v3__actions { display:flex; gap:7px; flex-wrap:wrap; }
 .today-navigation-v3__actions button { padding:9px 11px; border:1px solid #b9d3cc; border-radius:8px; background:white; font:inherit; cursor:pointer; }
 .today-navigation-v3__actions button:disabled { opacity:.5; cursor:not-allowed; }

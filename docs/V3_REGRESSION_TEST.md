@@ -139,3 +139,7 @@ Beta 9.6.6 Entwicklung: Sitzung lokal benutzer- und reisbezogen mit stabilem Zie
 CI 47349072623: 26/28; Desktop-R03 Locator mit Symbol und Mobile-R03 Overlay nach Ortsanlage korrigiert. Zwei zusätzliche Browser-Szenarien in beiden Profilen für DnD-Pointer/Reihenfolge/Ghost-Typografie sowie Aktivitäts-CRUD, Zeitvalidierung und Erhalt des Treffpunkts. Beta 9.7.0 CI und echte Touch-/Geräteprüfung ausstehend.
 
 Nachlauf 47349948949: 30/32 Browser-Ausführungen bestanden. R03-Korrektur und DnD in beiden Profilen bestätigt; P02 beim Locator des Google-Mock-Buttons fehlgeschlagen. Test-ID/ARIA-Name ergänzt, Nachlauf offen.
+
+### P04 / P03-M / N01-S – Reisebegleitung
+
+Run 47355633269: 37/38; Fehler bei mobiler Wiederherstellung durch Kartenüberlagerung. Banner und Ortsliste korrigiert. Routen-/Prognose-Szenarien ergänzt; vollständiger Nachlauf Beta 9.8.0 offen.
