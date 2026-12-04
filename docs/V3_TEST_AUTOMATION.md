@@ -82,3 +82,5 @@ Run 47357049635: Quality grün, Browser 46/48; ungültige Backups und Offline-Da
 Beta 9.9.0 Run 47414483224: 52/52 grün. Beta 9.9.1 ergänzt drei Szenarien je Profil (58 geplant): simuliertes Tages-/Stundenwetter mit Offline-Datenmodus, Reiseübersicht/Tageswechsel, gezielte lokale Löschung/Pause/erneute Vorbereitung. Keine tatsächliche Wetter-API, Flugmodus, PMTiles- oder RLS-Prüfung. CI offen.
 
 Beta 9.9.2: P05 aktuelle Wetterwerte und Tagesperioden, N01-H Einzelziel Hotel mit simuliertem GPS und pausierter Sitzungswiederherstellung; 62 geplante Browser-Ausführungen. CI offen.
+
+Beta 9.9.3: geplante Öffnungszeiten (5 Unit-Fälle, Browser P04 in zwei Profilen), Warnhinweise in Plan/Heute/Übersicht, Ortszeit für Empfehlungen. 64 geplante Browser-Ausführungen, CI offen.

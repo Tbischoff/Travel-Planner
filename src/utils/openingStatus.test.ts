@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openingDetail, openingStatus } from './openingStatus'
+import { openingDetail, openingStatus, plannedOpeningCheck } from './openingStatus'
 
 const daily = 'Täglich 09:00-18:00'
 const monday = '2027-01-04'
@@ -35,5 +35,25 @@ describe('P04: opening hours', () => {
     const hours = 'Täglich 18:00-02:00'
     expect(openingStatus(hours, 'London', monday, '01:59')).toBe('open')
     expect(openingStatus(hours, 'London', monday, '02:00')).toBe('closed')
+  })
+})
+
+describe('planned visits', () => {
+  it('warns about a start before opening even if opening soon', () => {
+    expect(plannedOpeningCheck(daily,monday,'08:30').kind).toBe('warning')
+  })
+  it('warns if the scheduled visit extends beyond closing', () => {
+    expect(plannedOpeningCheck(daily,monday,'16:00','18:15').label).toContain('endet nach Schließung um 18:00')
+  })
+  it('warns within one hour of closing', () => {
+    expect(plannedOpeningCheck(daily,monday,'17:00','17:30').kind).toBe('warning')
+  })
+  it('checks a normal visit and exact closing boundary', () => {
+    expect(plannedOpeningCheck(daily,monday,'10:00','18:00').kind).toBe('open')
+  })
+  it('keeps unspecified, unparseable or overnight visit end unknown', () => {
+    expect(plannedOpeningCheck(daily,monday,null).kind).toBe('unknown')
+    expect(plannedOpeningCheck(null,monday,'10:00').kind).toBe('unknown')
+    expect(plannedOpeningCheck(daily,monday,'17:00','01:00').kind).toBe('unknown')
   })
 })

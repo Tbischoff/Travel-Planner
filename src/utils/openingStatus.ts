@@ -8,7 +8,7 @@ const weekdayIndex: Record<string, number> = {
   thursday: 4, donnerstag: 4, do: 4, friday: 5, freitag: 5, fr: 5,
   saturday: 6, samstag: 6, sa: 6,
 }
-function destinationTimeZone(destination: string | null | undefined): string | null {
+export function destinationTimeZone(destination: string | null | undefined): string | null {
   const city = (destination || '').toLocaleLowerCase()
   if (/budapest|ungarn|hungary/.test(city)) return 'Europe/Budapest'
   if (/london|united kingdom|vereinigtes königreich|großbritannien|england/.test(city)) return 'Europe/London'
@@ -202,4 +202,21 @@ export function openingMinutesAvailable(hours: string | null, date: string, time
     ...(schedule.get((clock.weekday + 6) % 7) || []).filter(([start, end]) => end <= start).map(([start, end]) => [start - 1440, end]),
   ]
   return Math.max(0, ...intervals.filter(([start, end]) => clock.minutes >= start && clock.minutes < end).map(([, end]) => end - clock.minutes))
+}
+
+// Evaluate planned visits without replacing an absent start time with the device clock.
+export function plannedOpeningCheck(hours: string | null, date: string, start?: string | null, end?: string | null): { kind: 'open' | 'warning' | 'unknown'; label: string } {
+  const unknown = { kind: 'unknown', label: 'Öffnungszeiten nicht vollständig prüfbar' } as const
+  if (!start) return unknown
+  const clock = plannedClock(date,start)
+  const remaining = openingMinutesAvailable(hours,date,start)
+  if (!clock || remaining === null) return unknown
+  if (!remaining) return { kind: 'warning', label: 'Geplanter Beginn außerhalb der Öffnungszeit' }
+  const finish = end ? plannedClock(date,end) : null
+  if (end && (!finish || finish.minutes < clock.minutes)) return unknown
+  const closing = (clock.minutes + remaining) % 1440
+  const closeText = String(Math.floor(closing / 60)).padStart(2,'0') + ':' + String(closing % 60).padStart(2,'0')
+  if (finish && finish.minutes - clock.minutes > remaining) return { kind: 'warning', label: 'Geplanter Aufenthalt endet nach Schließung um ' + closeText + ' Uhr' }
+  if (remaining <= 60) return { kind: 'warning', label: 'Schließt bereits um ' + closeText + ' Uhr' }
+  return { kind: 'open', label: 'Zum geplanten Beginn geöffnet' }
 }

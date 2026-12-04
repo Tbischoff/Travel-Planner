@@ -8,7 +8,7 @@ import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIn
 import TransitBoard from '../components/TransitBoard.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { openingStatus, openingDetail } from '../utils/openingStatus'
+import { openingStatus, openingDetail, plannedOpeningCheck, destinationTimeZone } from '../utils/openingStatus'
 import { cacheOfflineMapGlyphs } from '../utils/offlineMapGlyphs'
 import { coversMap, chooseMapJobs, type MapCoverage, type OfflineMapJob } from '../utils/offlineMapReuse'
 import { cachedCrestUrl, lookupCrest, prepareCrest, readCrest, removeCrest } from '../utils/destinationCrest'
@@ -735,7 +735,7 @@ async function deleteTryItem() {
   await loadTryItems()
 }
 
-type WeatherForecast = { current?: { time?: string; temperature_2m?: number; apparent_temperature?: number; weather_code?: number; wind_speed_10m?: number }; hourly?: { time?: string[]; temperature_2m?: number[]; apparent_temperature?: number[]; precipitation_probability?: number[]; weather_code?: number[]; wind_speed_10m?: number[] }; daily?: { time?: string[]; weather_code?: number[]; temperature_2m_max?: number[]; temperature_2m_min?: number[]; precipitation_probability_max?: number[] } }
+type WeatherForecast = { timezone?: string; current?: { time?: string; temperature_2m?: number; apparent_temperature?: number; weather_code?: number; wind_speed_10m?: number }; hourly?: { time?: string[]; temperature_2m?: number[]; apparent_temperature?: number[]; precipitation_probability?: number[]; weather_code?: number[]; wind_speed_10m?: number[] }; daily?: { time?: string[]; weather_code?: number[]; temperature_2m_max?: number[]; temperature_2m_min?: number[]; precipitation_probability_max?: number[] } }
 const weatherForecast = ref<WeatherForecast | null>(null)
 const weatherLoading = ref(false)
 const weatherError = ref('')
@@ -1059,7 +1059,7 @@ const tripOverview = computed(() => {
     const saved = currentOfflineRoute(day.day_date,'auto')
     const keys = savedRouteKeys(day.day_date)
     let status: 'ok' | 'tight' | 'conflict' | 'unknown' = 'unknown'
-    let checked = 0, tight = false, conflict = false
+    let checked = 0, tight = ps.some(p => plannedOpeningCheck(p.opening_hours,day.day_date,p.start_time,p.end_time).kind === 'warning'), conflict = false
     for (let i=1;i<stops.length;i++) {
       const from = stops[i-1]!, to = stops[i]!
       const end = minutes(from.end), start = minutes(to.start)
@@ -1074,7 +1074,8 @@ const tripOverview = computed(() => {
       else if (buffer < todaySafetyMinutes.value) tight = true
     }
     if (conflict) status = 'conflict'
-    else if (stops.length > 1 && checked === stops.length-1) status = tight ? 'tight' : 'ok'
+    else if (tight) status = 'tight'
+    else if (stops.length > 1 && checked === stops.length-1) status = 'ok'
     const wi = daily?.time?.indexOf(day.day_date) ?? -1
     return { date: day.day_date, places: ps.length, activities: acts.length, visited: ps.filter(p => p.visited).length, status, weather: wi >= 0 ? weatherIcon(daily?.weather_code?.[wi])+' '+(daily?.temperature_2m_max?.[wi] ?? '–')+' °C' : '–' }
   })
@@ -1089,9 +1090,9 @@ const todayPreview = computed(() => { void openingClockTick.value; return select
 const todayRecommendation = computed(() => {
   void openingClockTick.value
   const stops = dayStops.value
-  const now = new Date()
-  const minutes = now.getHours() * 60 + now.getMinutes()
-  const parse = (value: string | null) => value && /^\\d{1,2}:\\d{2}/.test(value) ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null
+  const [hours, mins] = transitClock(new Date()).split(':').map(Number)
+  const minutes = (hours ?? 0) * 60 + (mins ?? 0)
+  const parse = (value: string | null) => { const match = value?.match(/^(\d{1,2}):(\d{2})/); return match ? Number(match[1]) * 60 + Number(match[2]) : null }
   const candidates = stops.filter(stop => {
     if (stop.place) return !stop.place.visited
     if (todayPreview.value) return true
@@ -1140,7 +1141,8 @@ const todayAdvice = computed(() => {
   const forecast = todayScheduleForecast.value
   const late = dayStops.value.find(item => (forecast[item.id]?.deltaMinutes ?? 0) > 2 && !item.place?.visited)
   if (late) return 'Planprognose: ' + late.name + ' voraussichtlich ' + forecast[late.id].deltaMinutes + ' Min. später. Aufenthaltsdauer oder Reihenfolge im Tagesplan prüfen.'
-  if (todayOpeningLabel.value.startsWith('Geschlossen') || todayOpeningLabel.value === 'Heute geschlossen') return 'Öffnungszeiten prüfen oder einen geöffneten Ort unter „In der Nähe“ auswählen.'
+  if (stop.place && plannedOpeningCheck(stop.place.opening_hours, selectedDay.value, stop.start_time, stop.end_time).kind === 'warning') return 'Geplante Besuchszeit prüfen: ' + plannedOpeningCheck(stop.place.opening_hours, selectedDay.value, stop.start_time, stop.end_time).label + '.'
+  if (todayOpeningLabel.value.startsWith('Geschlossen') || todayOpeningLabel.value === 'Heute geschlossen' || todayOpeningLabel.value.startsWith('Öffnet um')) return 'Öffnungszeiten prüfen oder einen geöffneten Ort unter „In der Nähe“ auswählen.'
   return ''
 })
 const todayProgressPercent = computed(() => {
@@ -1558,6 +1560,13 @@ const todayLegBuffers = computed<Record<number, DayLegBuffer>>(() => {
   }
   return result
 })
+function stopOpeningCheck(stop: DayStop) {
+  return stop.place ? plannedOpeningCheck(stop.place.opening_hours,selectedDay.value,stop.start_time,stop.end_time) : null
+}
+const plannedOpeningWarnings = computed(() => dayStops.value.flatMap(stop => {
+  const check = stopOpeningCheck(stop)
+  return check?.kind === 'warning' && (activeTab.value !== 'today' || !stop.place?.visited) ? [{ id: stop.id, name: stop.name, label: check.label }] : []
+}))
 const todayFeasibility = computed(() => {
   let checked = 0
   let unknown = 0
@@ -1587,10 +1596,11 @@ const todayFeasibility = computed(() => {
     return end !== null && start !== null && end > start
   }).length
   const count = Math.max(0, activeRouteStops.value.length - 1)
-  const status = conflicts || overlaps ? 'conflict' : unknown || !checked ? 'unknown' : reserveShortfalls ? 'tight' : 'ok'
+  const openingWarnings = plannedOpeningWarnings.value.length
+  const status = conflicts || overlaps ? 'conflict' : openingWarnings ? 'tight' : unknown || !checked ? 'unknown' : reserveShortfalls ? 'tight' : 'ok'
   return {
     status,
-    headline: conflicts || overlaps ? Math.max(conflicts, overlaps) + ' zeitliche Konflikte erkannt' : !count ? 'Mindestens zwei Stopps erforderlich' : status === 'ok' ? 'Alle geprüften Übergänge mit Sicherheitspuffer machbar' : status === 'tight' ? reserveShortfalls + ' Übergänge mit zu wenig Reserve' : 'Tagesplan nicht vollständig prüfbar',
+    headline: conflicts || overlaps ? Math.max(conflicts, overlaps) + ' zeitliche Konflikte erkannt' : openingWarnings ? (openingWarnings === 1 ? '1 Hinweis zu Öffnungszeiten' : openingWarnings + ' Hinweise zu Öffnungszeiten') : !count ? 'Mindestens zwei Stopps erforderlich' : status === 'ok' ? 'Alle geprüften Übergänge mit Sicherheitspuffer machbar' : status === 'tight' ? reserveShortfalls + ' Übergänge mit zu wenig Reserve' : 'Tagesplan nicht vollständig prüfbar',
     detail: checked + ' von ' + count + ' Übergängen geprüft' + (unknown ? ' · ' + unknown + ' ohne ausreichende Zeitangaben' : ''),
     minimumBuffer,
     reserveShortfalls,
@@ -1641,10 +1651,12 @@ function plannedTransitTime(clock: string | null | undefined): Date | null {
   return delta >= -7 * 86400000 && delta <= 100 * 86400000 ? value : null
 }
 function transitTimeZone(): string | undefined {
+  const zone = weatherForecast.value?.timezone
+  if (zone) try { new Intl.DateTimeFormat('de-DE',{ timeZone: zone }); return zone } catch { /* use destination fallback */ }
   const country=destinationCountry.value.trim().toUpperCase()
   if (['GB','UK'].includes(country)) return 'Europe/London'
   if (country==='DE') return 'Europe/Berlin'
-  return undefined
+  return destinationTimeZone(trips.currentTrip?.destination) || undefined
 }
 function tripWallTime(day:string,clock:string): Date {
   const [year,month,date]=day.split('-').map(Number)
@@ -5013,7 +5025,11 @@ onUnmounted(() => {
                 >
                   <strong>{{ item.kind === 'conflict' ? '⚠️ Konflikt' : item.kind === 'tight' ? '◷ Knapp' : 'ℹ️ Noch ungeprüft' }}: {{ item.title }}</strong><span>{{ item.explanation }}</span><small>{{ item.suggestion }}</small>
                 </div>
-              </div><button
+              </div>
+              <div v-for="warning in plannedOpeningWarnings" :key="warning.id" class="today-day-check__item today-day-check__item--tight">
+                <strong>🕒 {{ warning.name }}</strong><span>{{ warning.label }}</span>
+              </div>
+              <button
                 type="button"
                 @click="openTodayPlan"
               >
@@ -5127,7 +5143,7 @@ onUnmounted(() => {
                   class="day-plan-stop__place"
                   @click="stop.activity ? focusActivity(stop.activity) : (stop.place && focusDayPlace(stop.place)); mobilePlacesOpen = false"
                 >
-                  <span>{{ index + 1 }}.</span><span>{{ stop.kind === "activity" ? "🎟️ " : "" }}{{ stop.name }}<small v-if="stop.start_time || stop.end_time">{{ stop.start_time || "–" }} – {{ stop.end_time || "–" }}</small><small
+                  <span>{{ index + 1 }}.</span><span>{{ stop.kind === "activity" ? "🎟️ " : "" }}{{ stop.name }}<small v-if="stop.start_time || stop.end_time">{{ stop.start_time || "–" }} – {{ stop.end_time || "–" }}</small><small v-if="stopOpeningCheck(stop)" :class="['planned-opening', 'planned-opening--' + stopOpeningCheck(stop)?.kind]">🕒 {{ stopOpeningCheck(stop)?.label }}</small><small
                     v-if="stopWeather(stop)"
                     class="stop-weather"
                   >{{ stopWeather(stop)?.icon }} {{ stopWeather(stop)?.temp ?? '–' }} °C · Regen {{ stopWeather(stop)?.rain ?? '–' }} % <span class="stop-weather__detail">· gefühlt {{ stopWeather(stop)?.feels ?? '–' }} °C · Wind {{ stopWeather(stop)?.wind ?? '–' }} km/h</span></small></span>
@@ -5332,6 +5348,9 @@ onUnmounted(() => {
             >
               <strong>⏱ Tagesprognose · {{ todayFeasibility.headline }}</strong>
               <span>{{ todayFeasibility.detail }}</span>
+              <div v-for="warning in plannedOpeningWarnings" :key="warning.id" class="today-day-check__item today-day-check__item--tight">
+                <strong>🕒 {{ warning.name }}</strong><span>{{ warning.label }}</span>
+              </div>
               <label class="today-feasibility__reserve">Sicherheitsreserve je Übergang <select
                 v-model.number="todaySafetyMinutes"
                 aria-label="Sicherheitsreserve pro Übergang"
@@ -7038,3 +7057,5 @@ onUnmounted(() => {
 <style scoped>
 .weather-current{border-bottom:1px solid #dce5e1;padding-bottom:8px;margin-bottom:8px}.weather-current p{margin:4px 0}.weather-periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:8px}.weather-periods>div{display:grid;gap:4px;background:#f4f7f6;border-radius:8px;padding:7px;min-width:0;font-size:.75rem}.weather-periods small{font-size:.7rem;overflow-wrap:anywhere}.today-hotel-row{display:flex;align-items:center;gap:8px}.today-hotel-row>.today-nearby__item{flex:1;min-width:0}.today-hotel-row>button:last-child{flex-shrink:0}
 </style>
+
+<style scoped>.planned-opening{display:block;font-size:.74rem;color:#596d65}.planned-opening--warning{color:#985c0d;font-weight:600}.planned-opening--open{color:#2f625d}</style>
