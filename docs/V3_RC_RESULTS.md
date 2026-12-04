@@ -75,3 +75,36 @@ Nutzerrückmeldung für V3.0.0-rc.1: 13/13 bestanden, keine Anmerkungen.
 - [x] Keine doppelten oder verschwundenen Orte und Kartenmarker
 
 RC03 abgeschlossen. 38/38 manuell bestätigte Einzelprüfungen, 3/12 manuelle Checklisten abgeschlossen. RC04–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
+
+## RC04 – Routenberechnung und Tagesprognose (04.12.2026)
+
+Nutzerrückmeldung für V3.0.0-rc.1: 19/19 bestanden, keine Anmerkungen.
+
+### Routenberechnung
+- [x] Fußroute wird korrekt berechnet und dargestellt
+- [x] ÖPNV-Route zeigt plausible Verbindungen und Fahrzeiten
+- [x] Kombimodus wählt sinnvolle Verkehrsmittel
+- [x] Individuelles Verkehrsmittel Auto für einen Abschnitt funktioniert
+- [x] Entfernungen und Fahrzeiten sind plausibel
+- [x] Änderung eines Verkehrsmittels aktualisiert den betroffenen Abschnitt
+
+### Tagesprognose
+- [x] Zeitpuffer zwischen Stopps wird plausibel berechnet
+- [x] Zu knapp geplante Übergänge werden erkannt
+- [x] Zeitliche Überschneidungen werden erkannt
+- [x] Änderung der Sicherheitsreserve aktualisiert die Bewertung
+- [x] Feste Aktivitäten werden berücksichtigt
+
+### Öffnungszeiten und Reiseübersicht
+- [x] Besuch innerhalb der Öffnungszeiten wird korrekt bewertet
+- [x] Besuch außerhalb der Öffnungszeiten erzeugt einen Warnhinweis
+- [x] Geplantes Besuchsende nach Schließung erzeugt einen Warnhinweis
+- [x] Machbarkeitsstatus in der Reiseübersicht wird korrekt aktualisiert
+
+### Heute und Handlungsempfehlungen
+- [x] Nächster Programmpunkt wird sinnvoll angezeigt
+- [x] Tagesprognose stimmt mit der Planung überein
+- [x] Bereits besuchte Orte werden bei Empfehlungen übersprungen
+- [x] Tagesroute lässt sich korrekt anzeigen
+
+RC04 abgeschlossen. 57/57 manuell bestätigte Einzelprüfungen, 4/12 manuelle Checklisten abgeschlossen. RC05–RC12 offen; separate serverseitige RLS-Prüfung aus RC02 weiterhin offen. Getesteter RC-Commit unverändert.
