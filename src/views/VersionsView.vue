@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
-  { title: 'v3.1.0-beta.1 · Dezember 2026', changes: ['Parkplatz am aktuellen GPS-Standort speichern, als zusätzlichen Reisetagesstopp verwalten und als separaten P-Marker online/offline anzeigen. Erste Entwicklungsstufe; neue Speicherung online.'] },
+  { title: 'v3.1.0 · Dezember 2026', changes: ['Parkplatz am aktuellen GPS-Standort speichern, als zusätzlichen Reisetagesstopp verwalten und als separaten P-Marker online/offline anzeigen; neue Speicherung online.', 'In meiner Nähe dauerhaft in Heute: alle gespeicherten Orte im Umkreis von 5 km unabhängig von Tagesplanung, Kategorie oder Besuchsstatus, nach Entfernung sortiert; Standort aktualisieren und Ort auf Karte öffnen.'] },
   { title: 'v3.0.0 · Dezember 2026', changes: ['Erste Stable-Freigabe nach bestandener manueller und automatisierter RC-Abnahme. Funktionsumfang von RC.1 unverändert; serverseitige Löschberechtigung separat korrigiert.'] },
   { title: 'v3.0.0-rc.1 · Dezember 2026', changes: ['Release Candidate zur abschließenden Geräte- und Datenbankabnahme. Funktionsumfang der Beta 9.9.3 unverändert; keine neuen Funktionen.'] },
   { title: 'v3.0.0-beta.9.9.3 · Dezember 2026', changes: ['V2-Funktionsabgleich: Öffnungszeitwarnungen im Tagesplan, Heute und Reiseübersicht, Ortszeit des Reiseziels für Handlungsempfehlungen.'] },
