@@ -1163,10 +1163,10 @@ type NearbySuggestion = { place: TripPlace; distanceKm: number; status: string; 
 const nearbySuggestions = computed<NearbySuggestion[]>(() => {
   void openingClockTick.value
   const origin = userLocation.value
-  if (!origin || !todayIsTripDay.value || todayPreview.value) return []
+  if (!origin) return []
   const radius = Math.PI / 180
   return places.value
-    .filter(place => !place.visited && !isSeparatePlaceMarker(place.category) && (!place.planned_day || place.planned_day === selectedDay.value) && place.latitude != null && place.longitude != null)
+    .filter(place => place.latitude != null && place.longitude != null && Number.isFinite(Number(place.latitude)) && Number.isFinite(Number(place.longitude)) && Math.abs(Number(place.latitude)) <= 90 && Math.abs(Number(place.longitude)) <= 180)
     .map(place => {
       const latitude = Number(place.latitude) * radius
       const longitude = Number(place.longitude) * radius
@@ -1174,12 +1174,11 @@ const nearbySuggestions = computed<NearbySuggestion[]>(() => {
       const deltaLng = longitude - origin.lng * radius
       const a = Math.sin(deltaLat / 2) ** 2 + Math.cos(origin.lat * radius) * Math.cos(latitude) * Math.sin(deltaLng / 2) ** 2
       const distanceKm = 12742 * Math.asin(Math.min(1, Math.sqrt(a)))
-      const detail = openingDetail(place.opening_hours, trips.currentTrip?.destination, todayPreview.value ? selectedDay.value : undefined, todayPreview.value ? place.start_time || '12:00' : undefined)
+      const detail = openingDetail(place.opening_hours, trips.currentTrip?.destination)
       return { place, distanceKm, status: detail.status, openingLabel: detail.label, rank: detail.rank }
     })
     .filter(item => Number.isFinite(item.distanceKm) && item.distanceKm <= 5)
-    .sort((a, b) => a.rank - b.rank || a.distanceKm - b.distanceKm)
-    .slice(0, 3)
+    .sort((a, b) => a.distanceKm - b.distanceKm || a.place.name.localeCompare(b.place.name, 'de'))
 })
 const todayFreeTime = computed(() => {
   void openingClockTick.value
@@ -4790,12 +4789,12 @@ onUnmounted(() => {
           </section>
 
           <section
-            v-if="activeTab === 'today' && todayIsTripDay && !todayPreview"
+            v-if="activeTab === 'today'"
             class="today-nearby"
             aria-label="In meiner Nähe"
           >
             <div class="today-nearby__heading">
-              <strong>📍 In meiner Nähe</strong><span>Spontane Optionen rund um deinen Standort</span>
+              <strong>📍 In meiner Nähe</strong><span>Alle gespeicherten Orte im Umkreis von 5 km · nach Entfernung</span>
             </div>
             <template v-if="!userLocation">
               <p class="muted">
@@ -4814,7 +4813,10 @@ onUnmounted(() => {
                 {{ locationStatus }}
               </p>
             </template>
-            <template v-else-if="nearbySuggestions.length">
+            <template v-else>
+              <button type="button" :disabled="locationLoading" @click="requestUserLocation()">{{ locationLoading ? 'Standort wird ermittelt …' : 'Standort aktualisieren' }}</button>
+              <p v-if="locationStatus" class="muted">{{ locationStatus }}</p>
+              <template v-if="nearbySuggestions.length">
               <button
                 v-for="item in nearbySuggestions"
                 :key="item.place.id"
@@ -4822,16 +4824,12 @@ onUnmounted(() => {
                 class="today-nearby__item"
                 @click="openNearbySuggestion(item.place)"
               >
-                <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Heute geplant' : 'Spontane Option' }}</small></span>
+                <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Geplant am ' + new Date(item.place.planned_day + 'T12:00:00').toLocaleDateString('de-DE') : 'Noch offen' }}{{ item.place.visited ? ' · Besucht' : '' }}</small></span>
                 <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
               </button>
+              </template>
+              <p v-else class="muted">Keine gespeicherten Orte im Umkreis von 5 km verfügbar.</p>
             </template>
-            <p
-              v-else
-              class="muted"
-            >
-              Keine unbesuchten Orte im Umkreis von 5 km verfügbar.
-            </p>
           </section>
 
           <div
