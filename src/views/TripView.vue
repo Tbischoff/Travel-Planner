@@ -3351,7 +3351,7 @@ const visiblePlaces = computed(() => {
     return distanceFromUser(a) - distanceFromUser(b)
   })
 })
-const mapVisiblePlaces = computed(() => places.value.filter(p => isSeparatePlaceMarker(p.category) || visiblePlaces.value.some(v => v.id === p.id)))
+const mapVisiblePlaces = computed(() => places.value.filter(p => isSeparatePlaceMarker(p.category) || (activeTab.value === 'today' && p.id === selectedPlaceId.value) || visiblePlaces.value.some(v => v.id === p.id)))
 const todayParking = computed(() => places.value.filter(p => p.category === 'parking' && p.planned_day === selectedDay.value).sort((a,b) => (a.planned_order || 0) - (b.planned_order || 0)))
 const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','parking','other']
 const categories = computed(() => [...new Set(places.value.map(place => place.category || 'other'))].sort())
@@ -4817,16 +4817,16 @@ onUnmounted(() => {
               <button type="button" :disabled="locationLoading" @click="requestUserLocation()">{{ locationLoading ? 'Standort wird ermittelt …' : 'Standort aktualisieren' }}</button>
               <p v-if="locationStatus" class="muted">{{ locationStatus }}</p>
               <template v-if="nearbySuggestions.length">
-              <button
-                v-for="item in nearbySuggestions"
-                :key="item.place.id"
-                type="button"
-                class="today-nearby__item"
-                @click="openNearbySuggestion(item.place)"
-              >
-                <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Geplant am ' + new Date(item.place.planned_day + 'T12:00:00').toLocaleDateString('de-DE') : 'Noch offen' }}{{ item.place.visited ? ' · Besucht' : '' }}</small></span>
-                <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
-              </button>
+                <button
+                  v-for="item in nearbySuggestions"
+                  :key="item.place.id"
+                  type="button"
+                  class="today-nearby__item"
+                  @click="openNearbySuggestion(item.place)"
+                >
+                  <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Geplant am ' + new Date(item.place.planned_day + 'T12:00:00').toLocaleDateString('de-DE') : 'Noch offen' }}{{ item.place.visited ? ' · Besucht' : '' }}</small></span>
+                  <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
+                </button>
               </template>
               <p v-else class="muted">Keine gespeicherten Orte im Umkreis von 5 km verfügbar.</p>
             </template>
