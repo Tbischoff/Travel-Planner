@@ -38,7 +38,7 @@ export function writeNavigationSession(storage: SessionStorage, userId: string, 
   try {
     // Whitelist fields: no position, route geometry, access tokens or live data.
     const { version, tripId, day, targetId, directPlaceId, mode, state, headingUp, savedAt } = row
-    storage.setItem(key(userId), JSON.stringify({ version, tripId, day, targetId, mode, state, headingUp, savedAt }))
+    storage.setItem(key(userId), JSON.stringify({ version, tripId, day, targetId, directPlaceId, mode, state, headingUp, savedAt }))
     return true
   } catch { return false }
 }
