@@ -25,7 +25,7 @@ export interface InfoWindowInstance {
 }
 
 interface GoogleMapsApi {
-  Geocoder: new () => { geocode: (request: { address: string }) => Promise<{ results?: Array<{ geometry?: { location?: { lat: () => number; lng: () => number } } }> }> }
+  Geocoder: new () => { geocode: (request: { address: string } | { location: { lat: number; lng: number } }) => Promise<{ results?: Array<{ formatted_address?: string; types?: string[]; geometry?: { location?: { lat: () => number; lng: () => number } } }> }> }
   Map: new (element: HTMLElement, options: Record<string, unknown>) => MapInstance
   InfoWindow: new (options?: Record<string, unknown>) => InfoWindowInstance
   LatLngBounds: new () => BoundsInstance
@@ -48,7 +48,7 @@ export interface PlaceAutocompleteInstance extends HTMLElement {
   addEventListener: (event: 'gmp-select', handler: (event: Event & { placePrediction?: { toPlace: () => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> } } }) => void) => void
 }
 interface PlacesLibrary {
-  Place: new (options: { id: string }) => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> }
+  Place: { new (options: { id: string }): GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> }; searchNearby?: (request: { fields: string[]; locationRestriction: { center: { lat: number; lng: number }; radius: number }; includedPrimaryTypes: string[]; maxResultCount: number }) => Promise<{ places: GooglePlaceDetails[] }> }
   PlaceAutocompleteElement: new (options?: Record<string, unknown>) => PlaceAutocompleteInstance
 }
 
@@ -104,4 +104,26 @@ export async function geocodeDestination(destination: string): Promise<{ lat: nu
   const location = response.results?.[0]?.geometry?.location
   if (!location) throw new Error('Reiseziel konnte nicht gefunden werden.')
   return { lat: location.lat(), lng: location.lng() }
+}
+
+export async function parkingLocationDetails(position: { lat: number; lng: number }): Promise<{ address: string; candidates: GooglePlaceDetails[] }> {
+  await loadGoogleMaps()
+  const [address, candidates] = await Promise.all([
+    (async () => {
+      try {
+        const { results } = await new (getGoogleMaps().Geocoder)().geocode({ location: position })
+        return (results?.find(row => row.types?.some(type => ['street_address', 'premise', 'subpremise'].includes(type)))?.formatted_address
+          || results?.find(row => row.types?.includes('route'))?.formatted_address || results?.[0]?.formatted_address || '').trim()
+      } catch { return '' }
+    })(),
+    (async () => {
+      try {
+        const { Place } = await getPlacesLibrary()
+        if (!Place.searchNearby) return []
+        const { places } = await Place.searchNearby({ fields: ['id', 'displayName', 'formattedAddress', 'location', 'types', 'primaryType'], locationRestriction: { center: position, radius: 50 }, includedPrimaryTypes: ['parking'], maxResultCount: 5 })
+        return places.filter(p => p.displayName?.trim() && p.location && (p.primaryType === 'parking' || p.types?.includes('parking')))
+      } catch { return [] }
+    })(),
+  ])
+  return { address, candidates }
 }
