@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.1.2 · Dezember 2026', changes: ['Parkplätze direkt unter Heute löschen; lokale Parkdaten werden bereinigt. GPS-Adresse mit Straßenname und Hausnummer, optional bestätigter öffentlicher Parkplatzname aus Google Maps; ursprüngliche GPS-Koordinaten bleiben erhalten.'] },
   { title: 'v3.1.1 · Dezember 2026', changes: ['Parkplatz: direkte Rücknavigation, Parkbeginn, optionale Parkdauer, Gebühren mit Währung, Ablaufhinweis in der geöffneten App und Parkvorgang beenden. Parkdaten lokal je Benutzer und Reise; Parkplatzposition wie bisher synchronisiert.'] },
   { title: 'v3.1.0 · Dezember 2026', changes: ['Parkplatz am aktuellen GPS-Standort speichern, als zusätzlichen Reisetagesstopp verwalten und als separaten P-Marker online/offline anzeigen; neue Speicherung online.', 'In meiner Nähe dauerhaft in Heute: alle gespeicherten Orte im Umkreis von 5 km unabhängig von Tagesplanung, Kategorie oder Besuchsstatus, nach Entfernung sortiert; Standort aktualisieren und Ort auf Karte öffnen.'] },
   { title: 'v3.0.0 · Dezember 2026', changes: ['Erste Stable-Freigabe nach bestandener manueller und automatisierter RC-Abnahme. Funktionsumfang von RC.1 unverändert; serverseitige Löschberechtigung separat korrigiert.'] },
