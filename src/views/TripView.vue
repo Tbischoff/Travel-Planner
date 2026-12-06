@@ -26,7 +26,7 @@ import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
 import { updateDayAnchor, addTripPlace, deleteTripPlace, listTripDays, listTripPlaces, updatePlaceDetails, updateTripPlacePlanning, updateTripPlaceStay, type TripDay, type TripPlace } from '../services/supabase/places'
-import { geocodeDestination, getGoogleMaps, getMarkerLibrary, getPlacesLibrary, loadGoogleMaps, type AdvancedMarkerInstance, type InfoWindowInstance, type MapInstance } from '../services/google/maps'
+import { geocodeDestination, parkingLocationDetails, getGoogleMaps, getMarkerLibrary, getPlacesLibrary, loadGoogleMaps, type AdvancedMarkerInstance, type InfoWindowInstance, type MapInstance } from '../services/google/maps'
 
 const trips = useTripStore()
 const auth = useAuthStore()
@@ -3504,10 +3504,25 @@ async function saveParkingAtLocation() {
     const position = parkingPosition(fix.coords, fix.timestamp, Date.now())
     if (!position) { parkingMessage.value = 'GPS-Position ist zu ungenau oder veraltet. Bitte erneut versuchen.'; return }
     if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId || !trips.canEditContent || selectedDayRecord.value?.id !== day.id || todayPreview.value || !navigator.onLine) { parkingMessage.value = 'Reise, Reisetag oder Verbindung hat sich geändert. Bitte erneut versuchen.'; return }
+    parkingMessage.value = 'Adresse und öffentliche Parkplätze werden gesucht …'
+    let details: Awaited<ReturnType<typeof parkingLocationDetails>> = { address: '', candidates: [] }
+    let lookupTimer: ReturnType<typeof setTimeout> | undefined
+    try {
+      details = await Promise.race([parkingLocationDetails(position), new Promise<typeof details>(resolve => { lookupTimer = setTimeout(() => resolve({ address: '', candidates: [] }), 6000) })])
+    } catch { /* GPS remains sufficient to save a parking location. */ }
+    finally { clearTimeout(lookupTimer) }
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId || !trips.canEditContent || selectedDayRecord.value?.id !== day.id || todayPreview.value || !navigator.onLine) { parkingMessage.value = 'Reise, Reisetag oder Verbindung hat sich geändert. Bitte erneut versuchen.'; return }
+    const candidate = details.candidates
+      .map(p => ({ p, distance: p.location ? distanceBetween(position, { lat: p.location.lat(), lng: p.location.lng() }) : Infinity }))
+      .filter(row => Number.isFinite(row.distance) && row.distance <= 50)
+      .sort((a,b) => a.distance - b.distance)[0]?.p
+    const accepted = candidate && confirm('Öffentlichen Parkplatz übernehmen?\n' + candidate.displayName + '\n' + (candidate.formattedAddress || '') + '\n\nBei Abbrechen wird die GPS-Adresse verwendet.')
+    const address = (accepted ? candidate?.formattedAddress?.trim() : '') || details.address || 'GPS: ' + position.lat.toFixed(6) + ', ' + position.lng.toFixed(6)
+    const name = (accepted ? candidate?.displayName?.trim() : '') || (details.address ? 'Parkplatz – ' + details.address.split(',')[0].trim() : 'Parkplatz')
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId || !trips.canEditContent || selectedDayRecord.value?.id !== day.id || todayPreview.value || !navigator.onLine) return
     const order = nextParkingOrder(dayStops.value)
-    const address = 'GPS: ' + position.lat.toFixed(6) + ', ' + position.lng.toFixed(6)
     const id = await addTripPlace(trip.id, {
-      name: 'Parkplatz', address, latitude: position.lat, longitude: position.lng,
+      name, address, latitude: position.lat, longitude: position.lng,
       category: 'parking', dayId: day.id, plannedOrder: order,
       note: null, isLocalTip: false,
     })
@@ -4135,8 +4150,32 @@ async function savePlaceEdit() {
   }
 }
 
+async function removeParking(place: TripPlace) {
+  const trip = trips.currentTrip, user = auth.user?.id
+  if (!trip || !user || place.category !== 'parking' || !trips.canEditContent || parkingSaving.value || !navigator.onLine || offlineVisible.value || navigationState.value !== 'idle') return
+  if (!confirm('„' + place.name + '“ wirklich aus der Reise löschen? Auch die lokalen Parkdaten werden entfernt.')) return
+  parkingSaving.value = true
+  try {
+    await deleteTripPlace(trip.id, place.id)
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    const rows = { ...parkingSessions.value }
+    delete rows[place.id]
+    const stored = writeParkingSessions(localStorage, user, trip.id, rows)
+    parkingSessions.value = rows
+    if (parkingEditId.value === place.id) parkingEditId.value = null
+    places.value = places.value.filter(item => item.id !== place.id)
+    if (activePlace.value?.id === place.id) closePlacePopup()
+    if (savedNavigation.value?.targetId === 'place:' + place.id) discardSavedNavigation()
+    refreshMarkerAppearances()
+    saveTripSnapshot()
+    parkingMessage.value = stored ? 'Parkplatz gelöscht.' : 'Parkplatz gelöscht; lokale Parkdaten konnten nicht vollständig bereinigt werden.'
+  } catch (cause) {
+    parkingMessage.value = cause instanceof Error ? cause.message : 'Parkplatz konnte nicht gelöscht werden.'
+  } finally { parkingSaving.value = false }
+}
 async function removeActivePlace() {
   const place = activePlace.value; const trip = trips.currentTrip
+  if (place?.category === 'parking') { await removeParking(place); return }
   if (!place || !trip || !trips.canEditContent || !confirm(`„${place.name}“ wirklich aus der Reise löschen?`)) return
   await deleteTripPlace(trip.id, place.id)
   places.value = places.value.filter(item => item.id !== place.id)
@@ -4968,6 +5007,14 @@ onUnmounted(() => {
                 <small v-if="parkingSessions[parking.id].cost !== null">Gebühren: {{ parkingSessions[parking.id].cost?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ parkingSessions[parking.id].currency }}</small>
               </template>
               <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(parking.latitude,parking.longitude)" @click="startParkingNavigation(parking)">Zum Parkplatz</button>
+              <button
+                v-if="trips.canEditContent"
+                type="button"
+                :disabled="parkingSaving || !offlineNetworkOnline || offlineVisible || navigationState !== 'idle'"
+                @click="removeParking(parking)"
+              >
+                Parkplatz löschen
+              </button>
               <template v-if="trips.canEditContent && !todayPreview">
                 <template v-if="parkingSessions[parking.id] && parkingSessions[parking.id].endedAt === null">
                   <button type="button" @click="editParking(parking.id)">Parkdaten bearbeiten</button>
