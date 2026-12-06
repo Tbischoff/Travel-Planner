@@ -10,6 +10,12 @@ describe('N01-S: persistent navigation session', () => {
     expect(writeNavigationSession(localStorage, 'user-a', saved)).toBe(true)
     expect(readNavigationSession(localStorage, 'user-a', 'trip-a')).toEqual(saved)
   })
+  it('persists an explicit direct parking target and rejects mismatched IDs', () => {
+    const saved = { ...row(), directPlaceId: 'p' }
+    expect(writeNavigationSession(localStorage, 'user-a', saved)).toBe(true)
+    expect(readNavigationSession(localStorage, 'user-a', 'trip-a')).toEqual(saved)
+    expect(writeNavigationSession(localStorage, 'user-a', { ...saved, directPlaceId: 'other' })).toBe(false)
+  })
   it('isolates users and trips', () => {
     writeNavigationSession(localStorage, 'user-a', row())
     expect(readNavigationSession(localStorage, 'user-b', 'trip-a')).toBeNull()
