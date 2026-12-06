@@ -44,7 +44,8 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
   if (workspace) await context.routeWebSocket('**/*', ws => ws.close())
   await context.addInitScript(() => {
     class Geocoder {
-      async geocode() {
+      async geocode(request) {
+        if (request?.location) return { results: [{ formatted_address: 'QA Street 12, London', types: ['street_address'] }] }
         return { results: [{ geometry: { location: { lat: () => 51.5, lng: () => -0.12 } }, address_components: [{ types: ['country'], short_name: 'GB' }] }] }
       }
     }
@@ -85,6 +86,9 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     class InfoWindow { close() {} setPosition() {} setContent() {} open() {} }
     class LatLngBounds { extend() {} }
     class Place {
+      static async searchNearby() {
+        return { places: [{ id: 'qa-public-parking', displayName: 'QA Parkhaus', formattedAddress: 'QA Park Street 5, London', primaryType: 'parking', types: ['parking'], location: { lat: () => 51.5011, lng: () => -0.123 } }] }
+      }
       constructor({ id }) {
         this.id = id
         this.displayName = 'QA Treffpunkt'
