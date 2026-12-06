@@ -2446,6 +2446,11 @@ function firstTripDay() {
   return [...tripDays.value].sort((a, b) => a.day_date.localeCompare(b.day_date))[0]?.day_date || 'unplanned'
 }
 const orderedTripDays = computed(() => [...tripDays.value].sort((a, b) => a.day_date.localeCompare(b.day_date)))
+// Today may be opened before the asynchronous trip-day query completes.
+watch(tripDays, days => {
+  if (activeTab.value !== 'today' || !days.length || days.some(day => day.day_date === selectedDay.value)) return
+  selectedDay.value = lastTodayDay && days.some(day => day.day_date === lastTodayDay) ? lastTodayDay : firstTripDay()
+})
 const todayDayIndex = computed(() => orderedTripDays.value.findIndex(day => day.day_date === selectedDay.value))
 function moveTodayDay(direction: -1 | 1) {
   if (activeTab.value !== 'today') return
