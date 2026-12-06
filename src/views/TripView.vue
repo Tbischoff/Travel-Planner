@@ -20,7 +20,7 @@ import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/s
 import { calculateScheduleForecast } from '../utils/scheduleForecast'
 import { freeTimeSuggestion } from '../utils/freeTime'
 import { NavigationWakeLock } from '../utils/navigationWakeLock'
-import { parkingPosition, nextParkingOrder, isSeparatePlaceMarker } from '../utils/parking'
+import { parkingPosition, nextParkingOrder, isSeparatePlaceMarker, readParkingSessions, writeParkingSessions, validParkingSession, parkingRemainingMinutes, parkingReminder, type ParkingSession } from '../utils/parking'
 import { readNavigationSession, writeNavigationSession, clearNavigationSession, resolveNavigationSession, type NavigationSession } from '../utils/navigationSession'
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
@@ -3083,13 +3083,17 @@ function hotelNavigationStop(hotel: TripPlace): DayStop {
 }
 const navigationStops = computed<DayStop[]>(() => {
   if (!navigationHotelId.value) return dayStops.value
-  const hotel = todayHotels.value.find(p => p.id === navigationHotelId.value)
+  const hotel = [...todayHotels.value, ...places.value.filter(p => p.category === 'parking')].find(p => p.id === navigationHotelId.value)
   return hotel && validCoordinates(hotel.latitude,hotel.longitude) ? [hotelNavigationStop(hotel)] : []
 })
 const navigationTarget = computed(() => navigationStops.value[navigationTargetIndex.value] || null)
 function startHotelNavigation(hotel: TripPlace) {
   if (navigationState.value !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)) return
   startDayNavigationV3('place:' + hotel.id, hotel.id)
+}
+function startParkingNavigation(parking: TripPlace) {
+  if (navigationState.value !== 'idle' || !validCoordinates(parking.latitude,parking.longitude)) return
+  startDayNavigationV3('place:' + parking.id, parking.id, 'walking')
 }
 function stopNavigationTracking() {
   if (navigationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(navigationWatchId)
@@ -3126,7 +3130,7 @@ function startNavigationTracking(fresh = false) {
   )
   return true
 }
-function startDayNavigationV3(targetId?: string, hotelId: string | null = null) {
+function startDayNavigationV3(targetId?: string, hotelId: string | null = null, initialMode?: 'walking') {
   if (navigationState.value !== 'idle') return
   navigationHotelId.value = hotelId
   if (!navigationStops.value.length) { navigationHotelId.value = null; navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
@@ -3143,7 +3147,7 @@ function startDayNavigationV3(targetId?: string, hotelId: string | null = null) 
   navigationMapMode.value = 'follow'
   navigationInitialZoomPending = true
   if (userLocation.value) { showNavigationMapMode('follow'); navigationInitialZoomPending = false }
-  navigationTravelMode.value = plannedNavigationMode()
+  navigationTravelMode.value = initialMode || plannedNavigationMode()
   navigationHeadingUp.value = true
   navigationPreviousPosition = null
   navigationDetailsOpen.value = false
@@ -3205,6 +3209,7 @@ function persistNavigationSession() {
   if (!userId || !tripId || !target || restoringNavigation.value || navigationState.value === 'idle') return
   const saved = writeNavigationSession(localStorage, userId, {
     version: 1, tripId, day: selectedDay.value, targetId: target.id,
+    ...(navigationHotelId.value ? { directPlaceId: navigationHotelId.value } : {}),
     mode: navigationTravelMode.value, state: navigationState.value,
     headingUp: navigationHeadingUp.value, savedAt: Date.now(),
   })
@@ -3221,7 +3226,8 @@ function loadSavedNavigation() {
     ...activities.value.filter(activity => activity.latitude != null && activity.longitude != null).map(activity => ({ id: 'activity:' + activity.id, day: tripDays.value.find(day => day.id === activity.trip_day_id)?.day_date || '' })),
     ...places.value.filter(p => p.category === 'hotel' && validCoordinates(p.latitude,p.longitude) && p.stay_from && p.stay_until).flatMap(p => days.filter(day => p.stay_from! <= day && day <= p.stay_until!).map(day => ({ id: 'place:' + p.id, day }))),
   ]
-  if (resolveNavigationSession(saved, days, targets)) savedNavigation.value = saved
+  const directParking = saved.directPlaceId && places.value.some(p => p.id === saved.directPlaceId && p.category === 'parking' && validCoordinates(p.latitude,p.longitude))
+  if (resolveNavigationSession(saved, days, targets) || (directParking && days.includes(saved.day))) savedNavigation.value = saved
   else clearNavigationSession(localStorage, userId, tripId)
 }
 async function restoreSavedNavigation(resume: boolean) {
@@ -3234,8 +3240,8 @@ async function restoreSavedNavigation(resume: boolean) {
     if (activeTab.value !== 'today') openWorkspaceTab('today')
     selectedDay.value = saved.day
     await nextTick()
-    navigationHotelId.value = todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || null
-    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (stop.place?.category === 'hotel' || !stop.place?.visited) && !!stopCoordinates(stop))
+    navigationHotelId.value = todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || places.value.find(p => p.category === 'parking' && p.id === saved.directPlaceId)?.id || null
+    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (navigationHotelId.value === stop.place?.id || !stop.place?.visited) && !!stopCoordinates(stop))
     if (index < 0 || trips.currentTrip?.id !== saved.tripId) { navigationHotelId.value = null; discardSavedNavigation(); return }
     // Never use a location, manoeuvre or transit prediction retained from a previous session.
     ++locationRequestId
@@ -3307,6 +3313,68 @@ const addPlaceSaving = ref(false)
 const addPlaceMessage = ref('')
 const parkingMessage = ref('')
 const parkingSaving = ref(false)
+const parkingSessions = ref<Record<string, ParkingSession>>({})
+const parkingEditId = ref<string | null>(null)
+const parkingLimitInput = ref('')
+const parkingCostInput = ref('')
+const parkingCurrencyInput = ref('EUR')
+const parkingRemindInput = ref('')
+watch(() => [auth.user?.id, trips.currentTrip?.id], ([user, trip]) => {
+  parkingSessions.value = readParkingSessions(localStorage, user || '', trip || '')
+  parkingEditId.value = null
+  parkingMessage.value = ''
+}, { immediate: true })
+function persistParking(id: string, session: ParkingSession): boolean {
+  const user = auth.user?.id, trip = trips.currentTrip?.id
+  if (!user || !trip || !trips.canEditContent || !validParkingSession(session)) return false
+  const rows = { ...parkingSessions.value, [id]: session }
+  if (!writeParkingSessions(localStorage, user, trip, rows)) { parkingMessage.value = 'Parkdaten konnten auf diesem Gerät nicht gespeichert werden.'; return false }
+  parkingSessions.value = rows
+  return true
+}
+function newParkingSession(now: number): ParkingSession {
+  return { startedAt: now, limitMinutes: null, cost: null, currency: 'EUR', remindMinutes: null, endedAt: null }
+}
+function editParking(id: string) {
+  const session = parkingSessions.value[id]
+  if (!trips.canEditContent || !session || session.endedAt !== null) return
+  parkingEditId.value = id
+  parkingLimitInput.value = session.limitMinutes?.toString() || ''
+  parkingCostInput.value = session.cost?.toString() || ''
+  parkingCurrencyInput.value = session.currency
+  parkingRemindInput.value = session.remindMinutes?.toString() || ''
+}
+function saveParkingDetails(id: string) {
+  const session = parkingSessions.value[id]
+  if (!session || session.endedAt !== null || !trips.canEditContent) return
+  const optionalNumber = (value: string) => value.trim() === '' ? null : Number(value.replace(',', '.'))
+  const next = { ...session, limitMinutes: optionalNumber(parkingLimitInput.value), cost: optionalNumber(parkingCostInput.value), currency: parkingCurrencyInput.value.trim().toUpperCase(), remindMinutes: optionalNumber(parkingRemindInput.value) }
+  if (!validParkingSession(next)) { parkingMessage.value = 'Parkdauer (1–10080 Min.), Gebühren, Währung oder Erinnerung prüfen. Erinnerungszeit darf Parkdauer nicht überschreiten.'; return }
+  if (persistParking(id, next)) { parkingEditId.value = null; parkingMessage.value = 'Parkdaten auf diesem Gerät gespeichert.' }
+}
+function beginParking(id: string) {
+  if (parkingSessions.value[id]) return
+  if (persistParking(id, newParkingSession(Date.now()))) editParking(id)
+}
+function endParking(id: string) {
+  const session = parkingSessions.value[id]
+  if (!session || session.endedAt !== null || !trips.canEditContent) return
+  if (persistParking(id, { ...session, endedAt: Math.max(Date.now(), session.startedAt) })) { parkingEditId.value = null; parkingMessage.value = 'Parkvorgang beendet. Der Parkplatz bleibt gespeichert.' }
+}
+function parkingStatus(id: string): string {
+  void openingClockTick.value
+  const session = parkingSessions.value[id]
+  if (!session) return 'Kein Parkvorgang erfasst'
+  if (session.endedAt !== null) return 'Beendet · ' + Math.max(0, Math.ceil((session.endedAt - session.startedAt) / 60000)) + ' Min.'
+  const remaining = parkingRemainingMinutes(session, Date.now())
+  if (remaining === null) return 'Parkvorgang läuft'
+  const warning = parkingReminder(session, Date.now())
+  return warning === 'expired' ? 'Parkzeit abgelaufen' : (warning === 'soon' ? '⚠ Parkzeit endet bald · ' : '') + remaining + ' Min. verbleibend'
+}
+function parkingDeadline(id: string): string {
+  const session = parkingSessions.value[id]
+  return session?.limitMinutes != null ? new Date(session.startedAt + session.limitMinutes * 60000).toLocaleString('de-DE') : ''
+}
 const addPlaceDuplicateId = ref<string | null>(null)
 const sortByDistance = ref(false)
 // Build refresh 2026-10-07: no functional change; triggers a fresh preview deployment.
@@ -3352,7 +3420,7 @@ const visiblePlaces = computed(() => {
   })
 })
 const mapVisiblePlaces = computed(() => places.value.filter(p => isSeparatePlaceMarker(p.category) || (activeTab.value === 'today' && p.id === selectedPlaceId.value) || visiblePlaces.value.some(v => v.id === p.id)))
-const todayParking = computed(() => places.value.filter(p => p.category === 'parking' && p.planned_day === selectedDay.value).sort((a,b) => (a.planned_order || 0) - (b.planned_order || 0)))
+const todayParking = computed(() => places.value.filter(p => p.category === 'parking' && (p.planned_day === selectedDay.value || (parkingSessions.value[p.id] && parkingSessions.value[p.id].endedAt === null))).sort((a,b) => (a.planned_order || 0) - (b.planned_order || 0)))
 const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','parking','other']
 const categories = computed(() => [...new Set(places.value.map(place => place.category || 'other'))].sort())
 
@@ -3444,6 +3512,7 @@ async function saveParkingAtLocation() {
       note: null, isLocalTip: false,
     })
     if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId) return
+    const sessionSaved = persistParking(id, newParkingSession(fix.timestamp))
     try {
       const fresh = await listTripPlaces(trip.id)
       if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId) return
@@ -3455,7 +3524,7 @@ async function saveParkingAtLocation() {
         mobilePlacesOpen.value = false
         openPlace(added, true)
       }
-      parkingMessage.value = 'Parkplatz gespeichert und dem Reisetag hinzugefügt.'
+      parkingMessage.value = sessionSaved ? 'Parkplatz gespeichert und Parkvorgang gestartet.' : 'Parkplatz gespeichert. Lokale Parkdaten konnten nicht gespeichert werden.'
     } catch {
       parkingMessage.value = 'Parkplatz gespeichert. Anzeige wird erneut synchronisiert.'
       scheduleRealtimeRefresh()
@@ -4888,9 +4957,34 @@ onUnmounted(() => {
             </button>
             <small v-if="!offlineNetworkOnline && trips.canEditContent" class="muted">Zum Speichern eines neuen Parkplatzes ist eine Internetverbindung erforderlich.</small>
             <p v-if="parkingMessage" class="muted" role="status">{{ parkingMessage }}</p>
-            <button v-for="parking in todayParking" :key="parking.id" type="button" class="today-nearby__item" @click="openPlace(parking, true); mobilePlacesOpen = false">
-              <span><strong>{{ parking.name }}</strong><small>{{ parking.address }}</small></span><span aria-hidden="true">›</span>
-            </button>
+            <div v-for="parking in todayParking" :key="parking.id" class="today-nearby">
+              <button type="button" class="today-nearby__item" @click="openPlace(parking, true); mobilePlacesOpen = false">
+                <span><strong>{{ parking.name }}</strong><small>{{ parking.address }}</small></span><span aria-hidden="true">›</span>
+              </button>
+              <strong>{{ parkingStatus(parking.id) }}</strong>
+              <template v-if="parkingSessions[parking.id]">
+                <small>Parkbeginn: {{ new Date(parkingSessions[parking.id].startedAt).toLocaleString('de-DE') }}</small>
+                <small v-if="parkingDeadline(parking.id)">Parkende: {{ parkingDeadline(parking.id) }}</small>
+                <small v-if="parkingSessions[parking.id].cost !== null">Gebühren: {{ parkingSessions[parking.id].cost?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ parkingSessions[parking.id].currency }}</small>
+              </template>
+              <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(parking.latitude,parking.longitude)" @click="startParkingNavigation(parking)">Zum Parkplatz</button>
+              <template v-if="trips.canEditContent && !todayPreview">
+                <template v-if="parkingSessions[parking.id] && parkingSessions[parking.id].endedAt === null">
+                  <button type="button" @click="editParking(parking.id)">Parkdaten bearbeiten</button>
+                  <button type="button" @click="endParking(parking.id)">Parkvorgang beenden</button>
+                  <div v-if="parkingEditId === parking.id" class="today-nearby">
+                    <label>Maximale Parkdauer (Min.) <input v-model="parkingLimitInput" inputmode="numeric" placeholder="Optional"></label>
+                    <label>Parkgebühren <input v-model="parkingCostInput" inputmode="decimal" placeholder="Optional"></label>
+                    <label>Währung <input v-model="parkingCurrencyInput" type="text" maxlength="3"></label>
+                    <label>Erinnerung vor Ablauf (Min.) <input v-model="parkingRemindInput" inputmode="numeric" placeholder="Optional"></label>
+                    <button type="button" @click="saveParkingDetails(parking.id)">Parkdaten speichern</button>
+                    <button type="button" @click="parkingEditId = null">Abbrechen</button>
+                  </div>
+                </template>
+                <button v-else-if="!parkingSessions[parking.id]" type="button" @click="beginParking(parking.id)">Parkvorgang starten</button>
+              </template>
+            </div>
+            <small class="muted">Parkzeiten und Gebühren werden auf diesem Gerät gespeichert. Erinnerungen erscheinen nur in der geöffneten App. Eine neue Rückroute benötigt ggf. Internet.</small>
           </section>
           <section v-if="activeTab === 'today' && todayHotels.length" class="today-nearby" aria-label="Unterkünfte des Reisetags">
             <strong>🏨 Unterkunft</strong>
