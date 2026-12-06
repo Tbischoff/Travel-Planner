@@ -3,6 +3,7 @@ export type NavigationSession = {
   tripId: string
   day: string
   targetId: string
+  directPlaceId?: string
   mode: 'walking' | 'transit' | 'auto' | 'driving'
   state: 'active' | 'paused'
   headingUp: boolean
@@ -17,6 +18,7 @@ function valid(value: unknown, now: number): value is NavigationSession {
   return row.version === 1 && typeof row.tripId === 'string' && !!row.tripId &&
     typeof row.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.day) &&
     typeof row.targetId === 'string' && /^(place|activity):[^:]+$/.test(row.targetId) &&
+    (row.directPlaceId === undefined || (typeof row.directPlaceId === 'string' && row.targetId === 'place:' + row.directPlaceId)) &&
     ['walking', 'transit', 'auto', 'driving'].includes(row.mode || '') &&
     (row.state === 'active' || row.state === 'paused') && typeof row.headingUp === 'boolean' &&
     typeof row.savedAt === 'number' && Number.isFinite(row.savedAt) && row.savedAt <= now + 60000 && now - row.savedAt <= maxAge
@@ -35,7 +37,7 @@ export function writeNavigationSession(storage: SessionStorage, userId: string, 
   if (!userId || !valid(row, Date.now())) return false
   try {
     // Whitelist fields: no position, route geometry, access tokens or live data.
-    const { version, tripId, day, targetId, mode, state, headingUp, savedAt } = row
+    const { version, tripId, day, targetId, directPlaceId, mode, state, headingUp, savedAt } = row
     storage.setItem(key(userId), JSON.stringify({ version, tripId, day, targetId, mode, state, headingUp, savedAt }))
     return true
   } catch { return false }
