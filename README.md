@@ -9,7 +9,7 @@ Installierbare Reise-PWA für mehrere Reisen mit gemeinsamem Supabase-Datenbesta
 - Plan: Tagesplanung mit Drag & Drop, Aktivitäten, Probierliste, Zeitfenster, Öffnungszeitwarnungen, Reiseübersicht und Tagesprognose.
 - Heute: Besuchsfortschritt, nächste Empfehlungen, freie Zeit, Tagesroute, Hotelnavigation, Wetter am Reiseziel und je Stopp.
 - Fuß-/ÖPNV-/Kombirouten und individuelle Verkehrsart je Abschnitt (auch Auto); GPS-Navigation mit Pause, Wiederaufnahme und Wake Lock, soweit vom Gerät unterstützt.
-- Werkzeuge: DB-/TfL-Livedaten, Offline-Vorbereitung (PMTiles, Routen, lokale Reisedaten, Wetter, Wappen), gezielte lokale Löschung und JSON-Backup.
+- Mehr: Reiseorganisation (Reisedaten und vorhandene Unterkünfte), eigene Unterbereiche für DB-/TfL-Live-Fahrplan, Offline-Vorbereitung (PMTiles, Routen, lokale Reisedaten, Wetter, Wappen), gezielte lokale Löschung, JSON-Backup und App-Verwaltung. An-/Abreise, Buchungen/Dokumente und Finanzen sind als geplante Erweiterungen gekennzeichnet. Alte Links `?tab=tools` öffnen weiterhin das Mehr-Menü.
 
 ## Versionen und Betrieb
 
