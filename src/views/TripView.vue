@@ -32,8 +32,35 @@ const trips = useTripStore()
 const auth = useAuthStore()
 const router = useRouter()
 const workspaceRoute = useRoute()
+// Keep the internal tools ID and legacy links; the visible workspace is now Mehr.
 type WorkspaceTab = 'plan' | 'places' | 'today' | 'tools'
-const activeTab = ref<WorkspaceTab>(workspaceRoute.query.tab === 'tools' ? 'tools' : 'plan')
+type MoreSection = 'menu' | 'trip' | 'hotels' | 'transit' | 'offline' | 'backup' | 'settings'
+const moreSections: readonly MoreSection[] = ['menu', 'trip', 'hotels', 'transit', 'offline', 'backup', 'settings']
+const moreTitles: Record<MoreSection, string> = { menu: 'Mehr', trip: 'Reisedaten', hotels: 'Unterkünfte', transit: 'Live-Fahrplan', offline: 'Offline-Vorbereitung', backup: 'Datensicherung', settings: 'App-Verwaltung' }
+const initialMore = workspaceRoute.query.tab === 'tools' || workspaceRoute.query.tab === 'more'
+const requestedSection = workspaceRoute.query.section
+const moreSection = ref<MoreSection>(initialMore && typeof requestedSection === 'string' && moreSections.includes(requestedSection as MoreSection) ? requestedSection as MoreSection : 'menu')
+const activeTab = ref<WorkspaceTab>(initialMore ? 'tools' : 'plan')
+const workspacePanel = ref<HTMLElement | null>(null)
+function openMoreSection(section: MoreSection) {
+  moreSection.value = section
+  void nextTick(() => { if (workspacePanel.value) workspacePanel.value.scrollTop = 0 })
+}
+const moreGroups = [
+  { title: 'Reiseorganisation', entries: [
+    { id: 'trip', icon: '▦', title: 'Reisedaten', description: 'Reiseziel, Reisezeitraum und Verwaltung' },
+    { id: 'hotels', icon: '▤', title: 'Unterkünfte', description: 'Gespeicherte Unterkünfte und Aufenthalte' },
+    { id: null, icon: '✈', title: 'An- und Abreise', description: 'Flüge, Züge und Transfers' },
+    { id: null, icon: '▧', title: 'Buchungen & Dokumente', description: 'Tickets und Reiseunterlagen' },
+    { id: null, icon: '€', title: 'Reisefinanzen', description: 'Budget und Ausgaben' },
+  ] },
+  { title: 'Werkzeuge', entries: [
+    { id: 'transit', icon: '⇄', title: 'Live-Fahrplan', description: 'DB- und TfL-Verbindungen' },
+    { id: 'offline', icon: '⌖', title: 'Offline-Vorbereitung', description: 'Karten, Reisedaten und Tagesrouten' },
+    { id: 'backup', icon: '↓', title: 'Datensicherung', description: 'Reise exportieren oder importieren' },
+    { id: 'settings', icon: '⚙', title: 'App-Verwaltung', description: 'Updates und Versionsinformationen' },
+  ] },
+] satisfies { title: string; entries: { id: MoreSection | null; icon: string; title: string; description: string }[] }[]
 const places = ref<TripPlace[]>([])
 const tripDays = ref<TripDay[]>([])
 const destinationCrestUrl = ref('')
@@ -2437,7 +2464,7 @@ async function onStopPointerEnd(event: PointerEvent, cancelled = false) {
   } finally { dayPlanSaving.value = false }
 }
 const searchQuery = ref('')
-const mobilePlacesOpen = ref(workspaceRoute.query.tab === 'tools')
+const mobilePlacesOpen = ref(initialMore)
 
 let lastPlanDay = 'unplanned'
 let lastTodayDay: string | null = null
@@ -2462,6 +2489,10 @@ function openTodayPlan() {
   openWorkspaceTab('plan')
 }
 function openWorkspaceTab(tab: WorkspaceTab) {
+  if (tab === 'tools' && (activeTab.value !== 'tools' || moreSection.value !== 'menu')) {
+    if (activeTab.value === 'tools') { mobilePlacesOpen.value = true; openMoreSection('menu'); return }
+    openMoreSection('menu')
+  }
   if (activeTab.value === tab && mobilePlacesOpen.value) { mobilePlacesOpen.value = false; return }
   if (activeTab.value === 'plan' && tab !== 'plan') { removeStopPointerListeners(); clearStopDrag() }
   if (activeTab.value === 'today' && tab !== 'today') {
@@ -4702,10 +4733,11 @@ onUnmounted(() => {
       aria-label="Reisebereiche"
     >
       <button
-        v-for="tab in ([{ id: 'today', name: 'Heute', icon: '➤' }, { id: 'plan', name: 'Plan', icon: '▦' }, { id: 'places', name: 'Orte', icon: '⌖' }, { id: 'tools', name: 'Werkzeuge', icon: '⚙' }] as const)"
+        v-for="tab in ([{ id: 'today', name: 'Heute', icon: '➤' }, { id: 'plan', name: 'Plan', icon: '▦' }, { id: 'places', name: 'Orte', icon: '⌖' }, { id: 'tools', name: 'Mehr', icon: '☰' }] as const)"
         :key="tab.id"
         type="button"
         :class="{ 'workspace-tabs__active': activeTab === tab.id }"
+        :aria-current="activeTab === tab.id ? 'page' : undefined"
         @click="openWorkspaceTab(tab.id)"
       >
         <span aria-hidden="true">{{ tab.icon }}</span>{{ tab.name }}
@@ -4716,6 +4748,7 @@ onUnmounted(() => {
       :class="{ 'trip-map-layout--places-open': mobilePlacesOpen }"
     >
       <aside
+        ref="workspacePanel"
         class="places-panel"
         :class="{ 'places-panel--open': mobilePlacesOpen }"
       >
@@ -4724,7 +4757,7 @@ onUnmounted(() => {
           aria-hidden="true"
         />
         <div class="mobile-panel-head">
-          <strong>{{ activeTab === 'plan' ? 'Tagesplanung' : activeTab === 'places' ? 'Alle Orte' : activeTab === 'today' ? 'Heute' : 'Werkzeuge' }}</strong>
+          <strong>{{ activeTab === 'plan' ? 'Tagesplanung' : activeTab === 'places' ? 'Alle Orte' : activeTab === 'today' ? 'Heute' : moreTitles[moreSection] }}</strong>
           <button
             type="button"
             class="mobile-close"
@@ -5792,13 +5825,61 @@ onUnmounted(() => {
         </template>
         <template v-if="activeTab === 'tools'">
           <div class="tools-workspace">
-            <header class="tools-intro">
-              <h2>Werkzeuge</h2><p class="muted">
-                Offline-Daten, Sicherungen und App-Verwaltung
-              </p>
+            <template v-if="moreSection === 'menu'">
+              <header class="tools-intro">
+                <h2>Mehr</h2>
+                <p class="muted">Reiseorganisation und Werkzeuge</p>
+              </header>
+              <section v-for="group in moreGroups" :key="group.title" class="more-menu-group" :aria-label="group.title">
+                <h3>{{ group.title }}</h3>
+                <template v-for="entry in group.entries" :key="entry.title">
+                  <button
+                    v-if="entry.id"
+                    type="button"
+                    class="more-menu-row"
+                    @click="openMoreSection(entry.id)"
+                  >
+                    <span class="more-menu-icon" aria-hidden="true">{{ entry.icon }}</span>
+                    <span class="more-menu-copy"><strong>{{ entry.title }}</strong><small>{{ entry.description }}</small></span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                  <div v-else class="more-menu-row more-menu-row--planned">
+                    <span class="more-menu-icon" aria-hidden="true">{{ entry.icon }}</span>
+                    <span class="more-menu-copy"><strong>{{ entry.title }}</strong><small>{{ entry.description }}</small></span>
+                    <small>Geplant</small>
+                  </div>
+                </template>
+              </section>
+            </template>
+            <header v-else class="tools-intro more-section-head">
+              <button type="button" class="more-back" @click="openMoreSection('menu')">← Zurück zu Mehr</button>
+              <h2>{{ moreTitles[moreSection] }}</h2>
             </header>
-            <TransitBoard :key="trips.currentTrip?.id" />
-            <section class="backup-export-panel">
+            <section v-if="moreSection === 'trip'" class="backup-export-panel" aria-label="Reisedaten">
+              <h3>{{ trips.currentTrip?.name }}</h3>
+              <dl class="more-trip-details">
+                <dt>Reiseziel</dt><dd>{{ trips.currentTrip?.destination }}</dd>
+                <dt>Reisebeginn</dt><dd>{{ trips.currentTrip?.start_date ? new Date(trips.currentTrip.start_date + 'T12:00:00').toLocaleDateString('de-DE') : '–' }}</dd>
+                <dt>Reiseende</dt><dd>{{ trips.currentTrip?.end_date ? new Date(trips.currentTrip.end_date + 'T12:00:00').toLocaleDateString('de-DE') : '–' }}</dd>
+                <dt>Orte</dt><dd>{{ places.length }}</dd>
+              </dl>
+              <button type="button" class="place-sort-button" :disabled="tripSwitchBlocked || !offlineNetworkOnline" @click="manageWorkspaceTrips">Zur Reiseverwaltung</button>
+            </section>
+            <section v-if="moreSection === 'hotels'" class="backup-export-panel" aria-label="Unterkünfte">
+              <p class="muted">Alle gespeicherten Unterkünfte dieser Reise, unabhängig vom ausgewählten Reisetag.</p>
+              <p v-if="!places.some(p => p.category === 'hotel')" class="muted">Noch keine Unterkunft gespeichert.</p>
+              <div v-for="hotel in places.filter(p => p.category === 'hotel')" :key="hotel.id" class="more-hotel-row">
+                <strong>{{ hotel.name }}</strong>
+                <small>{{ hotel.address || 'Keine Adresse hinterlegt' }}</small>
+                <small v-if="hotel.stay_from && hotel.stay_until">{{ new Date(hotel.stay_from + 'T12:00:00').toLocaleDateString('de-DE') }} – {{ new Date(hotel.stay_until + 'T12:00:00').toLocaleDateString('de-DE') }}</small>
+                <small v-else>Kein Aufenthaltszeitraum hinterlegt</small>
+                <button type="button" class="place-sort-button" :disabled="!offlineNetworkOnline || offlineVisible" @click="openPlace(hotel, true); mobilePlacesOpen = false">Unterkunft öffnen</button>
+              </div>
+              <button v-if="trips.canEditContent" type="button" class="place-sort-button" :disabled="!offlineNetworkOnline || offlineVisible" @click="openAddPlace(); addPlaceCategory = 'hotel'">Unterkunft hinzufügen</button>
+              <small v-if="!offlineNetworkOnline" class="muted">Gespeicherte Unterkunftsdaten sind lesbar; Änderungen benötigen Internet.</small>
+            </section>
+            <TransitBoard v-if="moreSection === 'transit'" :key="trips.currentTrip?.id" />
+            <section v-if="moreSection === 'offline'" class="backup-export-panel">
               <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">
                 {{ offlineSnapshotTime ? '✓ Reisedaten gespeichert: ' + new Date(offlineSnapshotTime).toLocaleString('de-DE') : '○ Reisedaten noch nicht lokal bestätigt' }}
               </p><p
@@ -5877,7 +5958,7 @@ onUnmounted(() => {
                 {{ offlineError }}
               </p>
             </section>
-            <section class="backup-export-panel">
+            <section v-if="moreSection === 'backup'" class="backup-export-panel">
               <h3>💾 Datensicherung</h3>
               <p class="muted">
                 Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten und Probierliste als JSON-Datei.
@@ -5935,7 +6016,7 @@ onUnmounted(() => {
                 {{ backupImportError }}
               </p>
             </section>
-            <section class="backup-export-panel">
+            <section v-if="moreSection === 'settings'" class="backup-export-panel">
               <h3>🔄 App aktualisieren</h3>
               <p class="muted">
                 Installiert: <button
@@ -7274,3 +7355,15 @@ onUnmounted(() => {
 </style>
 
 <style scoped>.planned-opening{display:block;font-size:.74rem;color:#596d65}.planned-opening--warning{color:#985c0d;font-weight:600}.planned-opening--open{color:#2f625d}</style>
+
+<style scoped>
+.more-menu-group{display:grid;gap:6px;min-width:0}.more-menu-group h3{margin:8px 0 2px;color:#596d65;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+.more-menu-row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:#fff;border:1px solid #dce5e1;border-radius:10px;padding:10px;box-sizing:border-box;color:#243b37;min-width:0;min-height:54px}
+button.more-menu-row{cursor:pointer}button.more-menu-row:hover{background:#f0f6f3}button.more-menu-row:focus-visible,.more-back:focus-visible{outline:2px solid #2f625d;outline-offset:2px}
+.more-menu-icon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:8px;background:#edf3f1;color:#2f625d;font-size:1.15rem}
+.more-menu-copy{display:grid;gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}.more-menu-copy small{color:#596d65;font-size:.76rem;line-height:1.35}
+.more-menu-row--planned{background:#f8faf9;color:#65736e}.more-menu-row--planned>small{font-size:.69rem;color:#596d65;flex-shrink:0}
+.more-section-head{display:grid;gap:10px}.more-back{justify-self:start;border:1px solid #dce5e1;background:#fff;border-radius:9px;padding:8px 12px;color:#2f625d;cursor:pointer;min-height:42px}
+.more-trip-details{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;margin:0;font-size:.86rem}.more-trip-details dt{color:#596d65}.more-trip-details dd{margin:0;overflow-wrap:anywhere}
+.more-hotel-row{display:grid;gap:6px;border:1px solid #dce5e1;border-radius:9px;padding:10px;overflow-wrap:anywhere}.more-hotel-row small{color:#596d65}
+</style>
