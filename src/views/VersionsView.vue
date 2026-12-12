@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.1.3 · Dezember 2026', changes: ['Werkzeuge durch Mehr ersetzt: vier Hauptreiter bleiben erhalten, separate Unterbereiche für Reisedaten, bestehende Unterkünfte, Live-Fahrplan, Offline-Vorbereitung, Datensicherung und App-Verwaltung. Geplante Reisefunktionen gekennzeichnet; Rückkehr aus Versionsinformationen direkt zur App-Verwaltung. Keine Datenbankmigration.'] },
   { title: 'v3.1.2 · Dezember 2026', changes: ['Parkplätze direkt unter Heute löschen; lokale Parkdaten werden bereinigt. GPS-Adresse mit Straßenname und Hausnummer, optional bestätigter öffentlicher Parkplatzname aus Google Maps; ursprüngliche GPS-Koordinaten bleiben erhalten.'] },
   { title: 'v3.1.1 · Dezember 2026', changes: ['Parkplatz: direkte Rücknavigation, Parkbeginn, optionale Parkdauer, Gebühren mit Währung, Ablaufhinweis in der geöffneten App und Parkvorgang beenden. Parkdaten lokal je Benutzer und Reise; Parkplatzposition wie bisher synchronisiert.'] },
   { title: 'v3.1.0 · Dezember 2026', changes: ['Parkplatz am aktuellen GPS-Standort speichern, als zusätzlichen Reisetagesstopp verwalten und als separaten P-Marker online/offline anzeigen; neue Speicherung online.', 'In meiner Nähe dauerhaft in Heute: alle gespeicherten Orte im Umkreis von 5 km unabhängig von Tagesplanung, Kategorie oder Besuchsstatus, nach Entfernung sortiert; Standort aktualisieren und Ort auf Karte öffnen.'] },
@@ -67,7 +68,7 @@ const history = [
   { title: 'v2.0.1 (v2)', changes: ['Admin-Benutzerverwaltung nur für Administratoren sichtbar.', 'Mitglieder anhand des Benutzernamens auswählen.'] },
   { title: 'v2.0.0 (v2)', changes: ['Mehrere Reisen, Reiseauswahl und Mitgliederrollen.', 'Reisebezogene Orte, Aktivitäten, Unterkünfte, Tagesplanung und Offline-Daten.', 'Benutzerkonten und überarbeiteter Update-Workflow.'] }
 ]
-function goBack() { void router.push(route.query.from === 'trip' ? { path: '/trip', query: { tab: 'tools' } } : '/trips') }
+function goBack() { void router.push(route.query.from === 'trip' ? { path: '/trip', query: { tab: 'more', section: 'settings' } } : '/trips') }
 </script>
 <template>
   <main class="versions-page">
