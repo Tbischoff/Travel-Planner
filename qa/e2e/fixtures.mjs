@@ -40,6 +40,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
   const relation = (id, day, extra = {}) => ({ id: 'rel-' + id, place_id: id, trip_id: 'owner-trip', trip_day_id: day, visited: false, planned_order: null, planned_time: null, planned_end_time: null, stay_from: null, stay_until: null, travel_mode_to_next: null, ...extra })
   const relations = [relation('museum', 'day-one', { planned_order: 1 }), relation('cafe', null), relation('tower', 'day-two', { visited: true, planned_order: 1 }), relation('hotel', null, { stay_from: '2099-01-01', stay_until: '2099-01-05' })]
   const activities = []
+  const connections = []
   const tryItems = []
   if (workspace) await context.routeWebSocket('**/*', ws => ws.close())
   await context.addInitScript(() => {
@@ -177,7 +178,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     if (method === 'GET' && path === '/rest/v1/trip_members') return reply(rows.map(row => ({ trip_id: row.id, role: row.role })))
     if (method === 'GET' && path === '/rest/v1/trip_user_preferences') return reply([])
     if (workspace) {
-      const tables = { places, trip_days: days, trip_places: relations, trip_activities: activities, trip_try_items: tryItems }
+      const tables = { places, trip_days: days, trip_places: relations, trip_activities: activities, trip_try_items: tryItems, trip_connections: connections }
       const table = tables[path.split('/').pop()]
       const matches = row => [...url.searchParams].every(([key, value]) => {
         if (value.startsWith('eq.')) return String(row[key]) === value.slice(3)
@@ -205,7 +206,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
           return empty()
         }
         if (method === 'POST') {
-          const inserted = { id: 'qa-row-' + (++serial), ...body }
+          const inserted = { id: table === connections ? '00000000-0000-4000-8000-' + String(++serial).padStart(12,'0') : 'qa-row-' + (++serial), ...body }
           if (table === relations) Object.assign(inserted, { visited: false, planned_time: null, planned_end_time: null })
           table.push(inserted)
           return req.headers().accept?.includes('object+json') ? reply(inserted, 201) : req.headers().prefer?.includes('return=representation') ? reply([inserted], 201) : empty()
@@ -250,7 +251,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     unexpected.push(method + ' ' + path)
     return reply({ message: 'Unmocked QA request' }, 501)
   })
-  return { calls, rows, unexpected, places, relations, days, activities, tryItems }
+  return { calls, rows, unexpected, places, relations, days, activities, tryItems, connections }
 }
 
 export async function login(page) {
