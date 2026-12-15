@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const history = [
+  { title: 'v3.1.5 · Dezember 2026', changes: ['An- und Abreise: verkehrsmittelabhängige Beschriftungen (Abflug, Terminal/Gate, Gleis, Anleger usw.), verständliche Zeitzonenkürzel mit UTC-Abweichung und Hilfe zur Sommerzeit. Bearbeitung direkt in der ausgewählten Verbindungskarte. Keine Datenbankmigration.'] },
   { title: 'v3.1.4 · Dezember 2026', changes: ['An- und Abreise unter Mehr: mehrere Flüge, Züge, Busse, Fähren, Autofahrten und Transfers verwalten; lokale Abfahrts- und Ankunftszeiten mit UTC-Abweichung, Buchungsinformationen, Tagesübersicht, Synchronisierung und Offline-Lesezugriff. Neue Reiseverbindungen in JSON-Backups enthalten. Supabase-Migration erforderlich.'] },
   { title: 'v3.1.3 · Dezember 2026', changes: ['Werkzeuge durch Mehr ersetzt: vier Hauptreiter bleiben erhalten, separate Unterbereiche für Reisedaten, bestehende Unterkünfte, Live-Fahrplan, Offline-Vorbereitung, Datensicherung und App-Verwaltung. Geplante Reisefunktionen gekennzeichnet; Rückkehr aus Versionsinformationen direkt zur App-Verwaltung. Keine Datenbankmigration.'] },
   { title: 'v3.1.2 · Dezember 2026', changes: ['Parkplätze direkt unter Heute löschen; lokale Parkdaten werden bereinigt. GPS-Adresse mit Straßenname und Hausnummer, optional bestätigter öffentlicher Parkplatzname aus Google Maps; ursprüngliche GPS-Koordinaten bleiben erhalten.'] },
