@@ -94,6 +94,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         const city={id:'qa-city',displayName:'Frankfurt am Main',formattedAddress:'Deutschland',types:['locality'],location:{lat:()=>50.11,lng:()=>8.68}}
         const station={id:'qa-station',displayName:'QA Frankfurt Fernbahnhof',formattedAddress:'Frankfurt Flughafen, Deutschland',types:['train_station'],location:{lat:()=>50.052,lng:()=>8.57}}
         const hbf={...station,id:'qa-hbf',displayName:'QA Frankfurt Hbf',location:{lat:()=>50.107,lng:()=>8.66}}
+        if(request.textQuery.includes('Koblenz') && /Bahnhof|Hbf/i.test(request.textQuery))return {places:[{id:'qa-koblenz-city',displayName:'Koblenz',types:['locality'],location:{lat:()=>50.36,lng:()=>7.60}},{id:'qa-koblenz-hbf',displayName:'QA Koblenz Hbf',formattedAddress:'Koblenz, Deutschland',types:['train_station'],location:{lat:()=>50.35,lng:()=>7.58}}]}
         if(request.textQuery.includes('Bahnhof'))return {places:[city,station,hbf]}
         if(request.textQuery.includes('Frankfurt'))return {places:[city,airport]}
         return {places:[]}

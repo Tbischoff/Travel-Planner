@@ -29,9 +29,10 @@ const props = defineProps<{
 const emit = defineEmits<{locate: []}>()
 const row = computed(()=>props.connection)
 const open = ref(false)
+const advanced = ref(false)
 const source = ref<'route'|'manual'>('route')
 const buffer = ref<string | number>(defaultDepartureBuffer[row.value.mode])
-const reserve = ref<string | number>(15)
+const reserve = ref<string | number>(0)
 const manualMinutes = ref<string | number>('')
 const mode = ref<RouteMode>('TRANSIT')
 const validPlaces = computed(()=>props.places.filter(p=>validCoordinates(p.latitude,p.longitude)))
@@ -39,11 +40,12 @@ const departingHotels = computed(()=>props.places.filter(p=>p.category==='hotel'
 const suggestedHotel = computed(()=>row.value.direction!=='arrival'&&departingHotels.value.length===1 ? departingHotels.value[0] : undefined)
 const hotelAddress = (hotel:TripPlace) => hotel.address?.trim() || hotel.name
 const previous = computed(()=>precedingConnection(row.value,props.connections))
-const initialAddress = computed(()=>previous.value?.destination || (suggestedHotel.value ? hotelAddress(suggestedHotel.value) : ''))
+const initialAddress = computed(()=>suggestedHotel.value ? hotelAddress(suggestedHotel.value) : '')
 const startId = ref<'address'|'current'>('address')
 const startAddress = ref(initialAddress.value)
 const addressKey = (value:string) => value.trim().replace(/\s+/g,' ').toLocaleLowerCase('de')
-const usePrevious = ref(true)
+const usePrevious = ref(false)
+let addressBeforePrevious = ''
 const linkedPrevious = computed(()=>startId.value==='address' && usePrevious.value && previous.value && addressKey(startAddress.value)===addressKey(previous.value.destination) ? previous.value : undefined)
 const startPlace = computed(()=>{
   if(linkedPrevious.value||startId.value!=='address'||row.value.direction==='arrival'||!startAddress.value.trim())return undefined
@@ -52,8 +54,19 @@ const startPlace = computed(()=>{
 })
 watch(initialAddress,(next,previous)=>{
   if(startAddress.value===previous)startAddress.value=next
-  usePrevious.value=true
 })
+function togglePrevious(event:Event){
+  const checked=(event.target as HTMLInputElement).checked
+  if(checked&&previous.value){
+    addressBeforePrevious=startAddress.value
+    startId.value='address';startAddress.value=previous.value.destination;usePrevious.value=true
+  } else {
+    usePrevious.value=false
+    if(previous.value&&addressKey(startAddress.value)===addressKey(previous.value.destination))startAddress.value=addressBeforePrevious
+  }
+}
+watch(startAddress,value=>{if(usePrevious.value&&previous.value&&addressKey(value)!==addressKey(previous.value.destination))usePrevious.value=false})
+watch(()=>previous.value?.id,()=>{usePrevious.value=false})
 const targetId = ref('address')
 const address = ref(row.value.origin)
 watch(()=>row.value.origin,(next,old)=>{if(address.value===old)address.value=next})
@@ -79,6 +92,8 @@ const result = computed(()=>{
   return b===null||r===null ? null : departureForecast(row.value,b,r,minutes.value,source.value==='route'?routeResult.value?.scheduledArrival:null)
 })
 const readyText = computed(()=>result.value ? forecastTime(result.value.readyBy,row.value.departure_offset) : '–')
+const totalBuffer = computed(()=>(forecastMinutes(buffer.value,720)??0)+(forecastMinutes(reserve.value,360)??0))
+const targetDisplay = computed(()=>routeResult.value?.targetLabel || targetPlace.value?.name || address.value || row.value.origin)
 const leaveText = computed(()=>result.value?.leaveBy == null ? '' : forecastTime(result.value.leaveBy,row.value.departure_offset))
 const slack = computed(()=>linkedPrevious.value && result.value?.leaveBy!=null ? transferSlack(result.value.leaveBy,linkedPrevious.value) : null)
 const stateText = computed(()=>{
@@ -157,8 +172,8 @@ async function calculate() {
     const targets=target?resolvedPoint(target):await resolveAddress(address.value,'Abfahrtsort',row.value.mode)
     if(myGeneration!==generation)return
     if(!starts.length||!targets.length)throw new Error('Start- oder Abfahrtsort fehlt.')
-    // Explicit confirmation for newly resolved locations. Known saved places/GPS require no extra dialog.
-    if(!startPoint.value||!target){
+    // Calculate directly for unique endpoints; ask only when the search yields several plausible places.
+    if(starts.length>1||targets.length>1){
       selection.value={starts,targets}
       startOption.value=starts.length===1?'0':''
       targetOption.value=targets.length===1?'0':''
@@ -182,7 +197,7 @@ async function computeRoute(start:ResolvedPlace,target:ResolvedPlace,myGeneratio
     if(!plan||myGeneration!==generation)return
     const origin=start.point,destination=target.point,startLabel=start.label,targetLabel=target.label
     // An identical confirmed point needs no route service call; buffers still apply.
-    if(origin.lat===destination.lat&&origin.lng===destination.lng){routeResult.value={minutes:0,scheduledArrival:null,startLabel,targetLabel};selection.value=null;return}
+    if(origin.lat===destination.lat&&origin.lng===destination.lng&&addressKey(startLabel)===addressKey(targetLabel)){routeResult.value={minutes:0,scheduledArrival:null,startLabel,targetLabel};selection.value=null;return}
     if(mode.value==='TRANSIT'&&plan.routeTarget<=Date.now())throw new Error('Die gewünschte Ankunftszeit liegt in der Vergangenheit. Bitte eine manuelle Wegzeit eingeben.')
     const query:Record<string,unknown>={origin,destination,travelMode:mode.value,fields:['path','distanceMeters','durationMillis','legs']}
     if(mode.value==='TRANSIT'){
@@ -213,82 +228,86 @@ async function computeRoute(start:ResolvedPlace,target:ResolvedPlace,myGeneratio
     <button class="forecast-button forecast-toggle" type="button" :aria-expanded="open" @click="open=!open">Abreiseprognose {{ open ? '▴' : '▾' }}</button>
     <div v-if="open" class="forecast-content" aria-label="Abreiseprognose">
       <div class="forecast-result">
-        <small>Spätestens vor Ort sein · {{ row.origin }}</small>
-        <strong>{{ readyText }} <small>{{ offsetLabel(row.departure_offset) }}</small></strong>
+        <small>Reiseverbindung</small>
+        <strong>{{ row.origin }} → {{ row.destination }}</strong>
         <template v-if="leaveText">
           <small>Empfohlener spätester Aufbruch</small>
           <strong class="forecast-leave">{{ leaveText }} <small>{{ offsetLabel(row.departure_offset) }}</small></strong>
-          <small>{{ minutes }} Min. Anfahrt · {{ buffer }} Min. vor Abfahrt · {{ reserve }} Min. zusätzliche Reserve</small>
-          <small v-if="routeResult && source==='route'">Route nach {{ routeResult.targetLabel }} · Start: {{ routeResult.startLabel }} · Schätzung, keine Garantie</small>
+          <small>{{ minutes }} Min. Anfahrt · {{ totalBuffer }} Min. Zeitpuffer</small>
+          <small v-if="routeResult && source==='route'">Route nach {{ routeResult.targetLabel }} · Start: {{ routeResult.startLabel }} · Schätzung</small>
           <small v-else>Manuell angegebene Wegzeit · Schätzung</small>
-          <small v-if="stateText" class="forecast-warning">{{ stateText }}</small>
-          <small v-if="slack!==null" :class="slack<0?'forecast-warning':''"><strong>{{ slack<0 ? 'Anschluss gefährdet: ' + Math.abs(slack) + ' Min. zu wenig Zeit' : 'Anschluss: ' + slack + ' Min. verbleibender Puffer' }}</strong> · auf Basis der geplanten vorherigen Ankunft.</small>
         </template>
-        <small v-else>Aufbruchzeit erst mit bekannter Anfahrtsdauer berechenbar.</small>
+        <small>Spätestens vor Ort: {{ readyText }} ({{ offsetLabel(row.departure_offset) }})</small>
+        <small v-if="stateText" class="forecast-warning">{{ stateText }}</small>
+        <small v-if="slack!==null" :class="slack<0?'forecast-warning':''"><strong>{{ slack<0 ? 'Anschluss gefährdet: ' + Math.abs(slack) + ' Min. zu wenig Zeit' : 'Anschluss: ' + slack + ' Min. verbleibender Puffer' }}</strong></small>
       </div>
       <label>Startpunkt<select v-model="startId" aria-label="Startpunkt"><option value="address">Feste Adresse</option><option value="current">Aktueller Standort</option></select></label>
       <label v-if="startId==='address'">Startadresse<input v-model="startAddress" aria-label="Startadresse" maxlength="250" placeholder="Straße, Hausnummer, Ort"></label>
       <div v-else class="forecast-hotel">
-        <small>Es wird dein jetziger Standort verwendet, auch bei einer Reise in der Zukunft.</small>
         <button type="button" class="forecast-button" :disabled="locationLoading" @click="emit('locate')">{{ locationLoading ? 'Standort wird ermittelt …' : currentLocation ? 'Standort aktualisieren' : 'Standort ermitteln' }}</button>
         <small v-if="locationStatus">{{ locationStatus }}</small>
-        <small v-if="!currentLocation && !locationLoading">Für die Routenberechnung ist eine Standortfreigabe erforderlich.</small>
+        <small>Hier wird dein jetziger Standort verwendet.</small>
+        <small v-if="!currentLocation && !locationLoading">Standortfreigabe erforderlich.</small>
       </div>
-      <div v-if="startId==='address' && previous && addressKey(startAddress)===addressKey(previous.destination)" class="forecast-hotel">
-        <label class="forecast-check"><input v-model="usePrevious" type="checkbox"> Vorherige Verbindung berücksichtigen</label>
-        <template v-if="linkedPrevious && previousArrival!==null">
-          <small><strong>Vorherige Ankunft: {{ linkedPrevious.destination }}</strong> · {{ forecastTime(previousArrival,linkedPrevious.arrival_offset) }} ({{ offsetLabel(linkedPrevious.arrival_offset) }})</small>
-          <small>Vorgeschlagener Umstieg. Ort und Anschlusszeit bitte prüfen; Verspätungen sind nicht enthalten.</small>
-          
-        </template>
-      </div>
-      <div v-if="startHotel" class="forecast-hotel">
-        <small><strong>{{ startHotel.name }}</strong></small>
-        <small v-if="validStayClock(checkinClock)">Check-in ab {{ checkinClock.slice(0,5) }} Uhr (Ortszeit)</small>
-        <small v-if="validStayClock(checkoutClock)">Check-out bis {{ checkoutClock.slice(0,5) }} Uhr (Ortszeit)</small>
-        <small v-else>Check-out-Uhrzeit noch nicht hinterlegt.</small>
-        <small v-if="checkoutBy"><strong>Check-out spätestens: {{ checkoutBy }}</strong> · Zeitzone des Reiseziels ({{ zone }})</small>
-        <small v-if="relevantCheckout && checkout!==null && result?.leaveBy!=null && result.leaveBy > checkout" class="forecast-warning">Zimmerabgabe liegt vor dem Aufbruch. Gegebenenfalls Gepäckaufbewahrung einplanen.</small>
-        <small v-if="relevantCheckout && checkout===null && validStayClock(checkoutClock)">Hotelzeitzone nicht eindeutig: Check-out separat prüfen.</small>
-        <small v-if="checkin!==null && result?.leaveBy!=null && checkin>result.leaveBy" class="forecast-warning">Der Aufbruch liegt vor der hinterlegten Check-in-Zeit.</small>
-      </div>
-      <div class="forecast-fields">
-        <label>Vor Abfahrt vor Ort (Min.)<input v-model="buffer" type="number" min="0" max="720" step="1"></label>
-        <label>Zusätzliche Reserve (Min.)<input v-model="reserve" type="number" min="0" max="360" step="1"></label>
-      </div>
-      <small>Vorgaben sind anpassbare Planungswerte. Check-in-/Boardingfristen des Anbieters prüfen.</small>
-      <label>Anfahrtsdauer<select v-model="source" aria-label="Anfahrtsdauer"><option value="route">Route berechnen</option><option value="manual">Manuell eingeben</option></select></label>
-      <template v-if="source==='manual'">
-        <label>Wegzeit in Minuten<input v-model="manualMinutes" type="number" min="0" max="1440" step="1" placeholder="z. B. 45"></label>
-      </template>
-      <template v-else>
-        <label>Abfahrtsort<select v-model="targetId" aria-label="Abfahrtsort"><option value="">Bitte auswählen</option><option value="address">{{ connectionLabels[row.mode].origin }} suchen</option><option v-for="place in validPlaces" :key="place.id" :value="place.id">{{ place.name }}</option></select></label>
-        <label v-if="targetId==='address'">{{ connectionLabels[row.mode].origin }} (Name oder Adresse)<input v-model="address" aria-label="Adresse des Abfahrtsorts" maxlength="250" :placeholder="connectionLabels[row.mode].origin"></label>
+      <div class="forecast-to"><small>Fahrt zum Abfahrtsort</small><strong>{{ targetDisplay }}</strong></div>
+      <template v-if="source==='route'">
         <label>Verkehrsmittel<select v-model="mode" aria-label="Verkehrsmittel"><option value="TRANSIT">ÖPNV</option><option value="DRIVING">Auto</option><option value="WALKING">Zu Fuß</option></select></label>
-        <button type="button" class="forecast-button forecast-primary" :disabled="busy || !!selection || !online || !hasStart || !targetId || !result || (targetId==='address' && !address.trim())" @click="calculate">{{ busy ? 'Orte oder Route werden gesucht …' : 'Anfahrt berechnen' }}</button>
+        <button type="button" class="forecast-button forecast-primary" :disabled="busy || !!selection || !online || !hasStart || !targetId || !result || (targetId==='address' && !address.trim())" @click="calculate">{{ busy ? 'Wird berechnet …' : 'Abfahrt berechnen' }}</button>
         <div v-if="selection" class="forecast-hotel" aria-label="Ortsauswahl für Anfahrt">
-          <strong>Bitte Start und Ziel prüfen</strong>
-          <label>Start auswählen<select v-model="startOption" aria-label="Start auswählen" :disabled="busy"><option value="" disabled>Bitte auswählen</option><option v-for="(item,i) in selection.starts" :key="i" :value="String(i)">{{ item.label }}{{ item.detail ? ' – '+item.detail : '' }}</option></select></label>
-          <label>Ziel auswählen<select v-model="targetOption" aria-label="Ziel auswählen" :disabled="busy"><option value="" disabled>Bitte auswählen</option><option v-for="(item,i) in selection.targets" :key="i" :value="String(i)">{{ item.label }}{{ item.detail ? ' – '+item.detail : '' }}</option></select></label>
-          <small v-if="selectedTarget?.detail">{{ selectedTarget.detail }}</small>
+          <strong>Mehrere mögliche Orte gefunden</strong>
+          <label v-if="selection.starts.length>1">Start auswählen<select v-model="startOption" aria-label="Start auswählen" :disabled="busy"><option value="" disabled>Bitte auswählen</option><option v-for="(item,i) in selection.starts" :key="i" :value="String(i)">{{ item.label }}{{ item.detail ? ' – '+item.detail : '' }}</option></select></label>
+          <small v-else>Start: {{ selectedStart?.label }}</small>
+          <label v-if="selection.targets.length>1">Ziel auswählen<select v-model="targetOption" aria-label="Ziel auswählen" :disabled="busy"><option value="" disabled>Bitte auswählen</option><option v-for="(item,i) in selection.targets" :key="i" :value="String(i)">{{ item.label }}{{ item.detail ? ' – '+item.detail : '' }}</option></select></label>
+          <small v-else>Ziel: {{ selectedTarget?.label }}{{ selectedTarget?.detail ? ' – '+selectedTarget.detail : '' }}</small>
           <button type="button" class="forecast-button forecast-primary" :disabled="busy || !selectedStart || !selectedTarget" @click="confirmSelection">{{ busy ? 'Route wird berechnet …' : 'Auswahl bestätigen und Route berechnen' }}</button>
           <button type="button" class="forecast-button" :disabled="busy" @click="selection=null">Abbrechen</button>
         </div>
-        <small v-if="!online">Online-Verbindung für neue Routen erforderlich. Manuelle Wegzeit ist offline nutzbar.</small>
+        <small v-if="!online">Offline: Wegzeit in den erweiterten Einstellungen manuell eingeben.</small>
       </template>
+      <small v-else>Manuelle Anfahrtsdauer: {{ minutes===null?'noch nicht eingegeben':minutes+' Min.' }}</small>
       <small v-if="error" role="alert" class="forecast-warning">{{ error }}</small>
       <small v-if="!result" role="alert" class="forecast-warning">Bitte gültige Pufferzeiten angeben.</small>
+      <div v-if="startHotel" class="forecast-hotel">
+        <small><strong>{{ startHotel.name }}</strong> · <template v-if="validStayClock(checkoutClock)">Check-out bis {{ checkoutClock.slice(0,5) }} Uhr</template><template v-else>Check-out-Uhrzeit fehlt</template></small>
+        <small v-if="checkoutBy"><strong>Check-out spätestens: {{ checkoutBy }}</strong> (Ortszeit)</small>
+        <small v-if="relevantCheckout && checkout!==null && result?.leaveBy!=null && result.leaveBy > checkout" class="forecast-warning">Zimmerabgabe liegt vor dem Aufbruch. Gegebenenfalls Gepäckaufbewahrung einplanen.</small>
+        <small v-if="relevantCheckout && checkout===null && validStayClock(checkoutClock)" class="forecast-warning">Hotelzeitzone nicht eindeutig: Check-out separat prüfen.</small>
+        <small v-if="checkin!==null && result?.leaveBy!=null && checkin>result.leaveBy" class="forecast-warning">Der Aufbruch liegt vor der hinterlegten Check-in-Zeit.</small>
+      </div>
       <div v-if="conflicts.length" class="forecast-warning"><strong>Tagesplanung prüfen</strong><small>Geplante Stopps nach dem empfohlenen Aufbruch: {{ conflicts.join(', ') }}</small></div>
+      <button type="button" class="forecast-button forecast-advanced" :aria-expanded="advanced" @click="advanced=!advanced">Erweiterte Einstellungen {{ advanced ? '▴' : '▾' }}</button>
+      <div v-if="advanced" class="forecast-settings" aria-label="Erweiterte Einstellungen">
+        <div class="forecast-fields">
+          <label>Vor Abfahrt vor Ort (Min.)<input v-model="buffer" type="number" min="0" max="720" step="1"></label>
+          <label>Zusätzliche Reserve (Min.)<input v-model="reserve" type="number" min="0" max="360" step="1"></label>
+        </div>
+        <small>Planungswerte; Check-in- und Boardingfristen des Anbieters prüfen. Routen sind Schätzungen.</small>
+        <label>Anfahrtsdauer<select v-model="source" aria-label="Anfahrtsdauer"><option value="route">Route berechnen</option><option value="manual">Manuell eingeben</option></select></label>
+        <label v-if="source==='manual'">Wegzeit in Minuten<input v-model="manualMinutes" type="number" min="0" max="1440" step="1" placeholder="z. B. 45"></label>
+        <template v-else>
+          <label>Abfahrtsort<select v-model="targetId" aria-label="Abfahrtsort"><option value="">Bitte auswählen</option><option value="address">{{ connectionLabels[row.mode].origin }} suchen</option><option v-for="place in validPlaces" :key="place.id" :value="place.id">{{ place.name }}</option></select></label>
+          <label v-if="targetId==='address'">{{ connectionLabels[row.mode].origin }} (Name oder Adresse)<input v-model="address" aria-label="Adresse des Abfahrtsorts" maxlength="250" :placeholder="connectionLabels[row.mode].origin"></label>
+          <button v-if="targetId!=='address'||address!==row.origin" type="button" class="forecast-button" @click="targetId='address';address=row.origin">Abfahrtsort aus Verbindung übernehmen</button>
+        </template>
+        <div v-if="previous" class="forecast-hotel">
+          <label class="forecast-check"><input :checked="!!linkedPrevious" type="checkbox" @change="togglePrevious"> Vorherige Verbindung berücksichtigen</label>
+          <template v-if="linkedPrevious && previousArrival!==null">
+            <small><strong>Vorherige Ankunft: {{ linkedPrevious.destination }}</strong> · {{ forecastTime(previousArrival,linkedPrevious.arrival_offset) }} ({{ offsetLabel(linkedPrevious.arrival_offset) }})</small>
+            <small>Vorgeschlagener Umstieg; Verspätungen nicht enthalten.</small>
+          </template>
+        </div>
+        <small v-if="startHotel && validStayClock(checkinClock)">Check-in ab {{ checkinClock.slice(0,5) }} Uhr (Ortszeit)</small>
+      </div>
     </div>
   </div>
 </template>
 <style scoped>
-.departure-forecast,.forecast-content,.forecast-result,.forecast-hotel{display:grid;gap:8px;min-width:0}
+.departure-forecast,.forecast-content,.forecast-result,.forecast-hotel,.forecast-settings,.forecast-to{display:grid;gap:8px;min-width:0}
 .forecast-content{background:#f6f9f7;border:1px solid #dce5e1;border-radius:9px;padding:10px}
 .forecast-result{background:white;border-radius:7px;padding:10px}
 .forecast-result strong{font-size:.92rem;color:#243b37}
 .forecast-result .forecast-leave{color:#2f625d;font-size:1.04rem}
-.forecast-content small{display:block;color:#596d65;font-size:.76rem;overflow-wrap:anywhere;line-height:1.4}
+.forecast-to{background:white;border-radius:7px;padding:8px;gap:3px;color:#243b37;font-size:.84rem}.forecast-settings{border-top:1px solid #dce5e1;padding-top:8px}.forecast-advanced{min-height:36px;border-color:transparent;background:transparent}.forecast-content small{display:block;color:#596d65;font-size:.76rem;overflow-wrap:anywhere;line-height:1.4}
 .forecast-content .forecast-warning{display:grid;gap:3px;background:#fff3dc;color:#87530d;padding:7px;border-radius:6px;overflow-wrap:anywhere}
 .forecast-warning small{color:#87530d}
 .forecast-hotel{background:white;padding:8px;border-radius:7px}
