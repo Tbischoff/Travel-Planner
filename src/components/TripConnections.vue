@@ -28,7 +28,7 @@ defineExpose({close})
 </script>
 <template>
   <section class="connections" aria-label="An- und Abreise">
-    <p class="muted">Flüge, Züge und weitere Verbindungen dieser Reise. Alle Zeiten sind Ortszeiten mit eigener UTC-Abweichung.</p>
+    <p class="muted">Flüge, Züge und weitere Verbindungen dieser Reise. Alle Zeiten sind Ortszeiten mit eigener GMT-Abweichung.</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!available" class="muted">Nur gespeicherte Daten verfügbar. Zum Bearbeiten ist eine Internetverbindung und die eingerichtete Datenbank erforderlich.</p>
     <button v-if="canEdit" class="connection-button primary" type="button" :disabled="busy || !available" @click="open()">Verbindung hinzufügen</button>
