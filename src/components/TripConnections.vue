@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { connectionModes, connectionDirections, connectionDate, offsetLabel, timezoneLabel, timezoneHelp, connectionLabels, connectionError, sortConnections, type ConnectionInput, type TripConnection } from '../utils/tripConnections'
+import { connectionModes, connectionDirections, connectionDate, offsetLabel, timezoneLabel, timezoneHelp, timezoneExamples, availableOffsets, connectionLabels, connectionError, sortConnections, type ConnectionInput, type TripConnection } from '../utils/tripConnections'
 const props = defineProps<{ rows: TripConnection[]; startDate: string; canEdit: boolean; busy: boolean; error: string; available: boolean }>()
 const emit = defineEmits<{ save: [input: ConnectionInput, id: string | null]; remove: [row: TripConnection] }>()
 const editing = ref(false)
 const editId = ref<string | null>(null)
 const localError = ref('')
 const draft = ref<ConnectionInput>(empty())
-const offsets = computed(() => [...new Set([...Array.from({length:105},(_,i)=>-720+i*15),draft.value.departure_offset,draft.value.arrival_offset])].sort((a,b)=>a-b))
+const departureExamples = computed(() => timezoneExamples(draft.value.departure_date))
+const arrivalExamples = computed(() => timezoneExamples(draft.value.arrival_date))
+const departureOffsets = computed(() => availableOffsets(draft.value.departure_offset,...Object.keys(departureExamples.value).map(Number)))
+const arrivalOffsets = computed(() => availableOffsets(draft.value.arrival_offset,...Object.keys(arrivalExamples.value).map(Number)))
 const labels = computed(() => connectionLabels[draft.value.mode])
 function empty(): ConnectionInput {
   return { direction:'arrival', mode:'flight', origin:'', destination:'', departure_date:props.startDate, departure_time:'', departure_offset:60, arrival_date:props.startDate, arrival_time:'', arrival_offset:60, connection_number:'', booking_reference:'', departure_details:'', arrival_details:'', notes:'' }
@@ -42,14 +45,14 @@ defineExpose({close})
         <label>{{ labels.origin }} <input v-model="draft.origin" required maxlength="200"></label>
         <label>{{ labels.departure === 'Abflug' ? 'Abflugdatum' : 'Abfahrtsdatum' }} <input v-model="draft.departure_date" type="date" required></label>
         <label>{{ labels.departure === 'Abflug' ? 'Abflugzeit' : 'Abfahrtszeit' }} <input v-model="draft.departure_time" type="time" required></label>
-        <label>Zeitzone {{ labels.departure }} <select v-model.number="draft.departure_offset" :title="timezoneHelp" aria-describedby="connection-timezone-help"><option v-for="offset in offsets" :key="offset" :value="offset">{{ timezoneLabel(offset) }}</option></select></label>
+        <label>Zeitzone {{ labels.departure }} <select v-model.number="draft.departure_offset" :title="timezoneHelp" aria-describedby="connection-timezone-help"><option v-for="offset in departureOffsets" :key="offset" :value="offset">{{ timezoneLabel(offset, departureExamples) }}</option></select></label>
         <label>{{ labels.departureDetails }} <input v-model="draft.departure_details" maxlength="300"></label>
       </fieldset>
       <fieldset><legend>Ankunft</legend>
         <label>{{ labels.destination }} <input v-model="draft.destination" required maxlength="200"></label>
         <label>Ankunftsdatum <input v-model="draft.arrival_date" type="date" required></label>
         <label>Ankunftszeit <input v-model="draft.arrival_time" type="time" required></label>
-        <label>Zeitzone Ankunft <select v-model.number="draft.arrival_offset" :title="timezoneHelp" aria-describedby="connection-timezone-help"><option v-for="offset in offsets" :key="offset" :value="offset">{{ timezoneLabel(offset) }}</option></select></label>
+        <label>Zeitzone Ankunft <select v-model.number="draft.arrival_offset" :title="timezoneHelp" aria-describedby="connection-timezone-help"><option v-for="offset in arrivalOffsets" :key="offset" :value="offset">{{ timezoneLabel(offset, arrivalExamples) }}</option></select></label>
         <label>{{ labels.arrivalDetails }} <input v-model="draft.arrival_details" maxlength="300"></label>
       </fieldset>
       <label>{{ labels.number }} <input v-model="draft.connection_number" maxlength="100"></label>
