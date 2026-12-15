@@ -7,7 +7,7 @@ import { markerChanges, placeMarkerPosition, type MarkerPosition } from '../util
 import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
 import TripConnections from '../components/TripConnections.vue'
-import { connectionError, connectionDate, connectionDirections, connectionModes, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
+import { connectionError, connectionDate, connectionDirections, connectionModes, connectionLabels, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { openingStatus, openingDetail, plannedOpeningCheck, destinationTimeZone } from '../utils/openingStatus'
@@ -5108,7 +5108,7 @@ onUnmounted(() => {
             <div v-for="row in dayConnections" :key="row.id" class="more-hotel-row">
               <strong>{{ connectionDirections[row.direction] }} · {{ connectionModes[row.mode] }} {{ row.connection_number }}</strong>
               <span>{{ row.origin }} → {{ row.destination }}</span>
-              <small v-if="row.departure_date === selectedDay">Abfahrt: {{ row.departure_time.slice(0,5) }} · {{ offsetLabel(row.departure_offset) }}</small>
+              <small v-if="row.departure_date === selectedDay">{{ connectionLabels[row.mode].departure }}: {{ row.departure_time.slice(0,5) }} · {{ offsetLabel(row.departure_offset) }}</small>
               <small v-if="row.arrival_date === selectedDay">Ankunft: {{ row.arrival_time.slice(0,5) }} · {{ offsetLabel(row.arrival_offset) }}</small>
               <small v-if="row.departure_date !== row.arrival_date">{{ connectionDate(row.departure_date) }} – {{ connectionDate(row.arrival_date) }}</small>
             </div>
