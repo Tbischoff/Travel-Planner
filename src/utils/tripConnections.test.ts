@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionError, connectionInstant, connectionsForDay, offsetLabel, timezoneLabel, connectionLabels, sortConnections, validConnection, type TripConnection } from './tripConnections'
+import { connectionError, connectionInstant, connectionsForDay, offsetLabel, timezoneLabel, timezoneExamples, availableOffsets, connectionLabels, sortConnections, validConnection, type TripConnection } from './tripConnections'
 const base: TripConnection = { id:'00000000-0000-4000-8000-000000000001', trip_id:'trip-a', direction:'arrival', mode:'flight', origin:'FRA', destination:'LHR', departure_date:'2027-01-01', departure_time:'10:00', departure_offset:60, arrival_date:'2027-01-01', arrival_time:'09:45', arrival_offset:0, connection_number:'LH', booking_reference:'', departure_details:'', arrival_details:'', notes:'' }
 describe('trip connections', () => {
   it('uses the respective local UTC offsets rather than comparing wall clocks', () => {
@@ -26,11 +26,18 @@ describe('trip connections', () => {
     expect(connectionLabels.train.departureDetails).toContain('Gleis')
     expect(connectionLabels.ferry.departureDetails).toContain('Terminal')
     expect(connectionError({...base,arrival_time:'08:59'})).toContain('Abflug')
-    expect(timezoneLabel(0)).toBe('GMT+00:00 · WEZ (WET)')
-    expect(timezoneLabel(60)).toContain('GMT+01:00 · MEZ (CET)')
-    expect(timezoneLabel(120)).toContain('MESZ (CEST)')
-    expect(timezoneLabel(345)).toContain('GMT+05:45')
-    expect(timezoneLabel(75)).toBe('GMT+01:15')
+    const winter=timezoneExamples('2027-01-01')
+    const summer=timezoneExamples('2027-07-01')
+    expect(timezoneLabel(0,winter)).toBe('GMT+00:00 – London, Lissabon, Dublin')
+    expect(timezoneLabel(60,winter)).toBe('GMT+01:00 – Berlin, Paris, Rom')
+    expect(timezoneLabel(120,summer)).toBe('GMT+02:00 – Berlin, Paris, Rom')
+    expect(timezoneLabel(60,summer)).toBe('GMT+01:00 – London, Lissabon, Dublin')
+    expect(timezoneLabel(345,winter)).toBe('GMT+05:45 – Kathmandu')
+    expect(timezoneLabel(75,winter)).toBe('GMT+01:15')
+    expect(availableOffsets()).not.toContain(75)
+    expect(availableOffsets()).toContain(345)
+    expect(availableOffsets()).toContain(-570)
+    expect(availableOffsets(75)).toContain(75)
   })
   it('sorts by departure instant and displays fractional offsets', () => {
     const later={...base,id:'later',departure_time:'12:00',arrival_time:'13:00'}
