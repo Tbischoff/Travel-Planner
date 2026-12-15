@@ -6,6 +6,8 @@ import { RequestCache, plannedRouteKey } from '../utils/requestCache'
 import { markerChanges, placeMarkerPosition, type MarkerPosition } from '../utils/placeMarkers'
 import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
+import TripConnections from '../components/TripConnections.vue'
+import { connectionError, connectionDate, connectionDirections, connectionModes, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { openingStatus, openingDetail, plannedOpeningCheck, destinationTimeZone } from '../utils/openingStatus'
@@ -34,9 +36,9 @@ const router = useRouter()
 const workspaceRoute = useRoute()
 // Keep the internal tools ID and legacy links; the visible workspace is now Mehr.
 type WorkspaceTab = 'plan' | 'places' | 'today' | 'tools'
-type MoreSection = 'menu' | 'trip' | 'hotels' | 'transit' | 'offline' | 'backup' | 'settings'
-const moreSections: readonly MoreSection[] = ['menu', 'trip', 'hotels', 'transit', 'offline', 'backup', 'settings']
-const moreTitles: Record<MoreSection, string> = { menu: 'Mehr', trip: 'Reisedaten', hotels: 'Unterkünfte', transit: 'Live-Fahrplan', offline: 'Offline-Vorbereitung', backup: 'Datensicherung', settings: 'App-Verwaltung' }
+type MoreSection = 'menu' | 'trip' | 'hotels' | 'connections' | 'transit' | 'offline' | 'backup' | 'settings'
+const moreSections: readonly MoreSection[] = ['menu', 'trip', 'hotels', 'connections', 'transit', 'offline', 'backup', 'settings']
+const moreTitles: Record<MoreSection, string> = { menu: 'Mehr', trip: 'Reisedaten', hotels: 'Unterkünfte', connections: 'An- und Abreise', transit: 'Live-Fahrplan', offline: 'Offline-Vorbereitung', backup: 'Datensicherung', settings: 'App-Verwaltung' }
 const initialMore = workspaceRoute.query.tab === 'tools' || workspaceRoute.query.tab === 'more'
 const requestedSection = workspaceRoute.query.section
 const moreSection = ref<MoreSection>(initialMore && typeof requestedSection === 'string' && moreSections.includes(requestedSection as MoreSection) ? requestedSection as MoreSection : 'menu')
@@ -50,7 +52,7 @@ const moreGroups = [
   { title: 'Reiseorganisation', entries: [
     { id: 'trip', icon: '▦', title: 'Reisedaten', description: 'Reiseziel, Reisezeitraum und Verwaltung' },
     { id: 'hotels', icon: '▤', title: 'Unterkünfte', description: 'Gespeicherte Unterkünfte und Aufenthalte' },
-    { id: null, icon: '✈', title: 'An- und Abreise', description: 'Flüge, Züge und Transfers' },
+    { id: 'connections', icon: '✈', title: 'An- und Abreise', description: 'Flüge, Züge und Transfers' },
     { id: null, icon: '▧', title: 'Buchungen & Dokumente', description: 'Tickets und Reiseunterlagen' },
     { id: null, icon: '€', title: 'Reisefinanzen', description: 'Budget und Ausgaben' },
   ] },
@@ -63,6 +65,69 @@ const moreGroups = [
 ] satisfies { title: string; entries: { id: MoreSection | null; icon: string; title: string; description: string }[] }[]
 const places = ref<TripPlace[]>([])
 const tripDays = ref<TripDay[]>([])
+const connections = ref<TripConnection[]>([])
+const connectionsReady = ref(false)
+const connectionsBusy = ref(false)
+const connectionsError = ref('')
+const connectionPanel = ref<InstanceType<typeof TripConnections> | null>(null)
+let connectionGeneration = 0
+async function loadConnections(force = false) {
+  const trip = trips.currentTrip
+  const user = auth.user?.id
+  if (!trip || !user || !navigator.onLine || (connectionsBusy.value && !force)) return
+  const generation = ++connectionGeneration
+  try {
+    const { data, error } = await supabase.from('trip_connections').select('*').eq('trip_id',trip.id)
+    if (realtimeDisposed || generation !== connectionGeneration || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    if (error) throw error
+    if (!(data || []).every(row => validConnection(row,trip.id))) throw new Error('Ungültige Verbindungsdaten empfangen.')
+    connections.value = sortConnections((data || []) as TripConnection[])
+    connectionsReady.value = true
+    connectionsError.value = ''
+    saveTripSnapshot()
+  } catch (cause) {
+    if (realtimeDisposed || generation !== connectionGeneration || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    connectionsReady.value = false
+    connectionsError.value = 'Verbindungen konnten nicht geladen werden: ' + (cause instanceof Error ? cause.message : String((cause as {message?:string})?.message || 'Datenbankverbindung prüfen.'))
+  }
+}
+async function saveConnection(input: ConnectionInput, id: string | null) {
+  const trip = trips.currentTrip, user = auth.user?.id
+  if (!trip || !user || !trips.canEditContent || !connectionsReady.value || !navigator.onLine || connectionsBusy.value) return
+  const validation = connectionError(input)
+  if (validation) { connectionsError.value = validation; return }
+  if (id && !connections.value.some(row => row.id === id)) return
+  connectionsBusy.value = true
+  ++connectionGeneration
+  try {
+    const request = id
+      ? supabase.from('trip_connections').update(input).eq('id',id).eq('trip_id',trip.id)
+      : supabase.from('trip_connections').insert({ ...input,trip_id:trip.id })
+    const { error } = await request
+    if (error) throw error
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    connectionPanel.value?.close()
+    await loadConnections(true)
+  } catch (cause) {
+    connectionsError.value = 'Speichern fehlgeschlagen: ' + (cause as {message?:string})?.message
+  } finally { connectionsBusy.value = false }
+}
+async function removeConnection(row: TripConnection) {
+  const trip = trips.currentTrip, user = auth.user?.id
+  if (!trip || row.trip_id !== trip.id || !user || !trips.canEditContent || !connectionsReady.value || !navigator.onLine || connectionsBusy.value) return
+  if (!confirm('Verbindung ' + row.origin + ' → ' + row.destination + ' wirklich löschen?')) return
+  connectionsBusy.value = true
+  ++connectionGeneration
+  try {
+    const { error } = await supabase.from('trip_connections').delete().eq('id',row.id).eq('trip_id',trip.id)
+    if (error) throw error
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    connectionPanel.value?.close()
+    await loadConnections(true)
+  } catch (cause) { connectionsError.value = 'Löschen fehlgeschlagen: ' + (cause as {message?:string})?.message }
+  finally { connectionsBusy.value = false }
+}
+
 const destinationCrestUrl = ref('')
 const destinationCountry = ref('')
 let crestRequestId = 0
@@ -999,6 +1064,8 @@ const selectedDay = ref('unplanned')
 const dayPlanSaving = ref(false)
 const dayPlanError = ref('')
 const selectedDayRecord = computed(() => tripDays.value.find(day => day.day_date === selectedDay.value))
+const dayConnections = computed(() => connectionsForDay(connections.value,selectedDay.value))
+function openConnectionOverview() { openWorkspaceTab('tools'); openMoreSection('connections') }
 const stopTravelModes = ref<Record<string,StopTravelMode>>({})
 function stopModeStorageKey(tripId: string) { return 'travelPlanner:trip:' + tripId + ':stopTravelModesV2' }
 function loadStopTravelModes() {
@@ -4039,7 +4106,7 @@ let realtimeRefreshRequested = false
 let realtimeDisposed = false
 function realtimeWritePending() {
   return loading.value || editingPlace.value || pendingPlanningWrites > 0 || dayPlanSaving.value
-    || activitySaving.value || addPlaceSaving.value || parkingSaving.value || backupImporting.value || anchorSaving.value
+    || activitySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || backupImporting.value || anchorSaving.value
     || visitedUpdating.value.length > 0 || Boolean(stopDrag)
 }
 async function refreshRemotePlaces() {
@@ -4076,7 +4143,7 @@ async function refreshRemotePlaces() {
     refreshMarkerAppearances()
     saveTripSnapshot()
     // A failure in a secondary query must not prevent metadata/marker refresh.
-    await Promise.all([loadActivities(), syncStopTravelModes()])
+    await Promise.all([loadActivities(), syncStopTravelModes(), loadConnections()])
     if (!realtimeDisposed && trips.currentTrip?.id === trip.id) saveTripSnapshot()
   } catch (cause) {
     console.error('Realtime-Aktualisierung fehlgeschlagen', cause)
@@ -4104,6 +4171,7 @@ function subscribeTripRealtime() {
       // Refresh only if the changed place is linked to this workspace.
       if (isRelevantPlaceUpdate(payload.new, places.value)) scheduleRealtimeRefresh()
     })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_connections', filter: 'trip_id=eq.' + trip.id }, () => scheduleRealtimeRefresh())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_activities', filter: 'trip_id=eq.' + trip.id }, () => scheduleRealtimeRefresh())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_try_items', filter: 'trip_id=eq.' + trip.id }, () => { void loadTryItems() })
     .subscribe(status => {
@@ -4279,7 +4347,7 @@ function saveTripSnapshot() {
   if (!trip || !auth.user || !navigator.onLine || tryError.value || offlineCacheDisabled.value) return
   try {
     const savedAt = new Date().toISOString()
-    localStorage.setItem(snapshotKey(trip.id), JSON.stringify({ trip, places: places.value, days: tripDays.value, activities: activities.value, tryItems: tryItems.value, savedAt }))
+    localStorage.setItem(snapshotKey(trip.id), JSON.stringify({ trip, places: places.value, days: tripDays.value, activities: activities.value, tryItems: tryItems.value, connections: connections.value, savedAt }))
     offlineSnapshotTime.value = savedAt
     offlineSnapshotError.value = ''
   } catch { offlineSnapshotError.value = 'Reisedaten konnten nicht lokal gespeichert werden.' }
@@ -4295,6 +4363,8 @@ function restoreTripSnapshot(): boolean {
     tripDays.value = snapshot.days
     activities.value = snapshot.activities
     tryItems.value = snapshot.tryItems
+    connections.value = Array.isArray(snapshot.connections) ? snapshot.connections.filter((row: unknown) => validConnection(row,id)) : []
+    connectionsReady.value = false
     offlineSnapshotTime.value = snapshot.savedAt
     return true
   } catch { return false }
@@ -4353,7 +4423,7 @@ const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
 const tripSwitchError = ref('')
 const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
-const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
 function hasTripSnapshot(id: string): boolean {
   try {
     const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
@@ -4593,6 +4663,11 @@ onMounted(async () => {
     await syncStopTravelModes()
     await loadActivities()
     await loadTryItems()
+    try {
+      const previous = JSON.parse(localStorage.getItem(snapshotKey(trips.currentTrip.id)) || 'null')
+      if (previous?.trip?.id === trips.currentTrip.id && Array.isArray(previous.connections)) connections.value = previous.connections.filter((row: unknown) => validConnection(row,trips.currentTrip!.id))
+    } catch { /* optional cached connections */ }
+    await loadConnections()
     loadSavedNavigation()
     if (!savedNavigation.value) requestUserLocation()
     saveTripSnapshot()
@@ -5021,6 +5096,17 @@ onUnmounted(() => {
               ›
             </button>
           </div>
+          <section v-if="dayConnections.length" class="today-nearby" aria-label="Verbindungen des Reisetags">
+            <strong>✈ An- und Abreise</strong>
+            <div v-for="row in dayConnections" :key="row.id" class="more-hotel-row">
+              <strong>{{ connectionDirections[row.direction] }} · {{ connectionModes[row.mode] }} {{ row.connection_number }}</strong>
+              <span>{{ row.origin }} → {{ row.destination }}</span>
+              <small v-if="row.departure_date === selectedDay">Abfahrt: {{ row.departure_time.slice(0,5) }} · {{ offsetLabel(row.departure_offset) }}</small>
+              <small v-if="row.arrival_date === selectedDay">Ankunft: {{ row.arrival_time.slice(0,5) }} · {{ offsetLabel(row.arrival_offset) }}</small>
+              <small v-if="row.departure_date !== row.arrival_date">{{ connectionDate(row.departure_date) }} – {{ connectionDate(row.arrival_date) }}</small>
+            </div>
+            <button type="button" class="place-sort-button" @click="openConnectionOverview">Verbindungen öffnen</button>
+          </section>
           <section v-if="activeTab === 'today' && todayIsTripDay && (todayParking.length || (trips.canEditContent && !todayPreview))" class="today-nearby" aria-label="Parkplatz">
             <strong>🅿 Parkplatz</strong>
             <button
@@ -5878,6 +5964,7 @@ onUnmounted(() => {
               <button v-if="trips.canEditContent" type="button" class="place-sort-button" :disabled="!offlineNetworkOnline || offlineVisible" @click="openAddPlace(); addPlaceCategory = 'hotel'">Unterkunft hinzufügen</button>
               <small v-if="!offlineNetworkOnline" class="muted">Gespeicherte Unterkunftsdaten sind lesbar; Änderungen benötigen Internet.</small>
             </section>
+            <TripConnections v-if="moreSection === 'connections'" ref="connectionPanel" :key="trips.currentTrip?.id" :rows="connections" :start-date="trips.currentTrip?.start_date || ''" :can-edit="trips.canEditContent" :busy="connectionsBusy" :error="connectionsError" :available="connectionsReady && offlineNetworkOnline" @save="saveConnection" @remove="removeConnection" />
             <TransitBoard v-if="moreSection === 'transit'" :key="trips.currentTrip?.id" />
             <section v-if="moreSection === 'offline'" class="backup-export-panel">
               <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">
