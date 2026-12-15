@@ -15,13 +15,46 @@ export const connectionLabels: Record<ConnectionInput['mode'], { departure: stri
   car: { departure: 'Abfahrt', origin: 'Startort', destination: 'Zielort', departureDetails: 'Treffpunkt / Abholort', arrivalDetails: 'Parkplatz / Zieladresse', number: 'Referenz (optional)' },
   other: { departure: 'Abfahrt', origin: 'Startort', destination: 'Zielort', departureDetails: 'Details zur Abfahrt', arrivalDetails: 'Details zur Ankunft', number: 'Verbindungsnummer' },
 }
-export const timezoneHelp = 'Die GMT-Abweichung gilt für die Ortszeit am jeweiligen Reisedatum. MEZ/CET = GMT+01:00, MESZ/CEST = GMT+02:00, GMT = GMT+00:00, BST = GMT+01:00. Sommerzeit und lokale Regeln beachten. Die Kürzel sind Beispiele für denselben Offset, keine automatisch umstellenden Zeitzonen. Für die Zeitberechnung entspricht der GMT-Offset dem UTC-Offset.'
-const offsetExamples: Record<number,string> = {
-  [-720]: 'Baker-/Howlandinseln', [-660]: 'Amerikanisch-Samoa (SST)', [-600]: 'Hawaii (HST)', [-540]: 'Alaska (AKST)', [-480]: 'Pacific (PST)', [-420]: 'Mountain (MST) / Pacific (PDT)', [-360]: 'Central (CST) / Mountain (MDT)', [-300]: 'Eastern (EST) / Central (CDT)', [-240]: 'Atlantic (AST) / Eastern (EDT)', [-210]: 'Neufundland (NST)', [-180]: 'Brasília (BRT) / Argentinien (ART)', [-150]: 'Neufundland (NDT)', [-120]: 'Südgeorgien', [-60]: 'Azoren (AZOT)',
-  0: 'WEZ (WET)', 60: 'MEZ (CET) / BST / WEST', 120: 'MESZ (CEST) / OEZ (EET)', 180: 'Moskau (MSK) / EEST', 210: 'Iran (IRST)', 240: 'Golf (GST)', 270: 'Afghanistan (AFT)', 300: 'Pakistan (PKT)', 330: 'Indien (IST)', 345: 'Nepal (NPT)', 360: 'Bangladesch (BST)', 390: 'Myanmar (MMT)', 420: 'Indochina (ICT)', 480: 'China (CST) / Singapur (SGT)', 525: 'Eucla (ACWST)', 540: 'Japan (JST) / Korea (KST)', 570: 'Australien (ACST)', 600: 'Australien (AEST)', 630: 'Australien (ACDT)', 660: 'Australien (AEDT)', 720: 'Neuseeland (NZST)', 765: 'Chatham (CHAST)', 780: 'Neuseeland (NZDT)', 825: 'Chatham (CHADT)', 840: 'Line Islands (LINT)',
+export const timezoneHelp = 'Die Städte sind Beispiele für die GMT-Abweichung am gewählten Datum zur lokalen Mittagszeit. Sommerzeit wird bei den Stadtbeispielen berücksichtigt. An Tagen mit Zeitumstellung kann die tatsächliche Abweichung zur Abflug- oder Abfahrtszeit anders sein. Bitte die passende GMT-Abweichung auswählen. Gespeichert wird der gewählte feste Offset, nicht die Stadt.'
+// All currently common civil offsets, including the actual half- and quarter-hour zones.
+// Keep unusual legacy offsets selectable when editing an existing record.
+export const standardOffsets = [-720,-660,-600,-570,-540,-480,-420,-360,-300,-240,-210,-180,-150,-120,-60,0,60,120,180,210,240,270,300,330,345,360,390,420,480,525,540,570,600,630,660,720,765,780,825,840]
+const exampleCities: readonly (readonly [string,string])[] = [
+  ['Berlin','Europe/Berlin'], ['Paris','Europe/Paris'], ['Rom','Europe/Rome'], ['London','Europe/London'], ['Lissabon','Europe/Lisbon'], ['Dublin','Europe/Dublin'],
+  ['Athen','Europe/Athens'], ['Helsinki','Europe/Helsinki'], ['Istanbul','Europe/Istanbul'], ['Moskau','Europe/Moscow'], ['Kairo','Africa/Cairo'], ['Kapstadt','Africa/Johannesburg'], ['Reykjavík','Atlantic/Reykjavik'], ['Accra','Africa/Accra'], ['Casablanca','Africa/Casablanca'], ['Lagos','Africa/Lagos'], ['Nairobi','Africa/Nairobi'],
+  ['New York','America/New_York'], ['Toronto','America/Toronto'], ['Washington','America/New_York'], ['Chicago','America/Chicago'], ['Dallas','America/Chicago'], ['Denver','America/Denver'], ['Los Angeles','America/Los_Angeles'], ['San Francisco','America/Los_Angeles'], ['Vancouver','America/Vancouver'], ['Anchorage','America/Anchorage'], ['Honolulu','Pacific/Honolulu'],
+  ['Mexiko-Stadt','America/Mexico_City'], ['Phoenix','America/Phoenix'], ['Bogotá','America/Bogota'], ['Lima','America/Lima'], ['Halifax','America/Halifax'], ['Caracas','America/Caracas'], ['Santiago','America/Santiago'], ['Buenos Aires','America/Argentina/Buenos_Aires'], ['Rio de Janeiro','America/Sao_Paulo'], ['St. John’s','America/St_Johns'], ['King Edward Point','Atlantic/South_Georgia'], ['Ponta Delgada','Atlantic/Azores'], ['Praia','Atlantic/Cape_Verde'],
+  ['Dubai','Asia/Dubai'], ['Abu Dhabi','Asia/Dubai'], ['Teheran','Asia/Tehran'], ['Kabul','Asia/Kabul'], ['Karatschi','Asia/Karachi'], ['Taschkent','Asia/Tashkent'], ['Neu-Delhi','Asia/Kolkata'], ['Mumbai','Asia/Kolkata'], ['Kathmandu','Asia/Kathmandu'], ['Dhaka','Asia/Dhaka'], ['Yangon','Asia/Yangon'], ['Bangkok','Asia/Bangkok'], ['Hanoi','Asia/Bangkok'], ['Jakarta','Asia/Jakarta'], ['Peking','Asia/Shanghai'], ['Singapur','Asia/Singapore'], ['Hongkong','Asia/Hong_Kong'], ['Perth','Australia/Perth'], ['Eucla','Australia/Eucla'], ['Tokio','Asia/Tokyo'], ['Seoul','Asia/Seoul'], ['Darwin','Australia/Darwin'], ['Adelaide','Australia/Adelaide'], ['Brisbane','Australia/Brisbane'], ['Sydney','Australia/Sydney'], ['Melbourne','Australia/Melbourne'], ['Honiara','Pacific/Guadalcanal'], ['Suva','Pacific/Fiji'], ['Auckland','Pacific/Auckland'], ['Wellington','Pacific/Auckland'], ['Waitangi (Chathaminseln)','Pacific/Chatham'], ['Nukuʻalofa','Pacific/Tongatapu'], ['Kiritimati','Pacific/Kiritimati'], ['Pago Pago','Pacific/Pago_Pago'], ['Taiohae','Pacific/Marquesas'], ['Gambierinseln','Pacific/Gambier'],
+]
+export function availableOffsets(...saved: number[]): number[] {
+  return [...new Set([...standardOffsets,...saved.filter(n=>Number.isInteger(n)&&n>=-720&&n<=840)])].sort((a,b)=>a-b)
 }
-export function timezoneLabel(offset: number): string {
-  return offsetLabel(offset) + (offsetExamples[offset] ? ' · ' + offsetExamples[offset] : '')
+function cityOffset(zone: string, date: string): number {
+  const noon = Date.parse(date + 'T12:00:00Z')
+  const formatter = new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  const offsetAt = (instant:number) => {
+    const p = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part=>[part.type,part.value]))
+    return (Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day),Number(p.hour),Number(p.minute))-instant)/60000
+  }
+  return offsetAt(noon-offsetAt(noon)*60000)
+}
+export function timezoneExamples(date: string): Record<number,string> {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date+'T12:00:00Z')) ? date : new Date().toISOString().slice(0,10)
+  const groups: Record<number,string[]> = {}
+  for (const [city,zone] of exampleCities) {
+    try {
+      const offset=cityOffset(zone,day)
+      const group=groups[offset] ||= []
+      if (group.length<3) group.push(city)
+    } catch { /* Older devices may not know every IANA zone. */ }
+  }
+  const result: Record<number,string> = {}
+  for (const [offset,cities] of Object.entries(groups)) result[Number(offset)]=cities.join(', ')
+  result[-720]='Baker-/Howlandinseln (unbewohnt)'
+  return result
+}
+export function timezoneLabel(offset: number, examples: Record<number,string> = {}): string {
+  return offsetLabel(offset) + (examples[offset] ? ' – ' + examples[offset] : '')
 }
 export function connectionInstant(date: string, time: string, offset: number): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time) || !Number.isInteger(offset) || offset < -720 || offset > 840) return NaN
