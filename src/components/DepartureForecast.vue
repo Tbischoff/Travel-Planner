@@ -17,10 +17,13 @@ const props = defineProps<{
   places: TripPlace[]
   stops: { id: string; name: string; start_time: string | null; end_time: string | null }[]
   currentLocation: Point | null
+  locationLoading: boolean
+  locationStatus: string
   online: boolean
   zone?: string
   clockTick: number
 }>()
+const emit = defineEmits<{locate: []}>()
 const row = computed(()=>props.connection)
 const open = ref(false)
 const source = ref<'route'|'manual'>('route')
@@ -29,18 +32,29 @@ const reserve = ref<string | number>(15)
 const manualMinutes = ref<string | number>('')
 const mode = ref<RouteMode>('TRANSIT')
 const validPlaces = computed(()=>props.places.filter(p=>validCoordinates(p.latitude,p.longitude)))
-const departingHotels = computed(()=>validPlaces.value.filter(p=>p.category==='hotel'&&p.stay_until===row.value.departure_date))
-const startId = ref(row.value.direction==='arrival' ? 'address' : departingHotels.value.length===1 ? departingHotels.value[0]!.id : '')
-const startAddress = ref('')
+const departingHotels = computed(()=>props.places.filter(p=>p.category==='hotel'&&p.stay_until===row.value.departure_date))
+const suggestedHotel = computed(()=>row.value.direction!=='arrival'&&departingHotels.value.length===1 ? departingHotels.value[0] : undefined)
+const hotelAddress = (hotel:TripPlace) => hotel.address?.trim() || hotel.name
+const initialAddress = computed(()=>suggestedHotel.value ? hotelAddress(suggestedHotel.value) : '')
+const startId = ref<'address'|'current'>('address')
+const startAddress = ref(initialAddress.value)
+const addressKey = (value:string) => value.trim().replace(/\s+/g,' ').toLocaleLowerCase('de')
+const startPlace = computed(()=>{
+  if(startId.value!=='address'||row.value.direction==='arrival'||!startAddress.value.trim())return undefined
+  const matching=departingHotels.value.filter(hotel=>addressKey(hotelAddress(hotel))===addressKey(startAddress.value))
+  return matching.length===1?matching[0]:undefined
+})
+watch(initialAddress,(next,previous)=>{
+  if(startAddress.value===previous)startAddress.value=next
+})
 const targetId = ref('address')
 const address = ref(row.value.origin)
-const startPlace = computed(()=>validPlaces.value.find(p=>p.id===startId.value))
 const targetPlace = computed(()=>validPlaces.value.find(p=>p.id===targetId.value))
 function point(place?: TripPlace): Point | null {
   return place && validCoordinates(place.latitude,place.longitude) ? {lat:Number(place.latitude),lng:Number(place.longitude)} : null
 }
 const startPoint = computed(()=>startId.value==='current' ? props.currentLocation : point(startPlace.value))
-const hasStart = computed(()=>startId.value==='address' ? Boolean(startAddress.value.trim()) : Boolean(startPoint.value))
+const hasStart = computed(()=>startId.value==='address' ? Boolean(startAddress.value.trim()) : Boolean(startPoint.value) && !props.locationLoading)
 const routeResult = ref<{minutes:number;scheduledArrival:number|null;targetLabel:string;startLabel:string}|null>(null)
 const busy = ref(false)
 const error = ref('')
@@ -61,7 +75,7 @@ const stateText = computed(()=>{
   if (now>=leave) return 'Empfohlener Aufbruchzeitpunkt erreicht oder überschritten'
   return ''
 })
-const startHotel = computed(()=>startPlace.value?.category==='hotel' ? startPlace.value : null)
+const startHotel = computed(()=>startPlace.value ?? null)
 const checkoutDate = computed(()=>startHotel.value?.stay_until || null)
 const checkoutClock = computed(()=>startHotel.value?.stay_checkout_time)
 const checkinClock = computed(()=>startHotel.value?.stay_checkin_time)
@@ -82,7 +96,7 @@ const conflicts = computed(()=>{
     return time!==null&&time>leave
   }).map(stop=>stop.name)
 })
-const inputKey = computed(()=>JSON.stringify([row.value.id,row.value.departure_date,row.value.departure_time,row.value.departure_offset,row.value.origin,row.value.mode,row.value.direction,source.value,buffer.value,reserve.value,mode.value,startId.value,startPoint.value,startAddress.value,targetId.value,point(targetPlace.value),address.value,props.online]))
+const inputKey = computed(()=>JSON.stringify([row.value.id,row.value.departure_date,row.value.departure_time,row.value.departure_offset,row.value.origin,row.value.mode,row.value.direction,source.value,buffer.value,reserve.value,mode.value,startId.value,startPoint.value,startId.value==='current'&&props.locationLoading,startAddress.value,targetId.value,point(targetPlace.value),address.value,props.online]))
 watch(inputKey,()=>{++generation;busy.value=false;routeResult.value=null;error.value=''},{flush:'sync'})
 watch(()=>row.value.mode, mode=>{buffer.value=defaultDepartureBuffer[mode]})
 onUnmounted(()=>{++generation})
@@ -107,7 +121,8 @@ async function calculate() {
     let startLabel=startId.value==='current' ? 'Aktueller Standort' : startPlace.value?.name || ''
     let destination=point(target)
     let targetLabel=target?.name||''
-    if(startId.value==='address'){
+    const needsStartLookup=startId.value==='address'&&!origin
+    if(needsStartLookup){
       const found=await resolveAddress(startAddress.value,'Startadresse')
       if(myGeneration!==generation)return
       origin=found.point;startLabel=found.label
@@ -119,7 +134,7 @@ async function calculate() {
     }
     if(!origin||!destination||!validCoordinates(destination.lat,destination.lng))throw new Error('Start- oder Abfahrtsort fehlt.')
     if(myGeneration!==generation)return
-    if((startId.value==='address'||targetId.value==='address') && !window.confirm('Ist diese Anfahrt korrekt?\nStart: '+startLabel+'\nZiel: '+targetLabel))return
+    if((needsStartLookup||targetId.value==='address') && !window.confirm('Ist diese Anfahrt korrekt?\nStart: '+startLabel+'\nZiel: '+targetLabel))return
     if(mode.value==='TRANSIT'&&plan.routeTarget<=Date.now())throw new Error('Die gewünschte Ankunftszeit liegt in der Vergangenheit. Bitte eine manuelle Wegzeit eingeben.')
     const query:Record<string,unknown>={origin,destination,travelMode:mode.value,fields:['path','distanceMeters','durationMillis','legs']}
     if(mode.value==='TRANSIT'){
@@ -164,9 +179,16 @@ async function calculate() {
         </template>
         <small v-else>Aufbruchzeit erst mit bekannter Anfahrtsdauer berechenbar.</small>
       </div>
-      <label>Startpunkt<select v-model="startId" aria-label="Startpunkt"><option value="">Bitte auswählen (optional bei manueller Wegzeit)</option><option value="address">Eigene Startadresse</option><option v-if="currentLocation" value="current">Aktueller Standort</option><option v-for="place in validPlaces" :key="place.id" :value="place.id">{{ place.name }}</option></select></label>
-      <label v-if="startId==='address' && source==='route'">Startadresse (z. B. Wohnadresse)<input v-model="startAddress" aria-label="Startadresse" maxlength="250" placeholder="Straße, Hausnummer, Ort"></label>
+      <label>Startpunkt<select v-model="startId" aria-label="Startpunkt"><option value="address">Feste Adresse</option><option value="current">Aktueller Standort</option></select></label>
+      <label v-if="startId==='address'">Startadresse<input v-model="startAddress" aria-label="Startadresse" maxlength="250" placeholder="Straße, Hausnummer, Ort"></label>
+      <div v-else class="forecast-hotel">
+        <small>Es wird dein jetziger Standort verwendet, auch bei einer Reise in der Zukunft.</small>
+        <button type="button" class="forecast-button" :disabled="locationLoading" @click="emit('locate')">{{ locationLoading ? 'Standort wird ermittelt …' : currentLocation ? 'Standort aktualisieren' : 'Standort ermitteln' }}</button>
+        <small v-if="locationStatus">{{ locationStatus }}</small>
+        <small v-if="!currentLocation && !locationLoading">Für die Routenberechnung ist eine Standortfreigabe erforderlich.</small>
+      </div>
       <div v-if="startHotel" class="forecast-hotel">
+        <small><strong>{{ startHotel.name }}</strong></small>
         <small v-if="validStayClock(checkinClock)">Check-in ab {{ checkinClock.slice(0,5) }} Uhr (Ortszeit)</small>
         <small v-if="validStayClock(checkoutClock)">Check-out bis {{ checkoutClock.slice(0,5) }} Uhr (Ortszeit)</small>
         <small v-else>Check-out-Uhrzeit noch nicht hinterlegt.</small>

@@ -5185,7 +5185,7 @@ onUnmounted(() => {
               <small v-if="row.departure_date === selectedDay">{{ connectionLabels[row.mode].departure }}: {{ row.departure_time.slice(0,5) }} · {{ offsetLabel(row.departure_offset) }}</small>
               <small v-if="row.arrival_date === selectedDay">Ankunft: {{ row.arrival_time.slice(0,5) }} · {{ offsetLabel(row.arrival_offset) }}</small>
               <small v-if="row.departure_date !== row.arrival_date">{{ connectionDate(row.departure_date) }} – {{ connectionDate(row.arrival_date) }}</small>
-              <DepartureForecast v-if="row.departure_date === selectedDay || (row.direction === 'arrival' && row.arrival_date === selectedDay)" :key="row.id + ':' + selectedDay" :connection="row" :places="places" :stops="dayStops" :current-location="!todayPreview && row.departure_date === selectedDay ? userLocation : null" :online="offlineNetworkOnline && !offlineVisible" :zone="transitTimeZone()" :clock-tick="openingClockTick" />
+              <DepartureForecast v-if="row.departure_date === selectedDay || (row.direction === 'arrival' && row.arrival_date === selectedDay)" :key="row.id + ':' + selectedDay" :connection="row" :places="places" :stops="dayStops" :current-location="userLocation" :location-loading="locationLoading" :location-status="locationStatus" @locate="requestUserLocation()" :online="offlineNetworkOnline && !offlineVisible" :zone="transitTimeZone()" :clock-tick="openingClockTick" />
             </div>
             <button type="button" class="place-sort-button" @click="openConnectionOverview">Verbindungen öffnen</button>
           </section>
