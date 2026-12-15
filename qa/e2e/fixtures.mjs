@@ -47,6 +47,8 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     class Geocoder {
       async geocode(request) {
         if (request?.location) return { results: [{ formatted_address: 'QA Street 12, London', types: ['street_address'] }] }
+        if (request?.address === 'QA Home Koblenz') return { results: [{ formatted_address: 'QA Home, Koblenz, Deutschland', geometry: { location: { lat: () => 50.35, lng: () => 7.59 } } }] }
+        if (request?.address === 'QA Airport Frankfurt') return { results: [{ formatted_address: 'QA Airport, Frankfurt, Deutschland', geometry: { location: { lat: () => 50.04, lng: () => 8.57 } } }] }
         return { results: [{ geometry: { location: { lat: () => 51.5, lng: () => -0.12 } }, address_components: [{ types: ['country'], short_name: 'GB' }] }] }
       }
     }
