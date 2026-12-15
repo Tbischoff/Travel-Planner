@@ -89,6 +89,15 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     class InfoWindow { close() {} setPosition() {} setContent() {} open() {} }
     class LatLngBounds { extend() {} }
     class Place {
+      static async searchByText(request) {
+        const airport={id:'qa-airport',displayName:'QA Airport Frankfurt',formattedAddress:'Frankfurt, Deutschland',types:['airport'],location:{lat:()=>50.04,lng:()=>8.57}}
+        const city={id:'qa-city',displayName:'Frankfurt am Main',formattedAddress:'Deutschland',types:['locality'],location:{lat:()=>50.11,lng:()=>8.68}}
+        const station={id:'qa-station',displayName:'QA Frankfurt Fernbahnhof',formattedAddress:'Frankfurt Flughafen, Deutschland',types:['train_station'],location:{lat:()=>50.052,lng:()=>8.57}}
+        const hbf={...station,id:'qa-hbf',displayName:'QA Frankfurt Hbf',location:{lat:()=>50.107,lng:()=>8.66}}
+        if(request.textQuery.includes('Bahnhof'))return {places:[city,station,hbf]}
+        if(request.textQuery.includes('Frankfurt'))return {places:[city,airport]}
+        return {places:[]}
+      }
       static async searchNearby() {
         return { places: [{ id: 'qa-public-parking', displayName: 'QA Parkhaus', formattedAddress: 'QA Park Street 5, London', primaryType: 'parking', types: ['parking'], location: { lat: () => 51.5011, lng: () => -0.123 } }] }
       }
