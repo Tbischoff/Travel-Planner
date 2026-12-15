@@ -7,6 +7,8 @@ import { markerChanges, placeMarkerPosition, type MarkerPosition } from '../util
 import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
 import TripConnections from '../components/TripConnections.vue'
+import HotelStays from '../components/HotelStays.vue'
+import { sortStays, stayDayLabel, stayError } from '../utils/hotelStays'
 import { connectionError, connectionDate, connectionDirections, connectionModes, connectionLabels, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -51,7 +53,7 @@ function openMoreSection(section: MoreSection) {
 const moreGroups = [
   { title: 'Reiseorganisation', entries: [
     { id: 'trip', icon: '▦', title: 'Reisedaten', description: 'Reiseziel, Reisezeitraum und Verwaltung' },
-    { id: 'hotels', icon: '▤', title: 'Unterkünfte', description: 'Gespeicherte Unterkünfte und Aufenthalte' },
+    { id: 'hotels', icon: '▤', title: 'Unterkünfte', description: 'Aufenthalte, Übernachtungen und Hotelwechsel' },
     { id: 'connections', icon: '✈', title: 'An- und Abreise', description: 'Flüge, Züge und Transfers' },
     { id: null, icon: '▧', title: 'Buchungen & Dokumente', description: 'Tickets und Reiseunterlagen' },
     { id: null, icon: '€', title: 'Reisefinanzen', description: 'Budget und Ausgaben' },
@@ -64,6 +66,11 @@ const moreGroups = [
   ] },
 ] satisfies { title: string; entries: { id: MoreSection | null; icon: string; title: string; description: string }[] }[]
 const places = ref<TripPlace[]>([])
+const hotelPlaces = computed(() => sortStays(places.value.filter(place => place.category === 'hotel')))
+const hotelPanel = ref<InstanceType<typeof HotelStays> | null>(null)
+const hotelBusy = ref(false)
+const hotelError = ref('')
+watch(() => trips.currentTrip?.id, () => { hotelError.value = '' })
 const tripDays = ref<TripDay[]>([])
 const connections = ref<TripConnection[]>([])
 const connectionsReady = ref(false)
@@ -2344,7 +2351,7 @@ function toggleWalkingRoute() {
   else { routeVisible.value = true; void showWalkingRoute() }
 }
 let routeRefreshTimer: ReturnType<typeof setTimeout> | null = null
-watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab, destinationCountry], () => {
+watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab, destinationCountry, () => JSON.stringify([routeStart.value === 'hotel' ? dayHotel('start') : null, routeEnd.value === 'hotel' ? dayHotel('end') : null].map(hotel => hotel ? [hotel.id, hotel.latitude, hotel.longitude] : null))], () => {
   if (offlineVisible.value && offlineMapInstance) {
     try { renderOfflineRoute(offlineMapInstance) } catch (error) { console.warn('Offline-Routenwechsel fehlgeschlagen', error) }
   } else if (routeVisible.value && navigator.onLine) {
@@ -3187,7 +3194,7 @@ async function updateNavigationRouteV3(force = false) {
   }
 }
 
-const todayHotels = computed(() => places.value.filter(p => p.category === 'hotel' && p.stay_from && p.stay_until && p.stay_from <= selectedDay.value && p.stay_until >= selectedDay.value).sort((a,b) => a.name.localeCompare(b.name,'de')))
+const todayHotels = computed(() => hotelPlaces.value.filter(p => stayDayLabel(p, selectedDay.value)))
 function hotelNavigationStop(hotel: TripPlace): DayStop {
   return { id: 'place:' + hotel.id, name: hotel.name, start_time: null, end_time: null, planned_order: null, kind: 'place', place: hotel }
 }
@@ -4113,7 +4120,7 @@ let realtimeRefreshRequested = false
 let realtimeDisposed = false
 function realtimeWritePending() {
   return loading.value || editingPlace.value || pendingPlanningWrites > 0 || dayPlanSaving.value
-    || activitySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || backupImporting.value || anchorSaving.value
+    || activitySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || backupImporting.value || anchorSaving.value
     || visitedUpdating.value.length > 0 || Boolean(stopDrag)
 }
 async function refreshRemotePlaces() {
@@ -4284,6 +4291,43 @@ async function removeParking(place: TripPlace) {
     parkingMessage.value = cause instanceof Error ? cause.message : 'Parkplatz konnte nicht gelöscht werden.'
   } finally { parkingSaving.value = false }
 }
+async function saveHotelStay(id: string, from: string, until: string) {
+  const trip = trips.currentTrip, user = auth.user?.id
+  const hotel = hotelPlaces.value.find(place => place.id === id)
+  if (!trip || !user || !hotel || !trips.canEditContent || !navigator.onLine || offlineVisible.value || hotelBusy.value) return
+  hotelError.value = stayError(from, until)
+  if (hotelError.value) return
+  hotelBusy.value = true
+  try {
+    await updateTripPlaceStay(trip.id, id, from, until)
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    const updated = { ...hotel, stay_from: from, stay_until: until, planned_day: null, planned_order: null, start_time: null, end_time: null, visited: false }
+    places.value = places.value.map(place => place.id === id ? updated : place)
+    if (activePlace.value?.id === id) closePlacePopup()
+    hotelPanel.value?.close()
+    saveTripSnapshot()
+  } catch (cause) {
+    hotelError.value = 'Zeitraum konnte nicht gespeichert werden: ' + ((cause as {message?:string})?.message || 'Bitte erneut versuchen.')
+  } finally { hotelBusy.value = false; scheduleRealtimeRefresh() }
+}
+
+async function removeHotel(hotel: TripPlace) {
+  const trip = trips.currentTrip, user = auth.user?.id
+  if (!trip || !user || !hotelPlaces.value.some(place => place.id === hotel.id) || !trips.canEditContent || !navigator.onLine || offlineVisible.value || hotelBusy.value) return
+  if (!confirm('„' + hotel.name + '“ wirklich aus der Reise löschen?')) return
+  hotelBusy.value = true
+  hotelError.value = ''
+  try {
+    await deleteTripPlace(trip.id, hotel.id)
+    if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
+    if (activePlace.value?.id === hotel.id) closePlacePopup()
+    places.value = places.value.filter(place => place.id !== hotel.id)
+    saveTripSnapshot()
+  } catch (cause) {
+    hotelError.value = 'Unterkunft konnte nicht gelöscht werden: ' + ((cause as {message?:string})?.message || 'Bitte erneut versuchen.')
+  } finally { hotelBusy.value = false; scheduleRealtimeRefresh() }
+}
+
 async function removeActivePlace() {
   const place = activePlace.value; const trip = trips.currentTrip
   if (place?.category === 'parking') { await removeParking(place); return }
@@ -4430,7 +4474,7 @@ const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
 const tripSwitchError = ref('')
 const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
-const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
 function hasTripSnapshot(id: string): boolean {
   try {
     const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
@@ -5168,7 +5212,7 @@ onUnmounted(() => {
             <strong>🏨 Unterkunft</strong>
             <div v-for="hotel in todayHotels" :key="hotel.id" class="today-hotel-row">
               <button type="button" class="today-nearby__item" @click="openPlace(hotel, true); mobilePlacesOpen = false">
-                <span><strong>{{ hotel.name }}</strong><small>{{ hotel.address }}</small></span><span aria-hidden="true">›</span>
+                <span><strong>{{ hotel.name }}</strong><small>{{ stayDayLabel(hotel, selectedDay) }}<template v-if="hotel.address"> · {{ hotel.address }}</template></small></span><span aria-hidden="true">›</span>
               </button>
               <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)" @click="startHotelNavigation(hotel)">Zum Hotel</button>
             </div>
@@ -5958,19 +6002,7 @@ onUnmounted(() => {
               </dl>
               <button type="button" class="place-sort-button" :disabled="tripSwitchBlocked || !offlineNetworkOnline" @click="manageWorkspaceTrips">Zur Reiseverwaltung</button>
             </section>
-            <section v-if="moreSection === 'hotels'" class="backup-export-panel" aria-label="Unterkünfte">
-              <p class="muted">Alle gespeicherten Unterkünfte dieser Reise, unabhängig vom ausgewählten Reisetag.</p>
-              <p v-if="!places.some(p => p.category === 'hotel')" class="muted">Noch keine Unterkunft gespeichert.</p>
-              <div v-for="hotel in places.filter(p => p.category === 'hotel')" :key="hotel.id" class="more-hotel-row">
-                <strong>{{ hotel.name }}</strong>
-                <small>{{ hotel.address || 'Keine Adresse hinterlegt' }}</small>
-                <small v-if="hotel.stay_from && hotel.stay_until">{{ new Date(hotel.stay_from + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) }} – {{ new Date(hotel.stay_until + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) }}</small>
-                <small v-else>Kein Aufenthaltszeitraum hinterlegt</small>
-                <button type="button" class="place-sort-button" :disabled="!offlineNetworkOnline || offlineVisible" @click="openPlace(hotel, true); mobilePlacesOpen = false">Unterkunft öffnen</button>
-              </div>
-              <button v-if="trips.canEditContent" type="button" class="place-sort-button" :disabled="!offlineNetworkOnline || offlineVisible" @click="openAddPlace(); addPlaceCategory = 'hotel'">Unterkunft hinzufügen</button>
-              <small v-if="!offlineNetworkOnline" class="muted">Gespeicherte Unterkunftsdaten sind lesbar; Änderungen benötigen Internet.</small>
-            </section>
+            <HotelStays v-if="moreSection === 'hotels'" ref="hotelPanel" :key="trips.currentTrip?.id" :rows="hotelPlaces" :start-date="trips.currentTrip?.start_date || null" :end-date="trips.currentTrip?.end_date || null" :can-edit="trips.canEditContent" :available="offlineNetworkOnline && !offlineVisible" :busy="hotelBusy" :error="hotelError" @add="openAddPlace(); addPlaceCategory = 'hotel'" @open="hotel => { openPlace(hotel, true); mobilePlacesOpen = false }" @save="saveHotelStay" @remove="removeHotel" />
             <TripConnections v-if="moreSection === 'connections'" ref="connectionPanel" :key="trips.currentTrip?.id" :rows="connections" :start-date="trips.currentTrip?.start_date || ''" :can-edit="trips.canEditContent" :busy="connectionsBusy" :error="connectionsError" :available="connectionsReady && offlineNetworkOnline" @save="saveConnection" @remove="removeConnection" />
             <TransitBoard v-if="moreSection === 'transit'" :key="trips.currentTrip?.id" />
             <section v-if="moreSection === 'offline'" class="backup-export-panel">

@@ -97,7 +97,7 @@ export async function updateTripPlaceStay(tripId: string, placeId: string, stayF
     stay_from: stayFrom,
     stay_until: stayUntil,
     ...(stayFrom && stayUntil ? { trip_day_id: null, planned_order: null, planned_time: null, planned_end_time: null, visited: false } : {}),
-  }).eq('trip_id', tripId).eq('place_id', placeId)
+  }).eq('trip_id', tripId).eq('place_id', placeId).select('place_id').single()
   if (error) throw error
 }
 
