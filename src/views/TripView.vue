@@ -5859,8 +5859,8 @@ onUnmounted(() => {
               <h3>{{ trips.currentTrip?.name }}</h3>
               <dl class="more-trip-details">
                 <dt>Reiseziel</dt><dd>{{ trips.currentTrip?.destination }}</dd>
-                <dt>Reisebeginn</dt><dd>{{ trips.currentTrip?.start_date ? new Date(trips.currentTrip.start_date + 'T12:00:00').toLocaleDateString('de-DE') : '–' }}</dd>
-                <dt>Reiseende</dt><dd>{{ trips.currentTrip?.end_date ? new Date(trips.currentTrip.end_date + 'T12:00:00').toLocaleDateString('de-DE') : '–' }}</dd>
+                <dt>Reisebeginn</dt><dd>{{ trips.currentTrip?.start_date ? new Date(trips.currentTrip.start_date + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–' }}</dd>
+                <dt>Reiseende</dt><dd>{{ trips.currentTrip?.end_date ? new Date(trips.currentTrip.end_date + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–' }}</dd>
                 <dt>Orte</dt><dd>{{ places.length }}</dd>
               </dl>
               <button type="button" class="place-sort-button" :disabled="tripSwitchBlocked || !offlineNetworkOnline" @click="manageWorkspaceTrips">Zur Reiseverwaltung</button>
@@ -5871,7 +5871,7 @@ onUnmounted(() => {
               <div v-for="hotel in places.filter(p => p.category === 'hotel')" :key="hotel.id" class="more-hotel-row">
                 <strong>{{ hotel.name }}</strong>
                 <small>{{ hotel.address || 'Keine Adresse hinterlegt' }}</small>
-                <small v-if="hotel.stay_from && hotel.stay_until">{{ new Date(hotel.stay_from + 'T12:00:00').toLocaleDateString('de-DE') }} – {{ new Date(hotel.stay_until + 'T12:00:00').toLocaleDateString('de-DE') }}</small>
+                <small v-if="hotel.stay_from && hotel.stay_until">{{ new Date(hotel.stay_from + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) }} – {{ new Date(hotel.stay_until + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) }}</small>
                 <small v-else>Kein Aufenthaltszeitraum hinterlegt</small>
                 <button type="button" class="place-sort-button" :disabled="!offlineNetworkOnline || offlineVisible" @click="openPlace(hotel, true); mobilePlacesOpen = false">Unterkunft öffnen</button>
               </div>
