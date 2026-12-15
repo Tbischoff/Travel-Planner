@@ -21,6 +21,8 @@ export interface TripPlace {
   end_time: string | null
   stay_from: string | null
   stay_until: string | null
+  stay_checkin_time?: string | null
+  stay_checkout_time?: string | null
 }
 
 export interface TripDay {
@@ -41,11 +43,12 @@ export async function listTripDays(tripId: string): Promise<TripDay[]> {
 }
 
 export async function listTripPlaces(tripId: string): Promise<TripPlace[]> {
-  const { data: relations, error: relationError } = await supabase
-    .from('trip_places')
-    .select('place_id,visited,trip_day_id,planned_order,planned_time,planned_end_time,stay_from,stay_until')
-    .eq('trip_id', tripId)
-  if (relationError) throw relationError
+  const relationColumns = 'place_id,visited,trip_day_id,planned_order,planned_time,planned_end_time,stay_from,stay_until'
+  let result = await supabase.from('trip_places').select(relationColumns + ',stay_checkin_time,stay_checkout_time').eq('trip_id', tripId)
+  // Older database schemas remain readable until the additive migration is applied.
+  if (result.error && ['42703', 'PGRST204'].includes(result.error.code)) result = await supabase.from('trip_places').select(relationColumns + '').eq('trip_id', tripId)
+  if (result.error) throw result.error
+  const relations = (result.data ?? []) as unknown as Array<{ place_id: string; visited: boolean; trip_day_id: string | null; planned_order: number | null; planned_time: string | null; planned_end_time: string | null; stay_from: string | null; stay_until: string | null; stay_checkin_time?: string | null; stay_checkout_time?: string | null }>
 
   const ids = [...new Set((relations ?? []).map((item) => item.place_id).filter(Boolean))]
   if (!ids.length) return []
@@ -78,6 +81,8 @@ export async function listTripPlaces(tripId: string): Promise<TripPlace[]> {
     end_time: relationByPlace.get(place.id)?.planned_end_time?.slice(0, 5) ?? null,
     stay_from: relationByPlace.get(place.id)?.stay_from ?? null,
     stay_until: relationByPlace.get(place.id)?.stay_until ?? null,
+    stay_checkin_time: relationByPlace.get(place.id)?.stay_checkin_time?.slice(0,5) ?? (relationByPlace.get(place.id)?.stay_checkin_time === null ? null : undefined),
+    stay_checkout_time: relationByPlace.get(place.id)?.stay_checkout_time?.slice(0,5) ?? (relationByPlace.get(place.id)?.stay_checkout_time === null ? null : undefined),
   })) as TripPlace[]
 }
 
@@ -92,10 +97,12 @@ export async function updateTripPlacePlanning(tripId: string, place: TripPlace, 
   if (error) throw error
 }
 
-export async function updateTripPlaceStay(tripId: string, placeId: string, stayFrom: string | null, stayUntil: string | null): Promise<void> {
+export async function updateTripPlaceStay(tripId: string, placeId: string, stayFrom: string | null, stayUntil: string | null, checkin?: string | null, checkout?: string | null): Promise<void> {
   const { error } = await supabase.from('trip_places').update({
     stay_from: stayFrom,
     stay_until: stayUntil,
+    ...(checkin !== undefined ? { stay_checkin_time: checkin || null } : {}),
+    ...(checkout !== undefined ? { stay_checkout_time: checkout || null } : {}),
     ...(stayFrom && stayUntil ? { trip_day_id: null, planned_order: null, planned_time: null, planned_end_time: null, visited: false } : {}),
   }).eq('trip_id', tripId).eq('place_id', placeId).select('place_id').single()
   if (error) throw error
@@ -132,6 +139,8 @@ export interface NewTripPlaceInput {
   plannedOrder?: number | null
   stayFrom?: string | null
   stayUntil?: string | null
+  stayCheckin?: string | null
+  stayCheckout?: string | null
 }
 
 export async function addTripPlace(tripId: string, input: NewTripPlaceInput): Promise<string> {
@@ -149,6 +158,8 @@ export async function addTripPlace(tripId: string, input: NewTripPlaceInput): Pr
         planned_order: input.plannedOrder ?? null,
         stay_from: input.stayFrom || null,
         stay_until: input.stayUntil || null,
+        ...(input.stayCheckin ? { stay_checkin_time: input.stayCheckin } : {}),
+        ...(input.stayCheckout ? { stay_checkout_time: input.stayCheckout } : {}),
       })
       if (linkError) throw linkError
       return status.place_id
@@ -178,6 +189,8 @@ export async function addTripPlace(tripId: string, input: NewTripPlaceInput): Pr
     planned_order: input.plannedOrder ?? null,
     stay_from: input.stayFrom || null,
     stay_until: input.stayUntil || null,
+        ...(input.stayCheckin ? { stay_checkin_time: input.stayCheckin } : {}),
+        ...(input.stayCheckout ? { stay_checkout_time: input.stayCheckout } : {}),
   })
   if (relationError) {
     await supabase.from('places').delete().eq('id', place.id)

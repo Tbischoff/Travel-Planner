@@ -8,7 +8,8 @@ import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIn
 import TransitBoard from '../components/TransitBoard.vue'
 import TripConnections from '../components/TripConnections.vue'
 import HotelStays from '../components/HotelStays.vue'
-import { sortStays, stayDayLabel, stayError } from '../utils/hotelStays'
+import DepartureForecast from '../components/DepartureForecast.vue'
+import { sortStays, stayDayLabel, stayDayTimes, stayError, stayTimeError, validStayClock } from '../utils/hotelStays'
 import { connectionError, connectionDate, connectionDirections, connectionModes, connectionLabels, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -228,6 +229,24 @@ async function importTripBackup(event: Event) {
     // Legacy backups have no connections field and must not remove new data.
     const connectionRows = db.connections === undefined ? null : backupRows(db.connections, 'Reiseverbindungen', 10000)
     if (connectionRows && (!connectionsReady.value || !connectionRows.every(row => validConnection(row,trip.id)) || new Set(connectionRows.map(row => row.id)).size !== connectionRows.length)) throw new Error('Ungültige Verbindungsdaten oder Datenbankmigration fehlt.')
+    for (const relation of relations) {
+      for (const value of [relation.stay_checkin_time,relation.stay_checkout_time]) {
+        if (value != null && !validStayClock(value)) throw new Error('Das Backup enthält ungültige Hotelzeiten.')
+      }
+    }
+    // Preserve existing clocks for legacy backups which did not contain these fields.
+    // The feature is additive, so do not mutate old backups or require a new version.
+    const existingClockRows = await supabase.from('trip_places').select('*').eq('trip_id',trip.id)
+    if (existingClockRows.error) throw existingClockRows.error
+    const existingClocks = new Map<unknown,BackupRow>((existingClockRows.data || []).map(row=>[row.place_id,row]))
+    if (relations.some(row=>row.stay_checkin_time !== undefined || row.stay_checkout_time !== undefined)) {
+      const probe = await supabase.from('trip_places').select('stay_checkin_time,stay_checkout_time').eq('trip_id',trip.id).limit(1)
+      if (probe.error) throw new Error('Bitte vor der Wiederherstellung die Supabase-Migration für Hotelzeiten ausführen.')
+    }
+    const restoredRelations = relations.map(row=>{
+      const existing = existingClocks.get(row.place_id)
+      return { ...row, ...(row.stay_checkin_time === undefined && existing?.stay_checkin_time !== undefined ? { stay_checkin_time: existing.stay_checkin_time } : {}), ...(row.stay_checkout_time === undefined && existing?.stay_checkout_time !== undefined ? { stay_checkout_time: existing.stay_checkout_time } : {}) }
+    })
     const placeIds = new Set(locations.map(row => row.id))
     const dayIds = new Set(days.map(row => row.id))
     if (locations.some(row => typeof row.id !== 'string') || days.some(row => typeof row.id !== 'string') ||
@@ -244,7 +263,7 @@ async function importTripBackup(event: Event) {
     if (locations.length) assert((await supabase.from('places').upsert(locations.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
     if (days.length) assert((await supabase.from('trip_days').upsert(days.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
     // Upsert before removing obsolete records to reduce risk of losing current data on write errors.
-    if (relations.length) assert((await supabase.from('trip_places').upsert(relations.map(row => safeBackupRow(row)), { onConflict: 'trip_id,place_id' })).error)
+    if (relations.length) assert((await supabase.from('trip_places').upsert(restoredRelations.map(row => safeBackupRow(row)), { onConflict: 'trip_id,place_id' })).error)
     if (tryRows.length) assert((await supabase.from('trip_try_items').upsert(tryRows.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
     if (activityRows.length) assert((await supabase.from('trip_activities').upsert(activityRows.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
     if (connectionRows?.length) assert((await supabase.from('trip_connections').upsert(connectionRows.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
@@ -3426,6 +3445,8 @@ const addPlaceLocalTip = ref(false)
 const addPlaceDay = ref('')
 const addPlaceStayFrom = ref('')
 const addPlaceStayUntil = ref('')
+const addPlaceCheckin = ref('')
+const addPlaceCheckout = ref('')
 const addPlaceSaving = ref(false)
 const addPlaceMessage = ref('')
 const parkingMessage = ref('')
@@ -3692,6 +3713,7 @@ async function openAddPlace() {
   addPlaceName.value = ''; addPlaceAddress.value = ''; addPlaceCategory.value = 'other'
   addPlaceNote.value = ''; addPlaceLocalTip.value = false; addPlaceDay.value = ''
   addPlaceStayFrom.value = trips.currentTrip?.start_date || ''; addPlaceStayUntil.value = trips.currentTrip?.end_date || ''
+  addPlaceCheckin.value = ''; addPlaceCheckout.value = ''
   await nextTick()
   if (!addPlaceHost.value) return
   addPlaceHost.value.innerHTML = ''
@@ -3740,9 +3762,9 @@ async function saveNewPlace() {
     addPlaceMessage.value = '⚠️ Dieser Ort ist bereits in dieser Reise vorhanden und wird nicht erneut hinzugefügt.'
     return
   }
-    if (addPlaceCategory.value === 'hotel' && (!addPlaceStayFrom.value || !addPlaceStayUntil.value || addPlaceStayUntil.value < addPlaceStayFrom.value)) {
-    addPlaceMessage.value = 'Bitte einen gültigen Aufenthaltszeitraum für die Unterkunft eintragen.'
-    return
+  if (addPlaceCategory.value === 'hotel') {
+    addPlaceMessage.value = stayError(addPlaceStayFrom.value,addPlaceStayUntil.value) || stayTimeError(addPlaceStayFrom.value,addPlaceStayUntil.value,addPlaceCheckin.value,addPlaceCheckout.value)
+    if (addPlaceMessage.value) return
   }
   addPlaceSaving.value = true
   try {
@@ -3760,6 +3782,8 @@ async function saveNewPlace() {
       isLocalTip: addPlaceLocalTip.value, dayId: day?.id || null, plannedOrder: order,
       stayFrom: addPlaceCategory.value === 'hotel' ? addPlaceStayFrom.value : null,
       stayUntil: addPlaceCategory.value === 'hotel' ? addPlaceStayUntil.value : null,
+      stayCheckin: addPlaceCategory.value === 'hotel' ? addPlaceCheckin.value || null : null,
+      stayCheckout: addPlaceCategory.value === 'hotel' ? addPlaceCheckout.value || null : null,
     })
     places.value = await listTripPlaces(trip.id)
     const added = places.value.find(item => item.id === placeId)
@@ -4228,6 +4252,10 @@ async function savePlaceEdit() {
   if (!trips.canEditContent) return
   const place = activePlace.value
   if (!place) return
+  if (place.category === 'hotel') {
+    planningError.value = stayError(place.stay_from,place.stay_until) || stayTimeError(place.stay_from,place.stay_until,place.stay_checkin_time,place.stay_checkout_time)
+    if (planningError.value) return
+  }
   const previousLat = place.latitude
   const previousLng = place.longitude
   const addressChanged = (place.address || '').trim() !== editOriginalAddress.value.trim()
@@ -4247,8 +4275,10 @@ async function savePlaceEdit() {
       await updateTripPlaceStay(trip.id, place.id, place.stay_from, place.stay_until)
       place.planned_day = null; place.planned_order = null; place.start_time = null; place.end_time = null; place.visited = false
     } else if (place.stay_from || place.stay_until) {
-      await updateTripPlaceStay(trip.id, place.id, null, null)
+      await updateTripPlaceStay(trip.id, place.id, null, null, place.stay_checkin_time === undefined ? undefined : null, place.stay_checkout_time === undefined ? undefined : null)
       place.stay_from = null; place.stay_until = null
+      if (place.stay_checkin_time !== undefined) place.stay_checkin_time = null
+      if (place.stay_checkout_time !== undefined) place.stay_checkout_time = null
     }
   }
   if (position) {
@@ -4291,23 +4321,23 @@ async function removeParking(place: TripPlace) {
     parkingMessage.value = cause instanceof Error ? cause.message : 'Parkplatz konnte nicht gelöscht werden.'
   } finally { parkingSaving.value = false }
 }
-async function saveHotelStay(id: string, from: string, until: string) {
+async function saveHotelStay(id: string, from: string, until: string, checkin: string | null, checkout: string | null) {
   const trip = trips.currentTrip, user = auth.user?.id
   const hotel = hotelPlaces.value.find(place => place.id === id)
   if (!trip || !user || !hotel || !trips.canEditContent || !navigator.onLine || offlineVisible.value || hotelBusy.value) return
-  hotelError.value = stayError(from, until)
+  hotelError.value = stayError(from, until) || stayTimeError(from,until,checkin,checkout)
   if (hotelError.value) return
   hotelBusy.value = true
   try {
-    await updateTripPlaceStay(trip.id, id, from, until)
+    await updateTripPlaceStay(trip.id, id, from, until, checkin ?? (hotel.stay_checkin_time === undefined ? undefined : null), checkout ?? (hotel.stay_checkout_time === undefined ? undefined : null))
     if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== user) return
-    const updated = { ...hotel, stay_from: from, stay_until: until, planned_day: null, planned_order: null, start_time: null, end_time: null, visited: false }
+    const updated = { ...hotel, stay_from: from, stay_until: until, stay_checkin_time: checkin ?? (hotel.stay_checkin_time === undefined ? undefined : null), stay_checkout_time: checkout ?? (hotel.stay_checkout_time === undefined ? undefined : null), planned_day: null, planned_order: null, start_time: null, end_time: null, visited: false }
     places.value = places.value.map(place => place.id === id ? updated : place)
     if (activePlace.value?.id === id) closePlacePopup()
     hotelPanel.value?.close()
     saveTripSnapshot()
   } catch (cause) {
-    hotelError.value = 'Zeitraum konnte nicht gespeichert werden: ' + ((cause as {message?:string})?.message || 'Bitte erneut versuchen.')
+    hotelError.value = 'Zeitraum konnte nicht gespeichert werden: ' + ((cause as {message?:string})?.message || 'Bitte erneut versuchen.') + (['42703','PGRST204'].includes((cause as {code?:string})?.code || '') ? ' Die Supabase-Migration für Hotelzeiten muss ausgeführt werden.' : '')
   } finally { hotelBusy.value = false; scheduleRealtimeRefresh() }
 }
 
@@ -5155,6 +5185,7 @@ onUnmounted(() => {
               <small v-if="row.departure_date === selectedDay">{{ connectionLabels[row.mode].departure }}: {{ row.departure_time.slice(0,5) }} · {{ offsetLabel(row.departure_offset) }}</small>
               <small v-if="row.arrival_date === selectedDay">Ankunft: {{ row.arrival_time.slice(0,5) }} · {{ offsetLabel(row.arrival_offset) }}</small>
               <small v-if="row.departure_date !== row.arrival_date">{{ connectionDate(row.departure_date) }} – {{ connectionDate(row.arrival_date) }}</small>
+              <DepartureForecast v-if="row.departure_date === selectedDay && row.direction !== 'arrival'" :key="row.id + ':' + selectedDay" :connection="row" :places="places" :stops="dayStops" :current-location="!todayPreview ? userLocation : null" :online="offlineNetworkOnline && !offlineVisible" :zone="transitTimeZone()" :clock-tick="openingClockTick" />
             </div>
             <button type="button" class="place-sort-button" @click="openConnectionOverview">Verbindungen öffnen</button>
           </section>
@@ -5212,7 +5243,7 @@ onUnmounted(() => {
             <strong>🏨 Unterkunft</strong>
             <div v-for="hotel in todayHotels" :key="hotel.id" class="today-hotel-row">
               <button type="button" class="today-nearby__item" @click="openPlace(hotel, true); mobilePlacesOpen = false">
-                <span><strong>{{ hotel.name }}</strong><small>{{ stayDayLabel(hotel, selectedDay) }}<template v-if="hotel.address"> · {{ hotel.address }}</template></small></span><span aria-hidden="true">›</span>
+                <span><strong>{{ hotel.name }}</strong><small>{{ stayDayTimes(hotel, selectedDay) }}<template v-if="hotel.address"> · {{ hotel.address }}</template></small></span><span aria-hidden="true">›</span>
               </button>
               <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)" @click="startHotelNavigation(hotel)">Zum Hotel</button>
             </div>
@@ -6622,6 +6653,8 @@ onUnmounted(() => {
             <template v-if="activePlace.category === 'hotel'">
               <div class="place-popup__stay-summary">
                 <strong>Aufenthalt</strong>
+                <span v-if="validStayClock(activePlace.stay_checkin_time)">Check-in ab {{ activePlace.stay_checkin_time.slice(0,5) }} Uhr</span>
+                <span v-if="validStayClock(activePlace.stay_checkout_time)">Check-out bis {{ activePlace.stay_checkout_time.slice(0,5) }} Uhr</span>
                 <span v-if="activePlace.stay_from && activePlace.stay_until">{{ new Date(activePlace.stay_from + 'T12:00:00').toLocaleDateString('de-DE') }} – {{ new Date(activePlace.stay_until + 'T12:00:00').toLocaleDateString('de-DE') }}</span>
                 <span
                   v-else
@@ -6733,6 +6766,7 @@ onUnmounted(() => {
           </template>
           <template v-else>
             <h3>Ort bearbeiten</h3>
+            <p v-if="planningError" class="trip-error" role="alert">{{ planningError }}</p>
             <label>Name<input v-model="activePlace.name"></label>
             <label>Adresse<input v-model="activePlace.address"></label>
             <label>Kategorie<select v-model="activePlace.category"><option
@@ -6755,6 +6789,7 @@ onUnmounted(() => {
                 :min="activePlace.stay_from || trips.currentTrip?.start_date"
                 :max="trips.currentTrip?.end_date"
               ></label>
+              <small class="muted">Check-in- und Check-out-Uhrzeiten unter Mehr → Unterkünfte bearbeiten.</small>
             </div>
             <label>Notiz<textarea v-model="activePlace.note" /></label>
             <label class="place-popup__check"><input
@@ -6952,6 +6987,8 @@ onUnmounted(() => {
             :min="addPlaceStayFrom || trips.currentTrip?.start_date"
             :max="trips.currentTrip?.end_date"
           ></label>
+          <label>Check-in ab (optional)<input v-model="addPlaceCheckin" type="time"></label>
+          <label>Check-out bis (optional)<input v-model="addPlaceCheckout" type="time"></label>
         </div>
         <label v-else>Reisetag<select v-model="addPlaceDay"><option value="">Noch offen</option><option
           v-for="day in tripDays"

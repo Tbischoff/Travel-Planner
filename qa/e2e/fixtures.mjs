@@ -37,7 +37,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
   ]
   const seed = (id, name, category, extra = {}) => ({ id, name, category, address: name + ' London', latitude: 51.5, longitude: -0.12, note: null, website: null, phone: null, opening_hours: 'Täglich 09:00-18:00', google_place_id: null, is_local_tip: false, favorite: false, ...extra })
   const places = [seed('museum', 'QA Museum', 'culture'), seed('cafe', 'QA Café', 'cafe', { is_local_tip: true }), seed('tower', 'QA Tower', 'sight'), seed('hotel', 'QA Hotel', 'hotel')]
-  const relation = (id, day, extra = {}) => ({ id: 'rel-' + id, place_id: id, trip_id: 'owner-trip', trip_day_id: day, visited: false, planned_order: null, planned_time: null, planned_end_time: null, stay_from: null, stay_until: null, travel_mode_to_next: null, ...extra })
+  const relation = (id, day, extra = {}) => ({ id: 'rel-' + id, place_id: id, trip_id: 'owner-trip', trip_day_id: day, visited: false, planned_order: null, planned_time: null, planned_end_time: null, stay_from: null, stay_until: null, stay_checkin_time: null, stay_checkout_time: null, travel_mode_to_next: null, ...extra })
   const relations = [relation('museum', 'day-one', { planned_order: 1 }), relation('cafe', null), relation('tower', 'day-two', { visited: true, planned_order: 1 }), relation('hotel', null, { stay_from: '2099-01-01', stay_until: '2099-01-05' })]
   const activities = []
   const connections = []

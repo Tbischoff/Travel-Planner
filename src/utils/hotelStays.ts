@@ -90,3 +90,22 @@ export function stayCoverage(start: string | null, end: string | null, stays: St
   }
   return { total: last - first, covered, missing, overlapping }
 }
+
+export function validStayClock(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value)
+}
+
+export function stayTimeError(from: string | null, until: string | null, checkin?: string | null, checkout?: string | null): string {
+  if ((checkin && !validStayClock(checkin)) || (checkout && !validStayClock(checkout))) return 'Bitte gültige Uhrzeiten eingeben.'
+  if (from && from === until && checkin && checkout && checkin.slice(0,5) > checkout.slice(0,5)) return 'Bei einem Aufenthalt am selben Tag darf Check-out nicht vor dem Check-in liegen.'
+  return ''
+}
+
+export function stayDayTimes(stay: StayPeriod & { stay_checkin_time?: string | null; stay_checkout_time?: string | null }, day: string): string {
+  const hints: string[] = []
+  if (stay.stay_from === day && validStayClock(stay.stay_checkin_time)) hints.push('Check-in ab ' + stay.stay_checkin_time.slice(0,5) + ' Uhr')
+  if (stay.stay_until === day && validStayClock(stay.stay_checkout_time)) hints.push('Check-out bis ' + stay.stay_checkout_time.slice(0,5) + ' Uhr')
+  if (stay.stay_from === day && !validStayClock(stay.stay_checkin_time)) hints.push('Check-in')
+  if (stay.stay_until === day && !validStayClock(stay.stay_checkout_time)) hints.push('Check-out')
+  return hints.join(' · ') || stayDayLabel(stay, day)
+}
