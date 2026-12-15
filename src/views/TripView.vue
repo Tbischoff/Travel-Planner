@@ -9,6 +9,8 @@ import TransitBoard from '../components/TransitBoard.vue'
 import TripConnections from '../components/TripConnections.vue'
 import HotelStays from '../components/HotelStays.vue'
 import DepartureForecast from '../components/DepartureForecast.vue'
+import PlanBPanel from '../components/PlanBPanel.vue'
+import { buildPlanB, type PlanBProposal } from '../utils/planB'
 import { sortStays, stayDayLabel, stayDayTimes, stayError, stayTimeError, validStayClock } from '../utils/hotelStays'
 import { connectionError, connectionDate, connectionDirections, connectionModes, connectionLabels, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
@@ -30,7 +32,7 @@ import { readNavigationSession, writeNavigationSession, clearNavigationSession, 
 import { useAuthStore } from '../stores/auth'
 import { useTripStore } from '../stores/trip'
 import type { Trip } from '../services/supabase/trips'
-import { updateDayAnchor, addTripPlace, deleteTripPlace, listTripDays, listTripPlaces, updatePlaceDetails, updateTripPlacePlanning, updateTripPlaceStay, type TripDay, type TripPlace } from '../services/supabase/places'
+import { updateDayAnchor, addTripPlace, deleteTripPlace, listTripDays, listTripPlaces, updatePlaceDetails, updateTripPlacePlanning, updateTripPlaceEndTime, updateTripPlaceStay, type TripDay, type TripPlace } from '../services/supabase/places'
 import { geocodeDestination, parkingLocationDetails, getGoogleMaps, getMarkerLibrary, getPlacesLibrary, loadGoogleMaps, type AdvancedMarkerInstance, type InfoWindowInstance, type MapInstance } from '../services/google/maps'
 
 const trips = useTripStore()
@@ -1131,9 +1133,10 @@ async function syncStopTravelModes() {
   if (routeVisible.value && !offlineVisible.value) void showWalkingRoute()
 }
 async function setStopTravelMode(stopId: string, select: HTMLSelectElement) {
-  const mode = select.value as StopTravelMode
+  await changeStopTravelMode(stopId,select.value as StopTravelMode,()=>{select.value=stopTravelMode(stopId)})
+}
+async function changeStopTravelMode(stopId:string,mode:StopTravelMode,reset:()=>void=()=>{}) {
   const id = trips.currentTrip?.id
-  const reset = () => { select.value = stopTravelMode(stopId) }
   if (!id || !trips.canEditContent || stopModeSaving.value[stopId]) { reset(); return }
   if (!navigator.onLine) { stopModeErrors.value = { ...stopModeErrors.value, [stopId]: 'Verkehrsmittel können nur online geändert werden.' }; reset(); return }
   if (!['auto','walk','transit','car'].includes(mode)) { reset(); return }
@@ -1768,6 +1771,63 @@ const todayScheduleForecast = computed(() => calculateScheduleForecast(
   stopId => plannedLegMetric(stopId)?.durationMillis,
   arrival => transitClock(new Date(arrival)),
 ))
+const planBApplying=ref(false)
+const planBMessage=ref('')
+const planBError=ref('')
+const planBProposals=computed(()=>{
+  void openingClockTick.value
+  if(independentLegBusy.value)return []
+  const online=offlineNetworkOnline.value&&!offlineVisible.value
+  // Use only known durations for the original adjacent pair, not a skipped/visited route.
+  return buildPlanB(dayStops.value.map(stop=>{
+    const start=dayScheduleTimestamp(stop.start_time)
+    const delay=Math.max(0,todayScheduleForecast.value[stop.id]?.deltaMinutes??0)
+    return {id:stop.id,name:stop.name,start,earliestVisitStart:start===null?null:start+delay*60000,end:dayScheduleTimestamp(stop.end_time),flexible:!!stop.place&&!['hotel','parking'].includes(stop.place.category||''),visited:!!stop.place?.visited}
+  }),id=>{
+    const metric=plannedLegMetric(id)
+    return metric?{...metric,alternatives:online?independentLegAlternatives.value[id]:undefined}:undefined
+  },todaySafetyMinutes.value,Date.now())
+})
+const planBCanApply=computed(()=>trips.canEditContent&&offlineNetworkOnline.value&&!offlineVisible.value&&!planBApplying.value&&!planningSaving.value&&!dayPlanSaving.value&&!editingPlace.value&&!independentLegBusy.value&&navigationState.value==='idle'&&!Object.values(stopModeSaving.value).some(Boolean))
+watch(()=>[trips.currentTrip?.id,selectedDay.value],()=>{planBMessage.value='';planBError.value=''})
+async function applyPlanB(proposal:PlanBProposal){
+  if(!planBCanApply.value)return
+  const trip=trips.currentTrip,day=selectedDayRecord.value
+  if(!trip||!day)return
+  const current=planBProposals.value.find(item=>item.id===proposal.id)
+  if(!current||JSON.stringify(current)!==JSON.stringify(proposal)){planBError.value='Der Vorschlag hat sich geändert. Bitte erneut prüfen.';return}
+  planBApplying.value=true;dayPlanSaving.value=true;planBMessage.value='';planBError.value=''
+  try{
+    if(current.kind==='mode'){
+      await changeStopTravelMode(current.toId,current.mode)
+      if(trips.currentTrip?.id!==trip.id)return
+      if(stopTravelMode(current.toId)!==current.mode)throw new Error(stopModeErrors.value[current.toId]||'Verkehrsmittel konnte nicht gespeichert werden.')
+      planBMessage.value='Verkehrsmittel übernommen. Die Tagesprognose wird neu berechnet.'
+    }else{
+      const place=dayStops.value.find(stop=>stop.id===current.fromId)?.place
+      if(!place||place.visited||!place.start_time||!place.end_time||place.planned_day!==day.day_date)throw new Error('Der Stopp wurde inzwischen geändert.')
+      const end=transitClock(new Date(current.newEnd))
+      await updateTripPlaceEndTime(trip.id,place.id,day.id,place.start_time,place.end_time,end)
+      if(trips.currentTrip?.id!==trip.id)return
+      place.end_time=end
+      if(activePlace.value?.id===place.id){
+        initializingPlaceTime=true
+        try{popupEnd.value=end}finally{initializingPlaceTime=false}
+      }
+      offlineRoutesRevision.value++
+      refreshMarkerAppearances()
+      saveTripSnapshot()
+      planBMessage.value='Neue Endzeit gespeichert. Die Tagesprognose wird neu berechnet.'
+      clearRouteCache()
+      if(routeVisible.value&&navigator.onLine&&!offlineVisible.value)void showWalkingRoute()
+    }
+  }catch(cause){
+    if(trips.currentTrip?.id===trip.id)planBError.value=cause instanceof Error?cause.message:'Vorschlag konnte nicht übernommen werden. Bitte Planung aktualisieren.'
+  }finally{
+    planBApplying.value=false;dayPlanSaving.value=false
+    if(trips.currentTrip?.id===trip.id)scheduleRealtimeRefresh()
+  }
+}
 function plannedTransitTime(clock: string | null | undefined): Date | null {
   if (!clock || !/^\d{1,2}:\d{2}/.test(clock) || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDay.value)) return null
   const [year, month, day] = selectedDay.value.split('-').map(Number)
@@ -5452,6 +5512,7 @@ onUnmounted(() => {
                 Zeitplanung anpassen →
               </button>
             </div>
+            <PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" />
             <div class="today-progress-card">
               <div class="today-companion__head">
                 <strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span>
@@ -5774,6 +5835,7 @@ onUnmounted(() => {
               <span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min. · Durchschnitt: {{ todayFeasibility.averageBuffer }} Min.</span>
               <small v-if="offlineVisible">Offline-Prognose: Gespeicherte Fahrzeiten, keine Live-Verkehrsdaten.</small><small>Berechnung aus geplanten Zeiten und Routenfahrzeiten. Die Reserve ist ein frei gewählter Zuschlag für Unvorhergesehenes, keine Live-Verspätungsprognose. Fehlende Zeitangaben bleiben ungeprüft.</small>
             </section>
+            <template v-if="activeTab === 'plan'"><PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" /></template>
             <p
               v-if="!dayStops.length"
               class="muted"

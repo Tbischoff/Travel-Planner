@@ -97,6 +97,12 @@ export async function updateTripPlacePlanning(tripId: string, place: TripPlace, 
   if (error) throw error
 }
 
+/** Update only the proposed end time; reject a stale or completed visit. */
+export async function updateTripPlaceEndTime(tripId:string,placeId:string,dayId:string,start:string,previousEnd:string,end:string):Promise<void>{
+  const {error}=await supabase.from('trip_places').update({planned_end_time:end}).eq('trip_id',tripId).eq('place_id',placeId).eq('trip_day_id',dayId).eq('planned_time',start).eq('planned_end_time',previousEnd).eq('visited',false).select('place_id').single()
+  if(error)throw error
+}
+
 export async function updateTripPlaceStay(tripId: string, placeId: string, stayFrom: string | null, stayUntil: string | null, checkin?: string | null, checkout?: string | null): Promise<void> {
   const { error } = await supabase.from('trip_places').update({
     stay_from: stayFrom,
