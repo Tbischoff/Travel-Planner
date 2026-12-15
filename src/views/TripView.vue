@@ -218,6 +218,9 @@ async function importTripBackup(event: Event) {
     const locations = backupRows(db.places, 'Orte', 5000)
     const tryRows = backupRows(db.tryItems, 'Probierliste', 10000)
     const activityRows = backupRows(db.activities, 'Aktivitäten', 10000)
+    // Legacy backups have no connections field and must not remove new data.
+    const connectionRows = db.connections === undefined ? null : backupRows(db.connections, 'Reiseverbindungen', 10000)
+    if (connectionRows && (!connectionsReady.value || !connectionRows.every(row => validConnection(row,trip.id)) || new Set(connectionRows.map(row => row.id)).size !== connectionRows.length)) throw new Error('Ungültige Verbindungsdaten oder Datenbankmigration fehlt.')
     const placeIds = new Set(locations.map(row => row.id))
     const dayIds = new Set(days.map(row => row.id))
     if (locations.some(row => typeof row.id !== 'string') || days.some(row => typeof row.id !== 'string') ||
@@ -227,7 +230,7 @@ async function importTripBackup(event: Event) {
       locations.length + ' Orte, ' + days.length + ' Reisetage, ' + relations.length + ' Planungszuordnungen, ' +
       tryRows.length + ' Probierlisten-Einträge und ' + activityRows.length + ' Aktivitäten.\\n\\n' +
       'Die aktuellen Daten dieser Reise werden durch den Backup-Stand ersetzt. Erstelle vorher eine aktuelle Sicherung. Der Vorgang kann bei einem Datenbankfehler teilweise abgeschlossen sein.'
-    if (!window.confirm(summary)) return
+    if (!window.confirm(summary + (connectionRows ? '\nReiseverbindungen werden ebenfalls wiederhergestellt (' + connectionRows.length + ').' : '\nReiseverbindungen bleiben unverändert.'))) return
     backupImporting.value = true
     const assert = (error: { message: string } | null) => { if (error) throw new Error(error.message) }
     // First restore referenced records. Only then replace trip-specific collections.
@@ -237,7 +240,8 @@ async function importTripBackup(event: Event) {
     if (relations.length) assert((await supabase.from('trip_places').upsert(relations.map(row => safeBackupRow(row)), { onConflict: 'trip_id,place_id' })).error)
     if (tryRows.length) assert((await supabase.from('trip_try_items').upsert(tryRows.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
     if (activityRows.length) assert((await supabase.from('trip_activities').upsert(activityRows.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
-    const prune = async (table: 'trip_places' | 'trip_try_items' | 'trip_activities', ids: unknown[]) => {
+    if (connectionRows?.length) assert((await supabase.from('trip_connections').upsert(connectionRows.map(row => safeBackupRow(row)), { onConflict: 'id' })).error)
+    const prune = async (table: 'trip_places' | 'trip_try_items' | 'trip_activities' | 'trip_connections', ids: unknown[]) => {
       const query = supabase.from(table).delete().eq('trip_id', trip.id)
       const result = ids.length ? await query.not('id', 'in', '(' + ids.map(id => String(id)).join(',') + ')') : await query
       assert(result.error)
@@ -251,6 +255,7 @@ async function importTripBackup(event: Event) {
     if (obsoleteRelations.length) assert((await supabase.from('trip_places').delete().eq('trip_id', trip.id).in('id', obsoleteRelations)).error)
     await prune('trip_try_items', tryRows.map(row => row.id))
     await prune('trip_activities', activityRows.map(row => row.id))
+    if (connectionRows) await prune('trip_connections', connectionRows.map(row => row.id))
     const obsoleteDays = (await supabase.from('trip_days').select('id').eq('trip_id', trip.id))
     assert(obsoleteDays.error)
     const removedDayIds = (obsoleteDays.data || []).filter(row => !dayIds.has(row.id)).map(row => row.id)
@@ -707,14 +712,15 @@ async function exportTripBackup() {
   backupExportError.value = ''
   backupExportMessage.value = ''
   try {
-    const [tripResult, daysResult, relationsResult, tryResult, activityResult] = await Promise.all([
+    const [tripResult, daysResult, relationsResult, tryResult, activityResult, connectionResult] = await Promise.all([
       supabase.from('trips').select('*').eq('id', trip.id).single(),
       supabase.from('trip_days').select('*').eq('trip_id', trip.id).order('day_date'),
       supabase.from('trip_places').select('*').eq('trip_id', trip.id),
       supabase.from('trip_try_items').select('*').eq('trip_id', trip.id).order('created_at'),
       supabase.from('trip_activities').select('*').eq('trip_id', trip.id).order('planned_order'),
+      supabase.from('trip_connections').select('*').eq('trip_id', trip.id),
     ])
-    for (const result of [tripResult, daysResult, relationsResult, tryResult, activityResult]) {
+    for (const result of [tripResult, daysResult, relationsResult, tryResult, activityResult, connectionResult]) {
       if (result.error) throw result.error
     }
     const ids = [...new Set((relationsResult.data || []).map(row => row.place_id).filter((id): id is string => typeof id === 'string'))]
@@ -737,6 +743,7 @@ async function exportTripBackup() {
         places: dbPlaces,
         tryItems: tryResult.data || [],
         activities: activityResult.data || [],
+        connections: connectionResult.data || [],
       },
     }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
@@ -6048,7 +6055,7 @@ onUnmounted(() => {
             <section v-if="moreSection === 'backup'" class="backup-export-panel">
               <h3>💾 Datensicherung</h3>
               <p class="muted">
-                Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten und Probierliste als JSON-Datei.
+                Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten, Probierliste und Reiseverbindungen als JSON-Datei.
               </p>
               <button
                 type="button"
