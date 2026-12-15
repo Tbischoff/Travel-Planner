@@ -9,7 +9,7 @@ Installierbare Reise-PWA für mehrere Reisen mit gemeinsamem Supabase-Datenbesta
 - Plan: Tagesplanung mit Drag & Drop, Aktivitäten, Probierliste, Zeitfenster, Öffnungszeitwarnungen, Reiseübersicht und Tagesprognose.
 - Heute: Besuchsfortschritt, nächste Empfehlungen, freie Zeit, Tagesroute, Hotelnavigation, Wetter am Reiseziel und je Stopp.
 - Fuß-/ÖPNV-/Kombirouten und individuelle Verkehrsart je Abschnitt (auch Auto); GPS-Navigation mit Pause, Wiederaufnahme und Wake Lock, soweit vom Gerät unterstützt.
-- Mehr: Reiseorganisation (Reisedaten und vorhandene Unterkünfte), eigene Unterbereiche für DB-/TfL-Live-Fahrplan, Offline-Vorbereitung (PMTiles, Routen, lokale Reisedaten, Wetter, Wappen), gezielte lokale Löschung, JSON-Backup und App-Verwaltung. An-/Abreise, Buchungen/Dokumente und Finanzen sind als geplante Erweiterungen gekennzeichnet. Alte Links `?tab=tools` öffnen weiterhin das Mehr-Menü.
+- Mehr: Reiseorganisation (Reisedaten und vorhandene Unterkünfte), eigene Unterbereiche für DB-/TfL-Live-Fahrplan, Offline-Vorbereitung (PMTiles, Routen, lokale Reisedaten, Wetter, Wappen), gezielte lokale Löschung, JSON-Backup und App-Verwaltung. An-/Abreise: mehrere Reiseverbindungen mit Ortszeiten und UTC-Abweichungen, Buchungsinformationen, Tagesübersicht und Offline-Snapshot. Buchungen/Dokumente und Finanzen sind als geplante Erweiterungen gekennzeichnet. Alte Links `?tab=tools` öffnen weiterhin das Mehr-Menü.
 
 ## Versionen und Betrieb
 
@@ -33,6 +33,10 @@ python3 -m unittest discover -s scripts -p 'test_offline_map_maintenance.py'
 ```
 
 Browserregression siehe [Testautomatisierung](docs/V3_TEST_AUTOMATION.md). Die Browser-Tests verwenden simulierte Backend-/Google-/Wetterantworten und Desktop-/Mobilprofile; echte Geräte, API, RLS, Service Worker und PMTiles separat prüfen.
+
+## Datenbankmigration V3.1.4
+
+Vor Freigabe [202612150001_trip_connections.sql](supabase/migrations/202612150001_trip_connections.sql) im Supabase-Projekt ausführen. Die Migration ergänzt eine reisebezogene Tabelle mit RLS, unveränderlicher Reisezuordnung und Realtime. Owner/Editor dürfen schreiben, Viewer lesen. Rollen und Realtime zusätzlich am echten Backend prüfen. Offline-Snapshots und JSON-Backups enthalten Verbindungsdaten einschließlich Buchungsnummern; keine verschlüsselte Dokumentenablage. Alte Backups ohne Verbindungen lassen diese unverändert.
 
 ## Release
 
