@@ -192,6 +192,16 @@ export function openingDetail(hours: string | null, destination: string | null |
   return { status: 'closed', label: next ? 'Geschlossen · öffnet um ' + format(next[0]) : 'Heute geschlossen', rank: 3 }
 }
 
+/** Known openings intersecting this local calendar day. Null means the schedule could not be verified. */
+export function openingWindows(hours:string|null,date:string):Array<[number,number]>|null{
+  const clock=plannedClock(date,'00:00'),schedule=hours?scheduleForHours(hours):null
+  if(!clock||!schedule)return null
+  return [
+    ...(schedule.get(clock.weekday)||[]).map(([start,end]):[number,number]=>[start,Math.min(1440,end<=start?end+1440:end)]),
+    ...(schedule.get((clock.weekday+6)%7)||[]).filter(([start,end])=>end<=start).map(([,end]):[number,number]=>[0,end]),
+  ].filter(([start,end])=>end>start).sort((a,b)=>a[0]-b[0])
+}
+
 /** Remaining minutes in a known continuous opening interval at a planned local time. */
 export function openingMinutesAvailable(hours: string | null, date: string, time: string): number | null {
   const clock = plannedClock(date, time)

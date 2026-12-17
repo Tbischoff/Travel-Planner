@@ -11,6 +11,8 @@ import HotelStays from '../components/HotelStays.vue'
 import DepartureForecast from '../components/DepartureForecast.vue'
 import PlanBPanel from '../components/PlanBPanel.vue'
 import WeatherPlanBPanel from '../components/WeatherPlanBPanel.vue'
+import OpeningPlanBPanel from '../components/OpeningPlanBPanel.vue'
+import { buildOpeningPlanB, type OpeningPlanBItem } from '../utils/openingPlanB'
 import { buildWeatherPlanB } from '../utils/weatherPlanB'
 import { buildPlanB, type PlanBProposal } from '../utils/planB'
 import { sortStays, stayDayLabel, stayDayTimes, stayError, stayTimeError, validStayClock } from '../utils/hotelStays'
@@ -1291,6 +1293,19 @@ const weatherPlanBItems=computed(()=>{
     stops:dayStops.value.flatMap(stop=>stop.place?[toCandidate(stop.place)]:[]),places:places.value.map(toCandidate),
   })
 })
+const openingPlanBItems=computed(()=>{
+  void openingClockTick.value
+  const now=new Date()
+  const convert=(place:TripPlace)=>({
+    id:place.id,name:place.name,category:place.category,point:validCoordinates(place.latitude,place.longitude)?{lat:Number(place.latitude),lng:Number(place.longitude)}:null,day:place.planned_day,visited:place.visited,start:place.start_time,end:place.end_time,hours:place.opening_hours
+  })
+  return buildOpeningPlanB({
+    day:selectedDay.value,localToday:now.toLocaleDateString('sv-SE',{timeZone:transitTimeZone()}),localClock:transitClock(now),safetyMinutes:todaySafetyMinutes.value,
+    stops:dayStops.value.flatMap(stop=>stop.place?[convert(stop.place)]:[]),
+    agenda:dayStops.value.map(stop=>({id:stop.place?.id||stop.id,start:stop.start_time,end:stop.end_time})),
+    places:places.value.map(convert),
+  })
+})
 const todayProgressPercent = computed(() => {
   const total = dayStops.value.filter(stop => stop.place).length
   return total ? Math.round(todayCompletedCount.value / total * 100) : 0
@@ -1820,26 +1835,52 @@ async function applyPlanB(proposal:PlanBProposal){
       planBMessage.value='Verkehrsmittel übernommen. Die Tagesprognose wird neu berechnet.'
     }else{
       const place=dayStops.value.find(stop=>stop.id===current.fromId)?.place
-      if(!place||place.visited||!place.start_time||!place.end_time||place.planned_day!==day.day_date)throw new Error('Der Stopp wurde inzwischen geändert.')
-      const end=transitClock(new Date(current.newEnd))
-      await updateTripPlaceEndTime(trip.id,place.id,day.id,place.start_time,place.end_time,end)
-      if(trips.currentTrip?.id!==trip.id)return
-      place.end_time=end
-      if(activePlace.value?.id===place.id){
-        initializingPlaceTime=true
-        try{popupEnd.value=end}finally{initializingPlaceTime=false}
-      }
-      offlineRoutesRevision.value++
-      refreshMarkerAppearances()
-      saveTripSnapshot()
+      if(!place)throw new Error('Der Stopp wurde inzwischen geändert.')
+      if(!await persistPlanBEnd(trip.id,day,place,transitClock(new Date(current.newEnd))))return
       planBMessage.value='Neue Endzeit gespeichert. Die Tagesprognose wird neu berechnet.'
-      clearRouteCache()
-      if(routeVisible.value&&navigator.onLine&&!offlineVisible.value)void showWalkingRoute()
     }
   }catch(cause){
     if(trips.currentTrip?.id===trip.id)planBError.value=cause instanceof Error?cause.message:'Vorschlag konnte nicht übernommen werden. Bitte Planung aktualisieren.'
   }finally{
     planBApplying.value=false;dayPlanSaving.value=false
+    if(trips.currentTrip?.id===trip.id)scheduleRealtimeRefresh()
+  }
+}
+async function persistPlanBEnd(tripId:string,day:TripDay,place:TripPlace,end:string):Promise<boolean>{
+  if(place.visited||!place.start_time||!place.end_time||place.planned_day!==day.day_date)throw new Error('Der Stopp wurde inzwischen geändert.')
+  await updateTripPlaceEndTime(tripId,place.id,day.id,place.start_time,place.end_time,end)
+  if(trips.currentTrip?.id!==tripId)return false
+  place.end_time=end
+  if(activePlace.value?.id===place.id){
+    initializingPlaceTime=true
+    try{popupEnd.value=end}finally{initializingPlaceTime=false}
+  }
+  offlineRoutesRevision.value++
+  refreshMarkerAppearances()
+  saveTripSnapshot()
+  clearRouteCache()
+  if(routeVisible.value&&navigator.onLine&&!offlineVisible.value)void showWalkingRoute()
+  return true
+}
+const openingPlanBApplying=ref(false)
+const openingPlanBMessage=ref('')
+const openingPlanBError=ref('')
+watch(()=>[trips.currentTrip?.id,selectedDay.value],()=>{openingPlanBMessage.value='';openingPlanBError.value=''})
+async function applyOpeningPlanBEnd(item:OpeningPlanBItem){
+  if(!planBCanApply.value||openingPlanBApplying.value||!item.shortenEnd)return
+  const trip=trips.currentTrip,day=selectedDayRecord.value
+  if(!trip||!day)return
+  const current=openingPlanBItems.value.find(option=>option.id===item.id)
+  if(!current||current.shortenEnd!==item.shortenEnd||current.end!==item.end||current.start!==item.start){openingPlanBError.value='Der Vorschlag hat sich geändert. Bitte erneut prüfen.';return}
+  const place=dayStops.value.find(stop=>stop.place?.id===item.id)?.place
+  if(!place)return
+  openingPlanBApplying.value=true;dayPlanSaving.value=true;openingPlanBMessage.value='';openingPlanBError.value=''
+  try{
+    if(await persistPlanBEnd(trip.id,day,place,item.shortenEnd))openingPlanBMessage.value='Neue Endzeit gespeichert. Die Tagesprognose wird neu berechnet.'
+  }catch(cause){
+    if(trips.currentTrip?.id===trip.id)openingPlanBError.value=cause instanceof Error?cause.message:'Endzeit konnte nicht gespeichert werden. Bitte Planung aktualisieren.'
+  }finally{
+    openingPlanBApplying.value=false;dayPlanSaving.value=false
     if(trips.currentTrip?.id===trip.id)scheduleRealtimeRefresh()
   }
 }
@@ -5529,6 +5570,7 @@ onUnmounted(() => {
             </div>
             <PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" />
             <WeatherPlanBPanel :items="weatherPlanBItems" :cached="weatherFromCache" :saved-at="weatherSavedAt" :category-label="label" @open="openFreeTimePlace" />
+            <OpeningPlanBPanel :items="openingPlanBItems" :can-apply="planBCanApply" :busy="openingPlanBApplying" :message="openingPlanBMessage" :error="openingPlanBError" @open="openFreeTimePlace" @shorten="applyOpeningPlanBEnd" />
             <div class="today-progress-card">
               <div class="today-companion__head">
                 <strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span>
@@ -5851,7 +5893,7 @@ onUnmounted(() => {
               <span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min. · Durchschnitt: {{ todayFeasibility.averageBuffer }} Min.</span>
               <small v-if="offlineVisible">Offline-Prognose: Gespeicherte Fahrzeiten, keine Live-Verkehrsdaten.</small><small>Berechnung aus geplanten Zeiten und Routenfahrzeiten. Die Reserve ist ein frei gewählter Zuschlag für Unvorhergesehenes, keine Live-Verspätungsprognose. Fehlende Zeitangaben bleiben ungeprüft.</small>
             </section>
-            <template v-if="activeTab === 'plan'"><WeatherPlanBPanel :items="weatherPlanBItems" :cached="weatherFromCache" :saved-at="weatherSavedAt" :category-label="label" @open="openFreeTimePlace" /><PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" /></template>
+            <template v-if="activeTab === 'plan'"><OpeningPlanBPanel :items="openingPlanBItems" :can-apply="planBCanApply" :busy="openingPlanBApplying" :message="openingPlanBMessage" :error="openingPlanBError" @open="openFreeTimePlace" @shorten="applyOpeningPlanBEnd" /><WeatherPlanBPanel :items="weatherPlanBItems" :cached="weatherFromCache" :saved-at="weatherSavedAt" :category-label="label" @open="openFreeTimePlace" /><PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" /></template>
             <p
               v-if="!dayStops.length"
               class="muted"
