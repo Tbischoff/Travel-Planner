@@ -10,6 +10,8 @@ import TripConnections from '../components/TripConnections.vue'
 import HotelStays from '../components/HotelStays.vue'
 import DepartureForecast from '../components/DepartureForecast.vue'
 import PlanBPanel from '../components/PlanBPanel.vue'
+import WeatherPlanBPanel from '../components/WeatherPlanBPanel.vue'
+import { buildWeatherPlanB } from '../utils/weatherPlanB'
 import { buildPlanB, type PlanBProposal } from '../utils/planB'
 import { sortStays, stayDayLabel, stayDayTimes, stayError, stayTimeError, validStayClock } from '../utils/hotelStays'
 import { connectionError, connectionDate, connectionDirections, connectionModes, connectionLabels, connectionsForDay, offsetLabel, validConnection, sortConnections, type TripConnection, type ConnectionInput } from '../utils/tripConnections'
@@ -1275,6 +1277,19 @@ const todayAdvice = computed(() => {
   if (stop.place && plannedOpeningCheck(stop.place.opening_hours, selectedDay.value, stop.start_time, stop.end_time).kind === 'warning') return 'Geplante Besuchszeit prüfen: ' + plannedOpeningCheck(stop.place.opening_hours, selectedDay.value, stop.start_time, stop.end_time).label + '.'
   if (todayOpeningLabel.value.startsWith('Geschlossen') || todayOpeningLabel.value === 'Heute geschlossen' || todayOpeningLabel.value.startsWith('Öffnet um')) return 'Öffnungszeiten prüfen oder einen geöffneten Ort unter „In der Nähe“ auswählen.'
   return ''
+})
+const weatherPlanBItems=computed(()=>{
+  void openingClockTick.value
+  if(weatherLoading.value||!weatherForecast.value||!weatherSavedAt.value)return []
+  const now=new Date()
+  const toCandidate=(place:TripPlace)=>({
+    id:place.id,name:place.name,category:place.category,point:validCoordinates(place.latitude,place.longitude)?{lat:Number(place.latitude),lng:Number(place.longitude)}:null,day:place.planned_day,visited:place.visited,start:place.start_time,end:place.end_time,hours:place.opening_hours
+  })
+  return buildWeatherPlanB({
+    day:selectedDay.value,localToday:now.toLocaleDateString('sv-SE',{timeZone:transitTimeZone()}),localClock:transitClock(now),now:now.getTime(),
+    savedAt:weatherSavedAt.value,hourly:weatherForecast.value.hourly,
+    stops:dayStops.value.flatMap(stop=>stop.place?[toCandidate(stop.place)]:[]),places:places.value.map(toCandidate),
+  })
 })
 const todayProgressPercent = computed(() => {
   const total = dayStops.value.filter(stop => stop.place).length
@@ -5513,6 +5528,7 @@ onUnmounted(() => {
               </button>
             </div>
             <PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" />
+            <WeatherPlanBPanel :items="weatherPlanBItems" :cached="weatherFromCache" :saved-at="weatherSavedAt" :category-label="label" @open="openFreeTimePlace" />
             <div class="today-progress-card">
               <div class="today-companion__head">
                 <strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span>
@@ -5835,7 +5851,7 @@ onUnmounted(() => {
               <span v-if="todayFeasibility.minimumBuffer !== null">Kleinster Zeitpuffer: {{ todayFeasibility.minimumBuffer }} Min. · Durchschnitt: {{ todayFeasibility.averageBuffer }} Min.</span>
               <small v-if="offlineVisible">Offline-Prognose: Gespeicherte Fahrzeiten, keine Live-Verkehrsdaten.</small><small>Berechnung aus geplanten Zeiten und Routenfahrzeiten. Die Reserve ist ein frei gewählter Zuschlag für Unvorhergesehenes, keine Live-Verspätungsprognose. Fehlende Zeitangaben bleiben ungeprüft.</small>
             </section>
-            <template v-if="activeTab === 'plan'"><PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" /></template>
+            <template v-if="activeTab === 'plan'"><WeatherPlanBPanel :items="weatherPlanBItems" :cached="weatherFromCache" :saved-at="weatherSavedAt" :category-label="label" @open="openFreeTimePlace" /><PlanBPanel :proposals="planBProposals" :can-apply="planBCanApply" :busy="planBApplying" :message="planBMessage" :error="planBError" :format-time="epoch=>transitClock(new Date(epoch))" @apply="applyPlanB" /></template>
             <p
               v-if="!dayStops.length"
               class="muted"

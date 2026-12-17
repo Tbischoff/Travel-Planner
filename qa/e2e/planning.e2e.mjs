@@ -1111,3 +1111,29 @@ test('O02: calculated faster alternative is offered and can change just the mode
   expect(fixture.relations.find(row=>row.place_id==='museum')).toMatchObject({planned_time:'09:00',planned_end_time:'10:00'})
   expect(fixture.relations.find(row=>row.place_id==='cafe')).toMatchObject({planned_time:'10:25',planned_end_time:'11:00'})
 })
+
+test('O03: weather Plan B suggests nearby unplanned weather alternatives during the visit',async ({page})=>{
+  await page.route('https://api.open-meteo.com/**',route=>route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({
+    timezone:'Europe/London',
+    daily:{time:['2099-01-01'],weather_code:[61],temperature_2m_max:[9],temperature_2m_min:[3],precipitation_probability_max:[80]},
+    hourly:{time:['2099-01-01T09:00','2099-01-01T10:00','2099-01-01T11:00'],weather_code:[2,61,65],precipitation_probability:[20,80,90],temperature_2m:[7,7,8]}
+  })}))
+  Object.assign(fixture.relations.find(row=>row.place_id==='tower'),{trip_day_id:'day-one',planned_order:2,planned_time:'09:30',planned_end_time:'11:00',visited:false})
+  Object.assign(fixture.places.find(row=>row.id==='cafe'),{latitude:51.501,longitude:-0.12})
+  await workspace(page)
+  await selectFirstDay(page)
+  await page.locator('details.day-plan-preview > summary').click()
+  const plan=page.getByLabel('Wetter-Plan B',{exact:true})
+  await expect(plan).toContainText('QA Tower · 09:30–11:00 Uhr')
+  await expect(plan).toContainText('80 % Niederschlagswahrscheinlichkeit')
+  await expect(plan).toContainText('QA Café')
+  await expect(plan).not.toContainText('QA Museum')
+  await expect(plan).not.toContainText('QA Hotel')
+  await expect(plan.getByRole('button',{name:/QA Café/})).toBeVisible()
+  expect(fixture.relations.find(row=>row.place_id==='cafe').trip_day_id).toBeNull()
+  await tab(page,'Heute')
+  await expect(plan).toContainText('QA Café')
+  await plan.getByRole('button',{name:/QA Café/}).click()
+  await expect(page.locator('.place-popup').getByRole('heading',{name:'QA Café',exact:true})).toBeVisible()
+  expect(fixture.relations.find(row=>row.place_id==='cafe').trip_day_id).toBeNull()
+})
