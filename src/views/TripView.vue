@@ -980,9 +980,20 @@ async function loadTripWeather() {
 type Activity = { status?: string | null; booking_url?: string | null; id: string; trip_day_id: string; name: string; start_time: string | null; end_time: string | null; meeting_place_name: string | null; note: string | null; planned_order: number | null; address: string | null; google_place_id: string | null; latitude: number | null; longitude: number | null }
 const activities = ref<Activity[]>([])
 const bookingTargets = computed<BookingTarget[]>(()=>[
-  ...places.value.map(place=>({kind:'place' as const,id:place.id,label:(place.category==='hotel'?'Unterkunft: ':'Ort: ')+place.name})),
-  ...activities.value.map(activity=>({kind:'activity' as const,id:activity.id,label:'Aktivität: '+activity.name})),
-  ...connections.value.map(connection=>({kind:'connection' as const,id:connection.id,label:'Verbindung: '+connection.origin+' → '+connection.destination})),
+  ...places.value.map(place=>({
+    kind:'place' as const,id:place.id,name:place.name,label:(place.category==='hotel'?'Unterkunft: ':'Ort: ')+place.name,
+    bookingKind:place.category==='hotel'?'hotel' as const:['culture','sight','museum','activity'].includes(place.category||'')?'activity' as const:undefined,
+    date:place.category==='hotel'?place.stay_from:place.planned_day,dateEnd:place.category==='hotel'?place.stay_until:place.planned_day,
+  })),
+  ...activities.value.map(activity=>{
+    const date=tripDays.value.find(day=>day.id===activity.trip_day_id)?.day_date||null
+    return {kind:'activity' as const,id:activity.id,name:activity.name,label:'Aktivität: '+activity.name+(date?' · '+new Date(date+'T12:00:00').toLocaleDateString('de-DE'):''),bookingKind:'activity' as const,date}
+  }),
+  ...connections.value.map(connection=>({
+    kind:'connection' as const,id:connection.id,label:'Verbindung: '+connection.origin+' → '+connection.destination+(connection.connection_number?' · '+connection.connection_number:'')+' · '+new Date(connection.departure_date+'T12:00:00').toLocaleDateString('de-DE')+' '+connection.departure_time.slice(0,5),
+    name:connection.origin+' '+connection.destination,origin:connection.origin,destination:connection.destination,connectionNumber:connection.connection_number,
+    bookingKind:connection.mode==='flight'?'flight' as const:connection.mode==='train'?'train' as const:'transfer' as const,date:connection.departure_date,dateEnd:connection.arrival_date,
+  })),
 ])
 const activityName = ref('')
 const activityStart = ref('')

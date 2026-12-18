@@ -14,6 +14,10 @@
 - Offline-Kopien werden erst nach ausdrücklicher Bestätigung im Browser-IndexedDB gesichert, nach Benutzer/Reise getrennt. Offline können geänderte Mitgliedschaftsrechte nicht überprüft werden. Kein zusätzlicher Verschlüsselungsschlüssel; Geräte-/Browserschutz nutzen. Bei Abmeldung, Online-Abgleich der Reisemitgliedschaft bzw. bewusstem Entfernen werden Kopien bestmöglich gelöscht. Vom Nutzer separat heruntergeladene PDFs bleiben in seinem Downloadordner.
 - Buchungen und Dokumente sind bewusst vom bisherigen JSON-Reisebackup ausgeschlossen. Der Export enthält weiterhin die bisherigen Planungsdaten. Kein automatischer Dateiexport und keine automatische Übernahme von E-Mails.
 
+## V3.3.1 – Intelligente Zuordnung
+
+Beim Anlegen werden Titel, Anbieter, optionales Datum und bewusst gewählte Buchungsart mit den vorhandenen Reiseelementen verglichen. Eindeutige Treffer werden vorausgewählt; bei Mehrdeutigkeit oder nur ähnlichen Namen werden Vorschläge angezeigt, ohne automatisch zuzuordnen. Manuelle Zuordnung (auch „Allgemein zur Reise“) und manuell gewählte Buchungsart bleiben bestehen. Beim Bearbeiten einer Buchung bleiben gespeicherte Werte erhalten; Automatik kann ausdrücklich wieder aktiviert werden. Keine zusätzliche Datenbankmigration, keine externe API.
+
 ## Manuelle Prüfschritte am echten Backend
 
 - Nach Migration SQL-Editor: Tabellen `trip_bookings`, `trip_booking_files`, Bucket privat (`public=false`), Dateigrenze 10485760 und vier MIME-Typen. RLS an beiden Tabellen aktivieren/prüfen. Andere Storage-Policies dürfen den neuen Bucket nicht für Nichtmitglieder öffnen; die Migration ergänzt restriktive Regeln für authenticated/anon.

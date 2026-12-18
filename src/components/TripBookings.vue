@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { bookingKinds, blankBooking, normalizeBooking, bookingError, safeTicketUrl, sortBookings, BOOKING_MIMES, type Booking, type BookingInput, type BookingFile, type BookingTarget, type TargetKind } from '../utils/bookings'
+import { matchBookingTargets } from '../utils/bookingMatch'
 import { listBookings, writeBooking, uploadBookingFile, readBookingFile, removeBookingFile, removeBooking } from '../services/supabase/bookings'
 import { listCachedBookingFiles, saveCachedBookingFile, removeCachedBookingFile, clearCachedBookingFiles, type CachedBookingFile } from '../utils/bookingOffline'
 const props=defineProps<{tripId:string;userId:string;canEdit:boolean;online:boolean;targets:BookingTarget[]}>()
@@ -8,6 +9,7 @@ const emit=defineEmits<{busy:[value:boolean]}>()
 const bookings=ref<Booking[]>([]),files=ref<BookingFile[]>([]),cached=ref<CachedBookingFile[]>([])
 const loading=ref(false),ready=ref(false),busy=ref(false),error=ref(''),status=ref(''),cacheWarning=ref('')
 const formOpen=ref(false),editingId=ref<string|null>(null),draft=ref<BookingInput>(blankBooking())
+const manualTarget=ref(false),manualKind=ref(false)
 const imageUrl=ref(''),imageTitle=ref('')
 let generation=0,disposed=false
 const canWrite=computed(()=>props.online&&props.canEdit&&ready.value&&!busy.value&&!loading.value)
@@ -15,9 +17,25 @@ const actionsAllowed=computed(()=>!busy.value&&!loading.value)
 const sorted=computed(()=>sortBookings(bookings.value))
 const selection=computed({
   get:()=>draft.value.target_kind&&draft.value.target_id?draft.value.target_kind+':'+draft.value.target_id:'',
-  set:(value:string)=>{const [kind,id]=value.split(':');draft.value.target_kind=(kind||'') as TargetKind;draft.value.target_id=id||null},
+  set:(value:string)=>{manualTarget.value=true;const [kind,id]=value.split(':');draft.value.target_kind=(kind||'') as TargetKind;draft.value.target_id=id||null},
 })
 const unknownSelection=computed(()=>!!selection.value&&!props.targets.some(target=>target.kind+':'+target.id===selection.value))
+const matches=computed(()=>matchBookingTargets({title:draft.value.title,provider:draft.value.provider,date:draft.value.booking_date||null,kind:manualKind.value?draft.value.kind:null},props.targets))
+function setTarget(target:BookingTarget|null){
+  draft.value.target_kind=target?.kind||''
+  draft.value.target_id=target?.id||null
+}
+function chooseSuggestion(target:BookingTarget){manualTarget.value=true;setTarget(target)}
+// Only the auto-owned fields may be updated. Opening an existing booking preserves saved choices.
+watch([matches,manualTarget,manualKind,selection,formOpen],()=>{
+  if(!formOpen.value)return
+  if(!manualTarget.value)setTarget(matches.value.automatic)
+  if(!manualKind.value){
+    const target=props.targets.find(item=>item.kind+':'+item.id===selection.value)
+    draft.value.kind=target?.bookingKind||'other'
+  }
+})
+const automaticLabel=computed(()=>!manualTarget.value&&matches.value.automatic&&selection.value===matches.value.automatic.kind+':'+matches.value.automatic.id?matches.value.automatic.label:null)
 function message(cause:unknown){return cause instanceof Error?cause.message:cause&&typeof cause==='object'&&'message' in cause?String(cause.message):'Vorgang fehlgeschlagen.'}
 function closeImage(){if(imageUrl.value)URL.revokeObjectURL(imageUrl.value);imageUrl.value='';imageTitle.value=''}
 function titleFor(row:Booking){return bookingKinds.find(kind=>kind.value===row.kind)?.label||'Buchung'}
@@ -55,7 +73,9 @@ watch(()=>[props.tripId,props.userId,props.online],()=>{closeImage();formOpen.va
 onBeforeUnmount(()=>{disposed=true;generation++;closeImage();emit('busy',false)})
 function edit(row?:Booking){
   if(!canWrite.value)return
+  formOpen.value=false
   editingId.value=row?.id||null
+  manualTarget.value=!!row;manualKind.value=!!row
   draft.value=row?{title:row.title,kind:row.kind,booking_date:row.booking_date,provider:row.provider,reference:row.reference,ticket_url:row.ticket_url,notes:row.notes,target_kind:row.target_kind,target_id:row.target_id}:blankBooking()
   formOpen.value=true;error.value='';status.value=''
 }
@@ -152,12 +172,20 @@ async function offlineClear(){
       <h3>{{ editingId?'Buchung bearbeiten':'Neue Buchung' }}</h3>
       <label>Titel<input v-model="draft.title" required maxlength="200" :disabled="busy" placeholder="z. B. Heathrow Express"></label>
       <div class="booking-fields">
-        <label>Buchungsart<select v-model="draft.kind" :disabled="busy"><option v-for="kind in bookingKinds" :key="kind.value" :value="kind.value">{{ kind.label }}</option></select></label>
+        <label>Buchungsart<select v-model="draft.kind" :disabled="busy" @change="manualKind=true"><option v-for="kind in bookingKinds" :key="kind.value" :value="kind.value">{{ kind.label }}</option></select></label>
         <label>Datum (optional)<input v-model="draft.booking_date" type="date" :disabled="busy"></label>
       </div>
       <label>Anbieter<input v-model="draft.provider" maxlength="200" :disabled="busy"></label>
       <label>Buchungsnummer<input v-model="draft.reference" maxlength="200" :disabled="busy"></label>
       <label>Zuordnung<select v-model="selection" :disabled="busy"><option value="">Allgemein zur Reise</option><option v-if="unknownSelection" :value="selection">Bisherige Zuordnung nicht verfügbar</option><option v-for="target in targets" :key="target.kind+':'+target.id" :value="target.kind+':'+target.id">{{ target.label }}</option></select></label>
+      <div v-if="automaticLabel" class="booking-match" role="status">Automatisch zugeordnet: <strong>{{ automaticLabel }}</strong></div>
+      <div v-else-if="!manualTarget&&matches.suggestions.length" class="booking-match" aria-label="Vorgeschlagene Zuordnungen">
+        <small>Passende Zuordnungen gefunden. Bitte auswählen:</small>
+        <button v-for="suggestion in matches.suggestions" :key="suggestion.target.kind+':'+suggestion.target.id" type="button" :disabled="busy" @click="chooseSuggestion(suggestion.target)">{{ suggestion.target.label }}</button>
+      </div>
+      <div v-if="manualTarget" class="booking-match-manual">
+        <small>Manuelle Zuordnung bleibt erhalten.</small><button type="button" :disabled="busy" @click="manualTarget=false">Automatik aktivieren</button>
+      </div>
       <label>Ticket-Link (HTTPS)<input v-model="draft.ticket_url" type="url" maxlength="2048" placeholder="https://…" :disabled="busy"></label>
       <label>Notizen<textarea v-model="draft.notes" rows="3" maxlength="2000" :disabled="busy"/></label>
       <div class="booking-toolbar"><button type="button" :disabled="busy" @click="formOpen=false">Abbrechen</button><button type="submit" class="booking-primary" :disabled="!canWrite">Buchung speichern</button></div>
@@ -194,5 +222,5 @@ async function offlineClear(){
   </section>
 </template>
 <style scoped>
-.bookings-panel,.booking-editor,.booking-card,.booking-file,.booking-offline,.booking-meta{display:grid;gap:10px;min-width:0}.booking-toolbar,.booking-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.booking-header{justify-content:space-between}.booking-header>div{min-width:0}.booking-header h3,.booking-editor h3,.booking-offline h3{margin:0;font-size:1rem;overflow-wrap:anywhere}.booking-card,.booking-editor{padding:12px;border:1px solid #dce5e1;border-radius:12px;background:var(--surface,#fff)}.booking-file{padding:9px;border:1px solid #e1e9e5;border-radius:8px;overflow-wrap:anywhere}.booking-file small,.booking-header small,.booking-upload small,.booking-card>small{display:block;color:#52645f;font-size:.78rem}.booking-meta{gap:4px;font-size:.86rem;overflow-wrap:anywhere}.booking-notes{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem}.bookings-panel p{margin:0;overflow-wrap:anywhere}.booking-editor label,.booking-upload{display:grid;gap:5px;font-size:.84rem;font-weight:600;min-width:0}.booking-editor input,.booking-editor select,.booking-editor textarea,.booking-upload input{width:100%;min-width:0;box-sizing:border-box;font:inherit;border:1px solid #cbd5d1;border-radius:8px;padding:8px;color:#21332f;background:#fff}.booking-upload input{font-size:.76rem}.booking-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bookings-panel button{font:inherit;font-size:.82rem;color:#315b52;background:#fff;border:1px solid #cbd5d1;border-radius:8px;padding:8px 10px;min-height:40px;cursor:pointer}.bookings-panel .booking-primary{background:#315b52;color:white;border-color:#315b52;font-weight:600}.bookings-panel .booking-danger{color:#a03939}.bookings-panel button:disabled{opacity:.5;cursor:not-allowed}.booking-error{color:#a03939;font-size:.85rem}.booking-notice{background:#f8f6ec;padding:9px;border-radius:8px;font-size:.83rem}.bookings-panel a{color:#315b52;font-weight:600;overflow-wrap:anywhere}.booking-image{display:grid;gap:10px;padding:12px;border:1px solid #dce5e1;border-radius:10px;background:white}.booking-image img{width:100%;height:auto;max-height:70vh;object-fit:contain;image-rendering:auto;min-width:0}.booking-image strong{overflow-wrap:anywhere}@media(max-width:350px){.booking-fields{grid-template-columns:1fr}}
+.bookings-panel,.booking-editor,.booking-card,.booking-file,.booking-offline,.booking-meta{display:grid;gap:10px;min-width:0}.booking-toolbar,.booking-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.booking-header{justify-content:space-between}.booking-header>div{min-width:0}.booking-header h3,.booking-editor h3,.booking-offline h3{margin:0;font-size:1rem;overflow-wrap:anywhere}.booking-card,.booking-editor{padding:12px;border:1px solid #dce5e1;border-radius:12px;background:var(--surface,#fff)}.booking-file{padding:9px;border:1px solid #e1e9e5;border-radius:8px;overflow-wrap:anywhere}.booking-file small,.booking-header small,.booking-upload small,.booking-card>small{display:block;color:#52645f;font-size:.78rem}.booking-meta{gap:4px;font-size:.86rem;overflow-wrap:anywhere}.booking-notes{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem}.bookings-panel p{margin:0;overflow-wrap:anywhere}.booking-editor label,.booking-upload{display:grid;gap:5px;font-size:.84rem;font-weight:600;min-width:0}.booking-editor input,.booking-editor select,.booking-editor textarea,.booking-upload input{width:100%;min-width:0;box-sizing:border-box;font:inherit;border:1px solid #cbd5d1;border-radius:8px;padding:8px;color:#21332f;background:#fff}.booking-upload input{font-size:.76rem}.booking-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.booking-match{display:grid;gap:6px;border:1px solid #dce5e1;border-radius:8px;background:#f3f8f5;padding:8px;font-size:.81rem;overflow-wrap:anywhere}.booking-match button{text-align:left}.booking-match-manual{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.78rem;color:#52645f}.booking-match-manual button{min-height:32px;padding:4px 8px}.bookings-panel button{font:inherit;font-size:.82rem;color:#315b52;background:#fff;border:1px solid #cbd5d1;border-radius:8px;padding:8px 10px;min-height:40px;cursor:pointer}.bookings-panel .booking-primary{background:#315b52;color:white;border-color:#315b52;font-weight:600}.bookings-panel .booking-danger{color:#a03939}.bookings-panel button:disabled{opacity:.5;cursor:not-allowed}.booking-error{color:#a03939;font-size:.85rem}.booking-notice{background:#f8f6ec;padding:9px;border-radius:8px;font-size:.83rem}.bookings-panel a{color:#315b52;font-weight:600;overflow-wrap:anywhere}.booking-image{display:grid;gap:10px;padding:12px;border:1px solid #dce5e1;border-radius:10px;background:white}.booking-image img{width:100%;height:auto;max-height:70vh;object-fit:contain;image-rendering:auto;min-width:0}.booking-image strong{overflow-wrap:anywhere}@media(max-width:350px){.booking-fields{grid-template-columns:1fr}}
 </style>

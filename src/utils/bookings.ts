@@ -4,7 +4,7 @@ export const bookingKinds = [
 ] as const
 export type BookingKind=typeof bookingKinds[number]['value']
 export type TargetKind=''|'place'|'activity'|'connection'
-export type BookingTarget={kind:Exclude<TargetKind,''>;id:string;label:string}
+export type BookingTarget={kind:Exclude<TargetKind,''>;id:string;label:string;name?:string;bookingKind?:BookingKind;date?:string|null;dateEnd?:string|null;connectionNumber?:string;origin?:string;destination?:string}
 export type BookingInput={title:string;kind:BookingKind;booking_date:string|null;provider:string;reference:string;ticket_url:string;notes:string;target_kind:TargetKind;target_id:string|null}
 export type Booking=BookingInput&{id:string;trip_id:string;created_at:string}
 export type BookingFile={id:string;trip_id:string;booking_id:string;filename:string;mime_type:string;size_bytes:number;created_at:string}
