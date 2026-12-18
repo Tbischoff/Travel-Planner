@@ -57,3 +57,29 @@ describe('booking assignment suggestions',()=>{
     expect(find('Tower of London',[place('tower','Tower of London',{bookingKind:'activity'})],{kind:'event'}).automatic?.id).toBe('tower')
   })
 })
+
+describe('transport provider and date matching',()=>{
+  const express:BookingTarget={kind:'connection',id:'express',label:'Verbindung: London Heathrow → Paddington',bookingKind:'train',origin:'London Heathrow Airport Terminal 5 (LHR)',destination:'London Paddington Station',date:'2027-01-01'}
+  const other:BookingTarget={...express,id:'other',origin:'Koblenz Hbf',destination:'Frankfurt Flughafen'}
+  it('recognizes the Heathrow Express route by name and local date without a stored number',()=>{
+    expect(find('Heathrow Express',[express,other],{provider:'Heathrow Express',kind:'train',date:'2027-01-01'}).automatic?.id).toBe('express')
+    expect(find('Heathrow Express',[{...express,origin:'LHR T5'}],{date:'2027-01-01'}).automatic?.id).toBe('express')
+    expect(find('Heathrow Express',[{...express,origin:'London Paddington',destination:'LHR'}],{date:'2027-01-01'}).automatic?.id).toBe('express')
+    expect(find('Heathrow Express',[{...express,date:'2027-01-05'}],{date:'2027-01-01',kind:'train'}).automatic).toBeNull()
+  })
+  it('does not silently choose between two same-day Heathrow Express candidates',()=>{
+    const result=find('Heathrow Express',[express,{...express,id:'return',origin:'Paddington',destination:'LHR'}],{date:'2027-01-01',kind:'train'})
+    expect(result.automatic).toBeNull()
+    expect(result.suggestions).toHaveLength(2)
+  })
+  it('matches a distinctive stored named connection identifier',()=>{
+    expect(find('Gatwick Express Ticket',[{...other,connectionNumber:'Gatwick Express'}],{kind:'train'}).automatic?.id).toBe('other')
+    expect(find('Train Ticket',[{...other,connectionNumber:'Train'}],{kind:'train'}).automatic).toBeNull()
+  })
+  it('lists plausible connections on the same day and of the same kind without guessing',()=>{
+    const result=find('Heathrow Express',[other,{...other,id:'flight',bookingKind:'flight'},{...other,id:'later',date:'2027-01-05'}],{kind:'train',date:'2027-01-01',provider:'Heathrow Express'})
+    expect(result.automatic).toBeNull()
+    expect(result.suggestions.map(x=>x.target.id)).toEqual(['other'])
+    expect(find('Heathrow Express',[{...express,destination:'Reading'}],{kind:'train',date:'2027-01-01'}).automatic).toBeNull()
+  })
+})

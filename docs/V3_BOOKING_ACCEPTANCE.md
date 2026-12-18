@@ -18,6 +18,12 @@
 
 Beim Anlegen werden Titel, Anbieter, optionales Datum und bewusst gewählte Buchungsart mit den vorhandenen Reiseelementen verglichen. Eindeutige Treffer werden vorausgewählt; bei Mehrdeutigkeit oder nur ähnlichen Namen werden Vorschläge angezeigt, ohne automatisch zuzuordnen. Manuelle Zuordnung (auch „Allgemein zur Reise“) und manuell gewählte Buchungsart bleiben bestehen. Beim Bearbeiten einer Buchung bleiben gespeicherte Werte erhalten; Automatik kann ausdrücklich wieder aktiviert werden. Keine zusätzliche Datenbankmigration, keine externe API.
 
+## V3.3.2 – Verbindungsnamen und Alternativen
+
+- Heathrow Express im Titel oder Anbieter wird mit gespeicherten Bahnverbindungen Heathrow/LHR ↔ Paddington verglichen. Eindeutiger Treffer am Buchungsdatum wird zugeordnet; mehrere mögliche Fahrten bleiben zur Auswahl.
+- Eindeutige gespeicherte Verbindungsnamen werden unabhängig von einer numerischen Zug-/Flugnummer erkannt. Bei passender Buchungsart und exaktem Abfahrtsdatum werden auch Verbindungen ohne vollständige Ortsübereinstimmung vorgeschlagen, aber nicht automatisch ausgewählt. Keine Ermittlung neuer Verbindungen und keine externe API.
+- Wenn keine passende Reiseverbindung vorhanden ist, erscheint ein Hinweis. Manuelle Auswahl bleibt unverändert. Browser-Test M10/M11 auf Desktop und Mobil.
+
 ## Manuelle Prüfschritte am echten Backend
 
 - Nach Migration SQL-Editor: Tabellen `trip_bookings`, `trip_booking_files`, Bucket privat (`public=false`), Dateigrenze 10485760 und vier MIME-Typen. RLS an beiden Tabellen aktivieren/prüfen. Andere Storage-Policies dürfen den neuen Bucket nicht für Nichtmitglieder öffnen; die Migration ergänzt restriktive Regeln für authenticated/anon.

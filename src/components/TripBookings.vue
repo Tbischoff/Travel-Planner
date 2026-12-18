@@ -172,17 +172,18 @@ async function offlineClear(){
       <h3>{{ editingId?'Buchung bearbeiten':'Neue Buchung' }}</h3>
       <label>Titel<input v-model="draft.title" required maxlength="200" :disabled="busy" placeholder="z. B. Heathrow Express"></label>
       <div class="booking-fields">
-        <label>Buchungsart<select v-model="draft.kind" :disabled="busy" @change="manualKind=true"><option v-for="kind in bookingKinds" :key="kind.value" :value="kind.value">{{ kind.label }}</option></select></label>
+        <label>Buchungsart<select aria-label="Buchungsart" v-model="draft.kind" :disabled="busy" @change="manualKind=true"><option v-for="kind in bookingKinds" :key="kind.value" :value="kind.value">{{ kind.label }}</option></select></label>
         <label>Datum (optional)<input v-model="draft.booking_date" type="date" :disabled="busy"></label>
       </div>
       <label>Anbieter<input v-model="draft.provider" maxlength="200" :disabled="busy"></label>
       <label>Buchungsnummer<input v-model="draft.reference" maxlength="200" :disabled="busy"></label>
-      <label>Zuordnung<select v-model="selection" :disabled="busy"><option value="">Allgemein zur Reise</option><option v-if="unknownSelection" :value="selection">Bisherige Zuordnung nicht verfügbar</option><option v-for="target in targets" :key="target.kind+':'+target.id" :value="target.kind+':'+target.id">{{ target.label }}</option></select></label>
+      <label>Zuordnung<select aria-label="Zuordnung" v-model="selection" :disabled="busy"><option value="">Allgemein zur Reise</option><option v-if="unknownSelection" :value="selection">Bisherige Zuordnung nicht verfügbar</option><option v-for="target in targets" :key="target.kind+':'+target.id" :value="target.kind+':'+target.id">{{ target.label }}</option></select></label>
       <div v-if="automaticLabel" class="booking-match" role="status">Automatisch zugeordnet: <strong>{{ automaticLabel }}</strong></div>
-      <div v-else-if="!manualTarget&&matches.suggestions.length" class="booking-match" aria-label="Vorgeschlagene Zuordnungen">
+      <div v-else-if="!manualTarget&&matches.suggestions.length" class="booking-match" role="group" aria-label="Vorgeschlagene Zuordnungen">
         <small>Passende Zuordnungen gefunden. Bitte auswählen:</small>
         <button v-for="suggestion in matches.suggestions" :key="suggestion.target.kind+':'+suggestion.target.id" type="button" :disabled="busy" @click="chooseSuggestion(suggestion.target)">{{ suggestion.target.label }}</button>
       </div>
+      <small v-else-if="!manualTarget&&draft.title.trim().length>=3">Keine passende Zuordnung gefunden. Du kannst sie manuell auswählen.</small>
       <div v-if="manualTarget" class="booking-match-manual">
         <small>Manuelle Zuordnung bleibt erhalten.</small><button type="button" :disabled="busy" @click="manualTarget=false">Automatik aktivieren</button>
       </div>

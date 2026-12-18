@@ -56,21 +56,51 @@ function scoreName(title:string,provider:string,target:BookingTarget):{score:num
   if(matches.length>=1&&assisted.length>=2&&assisted.length/wanted.length>=.5)return {score:68+Math.round(10*assisted.length/wanted.length),strong:false}
   return null
 }
-function scoreConnection(title:string,target:BookingTarget):{score:number;strong:boolean}|null{
+// Service names can identify a route even when the booking title contains only
+// the operator. Keep these aliases explicit and local; they are not a live timetable.
+function isHeathrowExpress(text:string):boolean{return phrase(text,'heathrow express')}
+function hasHeathrow(text:string):boolean{return words(text).some(word=>word==='heathrow'||word==='lhr')}
+function hasPaddington(text:string):boolean{return words(text).includes('paddington')}
+function inferredTransport(title:string,provider:string):BookingKind|null{
+  const combined=title+' '+provider
+  if(isHeathrowExpress(combined))return 'train'
+  const tokens=words(combined)
+  if(tokens.some(word=>['flug','flight','airways','airline','airlines'].includes(word)))return 'flight'
+  if(tokens.some(word=>['bahn','rail','railway','train','zug','ice','ic','ec'].includes(word)))return 'train'
+  if(tokens.some(word=>['bus','ferry','fahre','transfer'].includes(word)))return 'transfer'
+  return null
+}
+function scoreConnection(title:string,provider:string,target:BookingTarget,input:Input):{score:number;strong:boolean}|null{
   if(hasCode(title,target.connectionNumber))return {score:110,strong:true}
+  const identifier=normalizeBookingSearch(target.connectionNumber||'')
+  // A manually stored named service (e.g. "Heathrow Express") is as useful
+  // as a train/flight number. Require a distinctive full name, not "Train".
+  if(meaningful(identifier).length>=2&&!/\p{N}/u.test(identifier)&&(phrase(title,identifier)||phrase(provider,identifier)))return {score:108,strong:true}
   const origin=normalizeBookingSearch(target.origin||''),destination=normalizeBookingSearch(target.destination||'')
-  if(!origin||!destination)return scoreName(title,'',target)
+  const search=title+' '+provider
+  if(target.bookingKind==='train'&&isHeathrowExpress(search)&&
+    (hasHeathrow(origin)&&hasPaddington(destination)||hasPaddington(origin)&&hasHeathrow(destination)))return {score:104,strong:true}
+  if(!origin||!destination)return scoreName(title,provider,target)
   const tokens=words(title)
   const originWords=meaningful(origin),destinationWords=meaningful(destination)
   const from=originWords.filter(word=>word.length>=3&&!destinationWords.includes(word)&&tokens.includes(word))
   const to=destinationWords.filter(word=>word.length>=3&&!originWords.includes(word)&&tokens.includes(word))
   // Common station/city terms shared by both endpoints cannot identify a journey by themselves.
   const sides=from.flatMap(a=>to.filter(b=>a!==b).map(b=>({a:tokens.indexOf(a),b:tokens.indexOf(b)})))
-  if(!sides.length)return null
-  const ordered=sides.some(({a,b})=>a<b)
-  const full=phrase(title,origin)&&phrase(title,destination)
-  const travel=words(title).some(word=>['flug','flight','airways','airline','ice','ic','ec','zug','train','bahn','express','bus','transfer','fahre','ferry'].includes(word))
-  return {score:ordered&&(full||travel)?91:76,strong:ordered&&(full||travel)}
+  if(sides.length){
+    const ordered=sides.some(({a,b})=>a<b)
+    const full=phrase(title,origin)&&phrase(title,destination)
+    const travel=words(title).some(word=>['flug','flight','airways','airline','ice','ic','ec','zug','train','bahn','express','bus','transfer','fahre','ferry'].includes(word))
+    return {score:ordered&&(full||travel)?91:76,strong:ordered&&(full||travel)}
+  }
+  // With the exact travel day and matching transport type, show sensible
+  // alternatives even when the actual provider is not stored. A single
+  // endpoint, or date/type alone, is never conclusive enough to auto-select.
+  const transport=input.kind&&input.kind!=='other'?input.kind:inferredTransport(title,provider)
+  if(!transport||transport!==target.bookingKind||!input.date||input.date!==target.date)return null
+  const searchWords=meaningful(search)
+  const endpointOverlap=[...originWords,...destinationWords].some(word=>word.length>=3&&!genericNames.has(word)&&searchWords.includes(word))
+  return {score:endpointOverlap?74:55,strong:false}
 }
 export function matchBookingTargets(input:Input,targets:readonly BookingTarget[]):BookingMatch{
   const title=normalizeBookingSearch(input.title),provider=normalizeBookingSearch(input.provider)
@@ -78,7 +108,7 @@ export function matchBookingTargets(input:Input,targets:readonly BookingTarget[]
   const suggestions:BookingSuggestion[]=[]
   for(const target of targets){
     if(!compatible(input.kind,target.bookingKind)||!dateMatches(input.date,target))continue
-    const result=target.kind==='connection'?scoreConnection(title,target):scoreName(title,provider,target)
+    const result=target.kind==='connection'?scoreConnection(title,provider,target,input):scoreName(title,provider,target)
     if(result)suggestions.push({target,score:result.score+dateBonus(input.date,target),strong:result.strong})
   }
   suggestions.sort((a,b)=>b.score-a.score||a.target.label.localeCompare(b.target.label,'de')||a.target.id.localeCompare(b.target.id))
