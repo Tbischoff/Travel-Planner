@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as authService from '../services/supabase/auth'
 import { clearNavigationSession } from '../utils/navigationSession'
+import { clearCachedBookingFiles } from '../utils/bookingOffline'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -33,6 +34,7 @@ export const useAuthStore = defineStore('auth', () => {
       await authService.signOut()
       if (userId) clearNavigationSession(localStorage, userId)
       user.value = null
+      if (userId) try { await clearCachedBookingFiles(userId) } catch (cause) { console.warn('Lokale Dokumentkopien konnten nicht entfernt werden.', cause) }
     } finally {
       loading.value = false
     }
@@ -43,7 +45,9 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function setUser(nextUser: User | null): void {
+    const previous = user.value?.id
     user.value = nextUser
+    if (previous && previous !== nextUser?.id) void clearCachedBookingFiles(previous).catch(cause => console.warn('Lokale Dokumentkopien konnten nicht entfernt werden.', cause))
   }
 
   return { user, initialized, loading, isAuthenticated, initialize, login, logout, setPassword, setUser }

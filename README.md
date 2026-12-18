@@ -9,7 +9,7 @@ Installierbare Reise-PWA für mehrere Reisen mit gemeinsamem Supabase-Datenbesta
 - Plan: Tagesplanung mit Drag & Drop, Aktivitäten, Probierliste, Zeitfenster, Öffnungszeitwarnungen, Reiseübersicht, Tagesprognose und Plan B für Zeitkonflikte (geprüfte schnellere Wege oder kürzere flexible Besuche, nur nach bewusster Übernahme) sowie Plan B bei unpassenden Öffnungszeiten (kürzerer Besuch, freie Zeitfenster und nahe passende Orte; Wegezeiten separat prüfen) und wetterabhängige Alternativen aus der eigenen Ortsliste (stundenbezogene Vorhersage, Öffnungszeiten und Nähe; keine automatische Umplanung).
 - Heute: Besuchsfortschritt, nächste Empfehlungen, freie Zeit, Tagesroute, Hotelnavigation, Wetter am Reiseziel und je Stopp.
 - Fuß-/ÖPNV-/Kombirouten und individuelle Verkehrsart je Abschnitt (auch Auto); GPS-Navigation mit Pause, Wiederaufnahme und Wake Lock, soweit vom Gerät unterstützt.
-- Mehr: Reiseorganisation (Reisedaten und vorhandene Unterkünfte), eigene Unterbereiche für DB-/TfL-Live-Fahrplan, Offline-Vorbereitung (PMTiles, Routen, lokale Reisedaten, Wetter, Wappen), gezielte lokale Löschung, JSON-Backup und App-Verwaltung. An-/Abreise: mehrere Reiseverbindungen mit Ortszeiten und UTC-Abweichungen, Buchungsinformationen, Tagesübersicht und Offline-Snapshot. Buchungen/Dokumente und Finanzen sind als geplante Erweiterungen gekennzeichnet. Alte Links `?tab=tools` öffnen weiterhin das Mehr-Menü.
+- Mehr: Reiseorganisation (Reisedaten und vorhandene Unterkünfte), eigene Unterbereiche für DB-/TfL-Live-Fahrplan, Offline-Vorbereitung (PMTiles, Routen, lokale Reisedaten, Wetter, Wappen), gezielte lokale Löschung, JSON-Backup und App-Verwaltung. An-/Abreise: mehrere Reiseverbindungen mit Ortszeiten und UTC-Abweichungen, Buchungsinformationen, Tagesübersicht und Offline-Snapshot. Buchungen & Dokumente: Buchungsdetails mit Zuordnung zur Reise, zu Orten, Aktivitäten oder Verbindungen; private PDF-/Bildanhänge (max. 10 MB pro Datei), QR-Bildanzeige und ausdrücklich gewählte Offline-Kopien. Reisefinanzen bleiben geplant. Alte Links `?tab=tools` öffnen weiterhin das Mehr-Menü.
 
 ## Versionen und Betrieb
 
@@ -37,6 +37,10 @@ Browserregression siehe [Testautomatisierung](docs/V3_TEST_AUTOMATION.md). Die B
 ## Datenbankmigration V3.1.4
 
 Vor Freigabe [202612150001_trip_connections.sql](supabase/migrations/202612150001_trip_connections.sql) im Supabase-Projekt ausführen. Die Migration ergänzt eine reisebezogene Tabelle mit RLS, unveränderlicher Reisezuordnung und Realtime. Owner/Editor dürfen schreiben, Viewer lesen. Rollen und Realtime zusätzlich am echten Backend prüfen. Offline-Snapshots und JSON-Backups enthalten Verbindungsdaten einschließlich Buchungsnummern; keine verschlüsselte Dokumentenablage. Alte Backups ohne Verbindungen lassen diese unverändert.
+
+## Datenbankmigration V3.3.0
+
+Vor Freigabe die bestehende Verbindungsmigration und [202612150002_hotel_stay_times.sql](supabase/migrations/202612150002_hotel_stay_times.sql) prüfen, danach [202612180001_trip_bookings.sql](supabase/migrations/202612180001_trip_bookings.sql) ausführen. Die Migration erstellt Reise-Buchungen und Dokumentmetadaten, einen privaten Storage-Bucket und Mitgliedschafts-/Schreibrollen-Policies. Direkte Datei- und Buchungslöschung erfolgt zuerst im Storage, dann in der Datenbank. Buchungen/Dokumente sind nicht im JSON-Backup enthalten. Offline-Kopien sind nicht zusätzlich verschlüsselt und lassen sich erst bei Onlinezugriff auf geänderte Rechte prüfen. Sie werden bei Logout, Reiseentfernung und bewusstem lokalen Löschen bestmöglich entfernt. Siehe [Abnahme](docs/V3_BOOKING_ACCEPTANCE.md).
 
 ## Release
 

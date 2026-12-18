@@ -7,6 +7,9 @@ import { markerChanges, placeMarkerPosition, type MarkerPosition } from '../util
 import { offlineModes, offlineSchema, offlineLegMode, legModeMatches, savedLegIndex, validCoordinates, validOfflineRoute, type OfflineMode } from '../utils/offlineRoutes'
 import TransitBoard from '../components/TransitBoard.vue'
 import TripConnections from '../components/TripConnections.vue'
+import TripBookings from '../components/TripBookings.vue'
+import { clearCachedBookingFiles } from '../utils/bookingOffline'
+import type { BookingTarget } from '../utils/bookings'
 import HotelStays from '../components/HotelStays.vue'
 import DepartureForecast from '../components/DepartureForecast.vue'
 import PlanBPanel from '../components/PlanBPanel.vue'
@@ -46,9 +49,9 @@ const router = useRouter()
 const workspaceRoute = useRoute()
 // Keep the internal tools ID and legacy links; the visible workspace is now Mehr.
 type WorkspaceTab = 'plan' | 'places' | 'today' | 'tools'
-type MoreSection = 'menu' | 'trip' | 'hotels' | 'connections' | 'transit' | 'offline' | 'backup' | 'settings'
-const moreSections: readonly MoreSection[] = ['menu', 'trip', 'hotels', 'connections', 'transit', 'offline', 'backup', 'settings']
-const moreTitles: Record<MoreSection, string> = { menu: 'Mehr', trip: 'Reisedaten', hotels: 'Unterkünfte', connections: 'An- und Abreise', transit: 'Live-Fahrplan', offline: 'Offline-Vorbereitung', backup: 'Datensicherung', settings: 'App-Verwaltung' }
+type MoreSection = 'menu' | 'trip' | 'hotels' | 'connections' | 'bookings' | 'transit' | 'offline' | 'backup' | 'settings'
+const moreSections: readonly MoreSection[] = ['menu', 'trip', 'hotels', 'connections', 'bookings', 'transit', 'offline', 'backup', 'settings']
+const moreTitles: Record<MoreSection, string> = { menu: 'Mehr', trip: 'Reisedaten', hotels: 'Unterkünfte', connections: 'An- und Abreise', bookings: 'Buchungen & Dokumente', transit: 'Live-Fahrplan', offline: 'Offline-Vorbereitung', backup: 'Datensicherung', settings: 'App-Verwaltung' }
 const initialMore = workspaceRoute.query.tab === 'tools' || workspaceRoute.query.tab === 'more'
 const requestedSection = workspaceRoute.query.section
 const moreSection = ref<MoreSection>(initialMore && typeof requestedSection === 'string' && moreSections.includes(requestedSection as MoreSection) ? requestedSection as MoreSection : 'menu')
@@ -63,7 +66,7 @@ const moreGroups = [
     { id: 'trip', icon: '▦', title: 'Reisedaten', description: 'Reiseziel, Reisezeitraum und Verwaltung' },
     { id: 'hotels', icon: '▤', title: 'Unterkünfte', description: 'Aufenthalte, Übernachtungen und Hotelwechsel' },
     { id: 'connections', icon: '✈', title: 'An- und Abreise', description: 'Flüge, Züge und Transfers' },
-    { id: null, icon: '▧', title: 'Buchungen & Dokumente', description: 'Tickets und Reiseunterlagen' },
+    { id: 'bookings', icon: '▧', title: 'Buchungen & Dokumente', description: 'Tickets und Reiseunterlagen' },
     { id: null, icon: '€', title: 'Reisefinanzen', description: 'Budget und Ausgaben' },
   ] },
   { title: 'Werkzeuge', entries: [
@@ -77,6 +80,7 @@ const places = ref<TripPlace[]>([])
 const hotelPlaces = computed(() => sortStays(places.value.filter(place => place.category === 'hotel')))
 const hotelPanel = ref<InstanceType<typeof HotelStays> | null>(null)
 const hotelBusy = ref(false)
+const bookingsBusy = ref(false)
 const hotelError = ref('')
 watch(() => trips.currentTrip?.id, () => { hotelError.value = '' })
 const tripDays = ref<TripDay[]>([])
@@ -708,8 +712,8 @@ async function updateOfflineData() {
   finally { offlineFullUpdateBusy.value = false }
 }
 async function removeAllOfflineData() {
-  const id = trips.currentTrip?.id
-  if (!id || !auth.user || offlineBusy.value || offlineRoutesBusy.value || offlineFullUpdateBusy.value) return
+  const id = trips.currentTrip?.id, userId = auth.user?.id
+  if (!id || !userId || offlineBusy.value || offlineRoutesBusy.value || offlineFullUpdateBusy.value) return
   if (!confirm('Alle vorbereiteten Offline-Daten dieser Reise auf diesem Gerät entfernen? Online-Reisedaten und Backups bleiben erhalten. Automatische Offline-Vorbereitung wird bis zur nächsten manuellen Vorbereitung pausiert.')) return
   offlineBusy.value = true
   offlineError.value = ''
@@ -730,6 +734,7 @@ async function removeAllOfflineData() {
     offlineRoutesRevision.value++
     if (weatherFromCache.value) { weatherForecast.value = null; weatherSavedAt.value = ''; weatherFromCache.value = false }
     await removeCrest(id)
+    await clearCachedBookingFiles(userId,id)
     destinationCrestUrl.value = ''
     offlineStatus.value = 'Vorbereitete Offline-Daten dieser Reise entfernt. Online-Daten bleiben erhalten.'
   } catch (error) { offlineError.value = 'Offline-Daten konnten nicht vollständig entfernt werden: ' + (error instanceof Error ? error.message : String(error)) }
@@ -974,6 +979,11 @@ async function loadTripWeather() {
 
 type Activity = { status?: string | null; booking_url?: string | null; id: string; trip_day_id: string; name: string; start_time: string | null; end_time: string | null; meeting_place_name: string | null; note: string | null; planned_order: number | null; address: string | null; google_place_id: string | null; latitude: number | null; longitude: number | null }
 const activities = ref<Activity[]>([])
+const bookingTargets = computed<BookingTarget[]>(()=>[
+  ...places.value.map(place=>({kind:'place' as const,id:place.id,label:(place.category==='hotel'?'Unterkunft: ':'Ort: ')+place.name})),
+  ...activities.value.map(activity=>({kind:'activity' as const,id:activity.id,label:'Aktivität: '+activity.name})),
+  ...connections.value.map(connection=>({kind:'connection' as const,id:connection.id,label:'Verbindung: '+connection.origin+' → '+connection.destination})),
+])
 const activityName = ref('')
 const activityStart = ref('')
 const activityEnd = ref('')
@@ -4629,7 +4639,7 @@ const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
 const tripSwitchError = ref('')
 const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
-const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || bookingsBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
 function hasTripSnapshot(id: string): boolean {
   try {
     const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
@@ -6164,6 +6174,7 @@ onUnmounted(() => {
             </section>
             <HotelStays v-if="moreSection === 'hotels'" ref="hotelPanel" :key="trips.currentTrip?.id" :rows="hotelPlaces" :start-date="trips.currentTrip?.start_date || null" :end-date="trips.currentTrip?.end_date || null" :can-edit="trips.canEditContent" :available="offlineNetworkOnline && !offlineVisible" :busy="hotelBusy" :error="hotelError" @add="openAddPlace(); addPlaceCategory = 'hotel'" @open="hotel => { openPlace(hotel, true); mobilePlacesOpen = false }" @save="saveHotelStay" @remove="removeHotel" />
             <TripConnections v-if="moreSection === 'connections'" ref="connectionPanel" :key="trips.currentTrip?.id" :rows="connections" :start-date="trips.currentTrip?.start_date || ''" :can-edit="trips.canEditContent" :busy="connectionsBusy" :error="connectionsError" :available="connectionsReady && offlineNetworkOnline" @save="saveConnection" @remove="removeConnection" />
+            <TripBookings v-if="moreSection === 'bookings' && trips.currentTrip && auth.user" :key="auth.user.id+':'+trips.currentTrip.id" :trip-id="trips.currentTrip.id" :user-id="auth.user.id" :can-edit="trips.canEditContent" :online="offlineNetworkOnline && !offlineVisible" :targets="bookingTargets" @busy="bookingsBusy=$event" />
             <TransitBoard v-if="moreSection === 'transit'" :key="trips.currentTrip?.id" />
             <section v-if="moreSection === 'offline'" class="backup-export-panel">
               <h3>🗺️ Offline-Vorbereitung</h3><p class="muted">
@@ -6245,6 +6256,7 @@ onUnmounted(() => {
               </p>
             </section>
             <section v-if="moreSection === 'backup'" class="backup-export-panel">
+              <p class="muted">Buchungen und private Dokumentdateien sind nicht Bestandteil des JSON-Backups. Dokumente separat herunterladen.</p>
               <h3>💾 Datensicherung</h3>
               <p class="muted">
                 Exportiert die aktuelle Reise einschließlich Orte, Tagesplanung, Aktivitäten, Probierliste und Reiseverbindungen als JSON-Datei.

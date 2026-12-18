@@ -41,6 +41,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
   const relations = [relation('museum', 'day-one', { planned_order: 1 }), relation('cafe', null), relation('tower', 'day-two', { visited: true, planned_order: 1 }), relation('hotel', null, { stay_from: '2099-01-01', stay_until: '2099-01-05' })]
   const activities = []
   const connections = []
+  const bookings = [], bookingFiles = [], bookingObjects = new Map()
   const tryItems = []
   if (workspace) await context.routeWebSocket('**/*', ws => ws.close())
   await context.addInitScript(() => {
@@ -173,7 +174,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     }
     const reply = (json, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(json) })
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-    const body = req.postData() ? req.postDataJSON() : null
+    const body = req.postData() && !path.startsWith('/storage/v1/object/') ? req.postDataJSON() : null
     calls.push({ method, path, body, search: url.search })
     if (path === '/auth/v1/token' && method === 'POST') {
       if (url.searchParams.get('grant_type') === 'refresh_token' || (body?.email === user.email && body?.password === 'qa-password')) return reply(session())
@@ -190,7 +191,38 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     if (method === 'GET' && path === '/rest/v1/trip_members') return reply(rows.map(row => ({ trip_id: row.id, role: row.role })))
     if (method === 'GET' && path === '/rest/v1/trip_user_preferences') return reply([])
     if (workspace) {
-      const tables = { places, trip_days: days, trip_places: relations, trip_activities: activities, trip_try_items: tryItems, trip_connections: connections }
+      // Private Storage fixture; no real backend access. Preserve binary content and use role/trip checks.
+      const storagePrefix='/storage/v1/object/'
+      if(path.startsWith(storagePrefix)){
+        const suffix=path.slice(storagePrefix.length).replace(/^authenticated\//,'')
+        const bucket='travel-booking-documents'
+        const canEdit=tripId=>['owner','editor'].includes(rows.find(row=>row.id===tripId)?.role)
+        const recordFor=key=>bookingFiles.find(file=>[file.trip_id,file.booking_id,file.id].join('/')===key)
+        if(method==='DELETE'&&suffix===bucket){
+          const prefixes=req.postDataJSON()?.prefixes||[]
+          if(prefixes.some(key=>!recordFor(key)||!canEdit(recordFor(key).trip_id)))return reply({message:'Not allowed'},403)
+          const removed=prefixes.filter(key=>bookingObjects.delete(key)).map(name=>({name}))
+          return reply(removed)
+        }
+        if(!suffix.startsWith(bucket+'/'))return reply({message:'Unknown bucket'},404)
+        const key=suffix.slice(bucket.length+1),record=recordFor(key)
+        if(!record||!rows.some(row=>row.id===record.trip_id&&row.role))return reply({message:'Not allowed'},403)
+        if(method==='POST'){
+          if(!canEdit(record.trip_id))return reply({message:'Not allowed'},403)
+          const raw=req.postDataBuffer(), signature=record.mime_type==='application/pdf'?Buffer.from('%PDF-'):Buffer.from([137,80,78,71,13,10,26,10])
+          const offset=raw?.indexOf(signature)??-1
+          if(offset<0||raw.length<offset+record.size_bytes)return reply({message:'Unexpected binary fixture'},400)
+          bookingObjects.set(key,raw.subarray(offset,offset+record.size_bytes))
+          return reply({Key:bucket+'/'+key,Id:record.id},201)
+        }
+        if(method==='GET'){
+          const bytes=bookingObjects.get(key)
+          if(!bytes)return reply({message:'Not found'},404)
+          return route.fulfill({status:200,headers:cors,contentType:record.mime_type,body:bytes})
+        }
+        return reply({message:'Unsupported storage action'},405)
+      }
+      const tables = { places, trip_days: days, trip_places: relations, trip_activities: activities, trip_try_items: tryItems, trip_connections: connections, trip_bookings: bookings, trip_booking_files: bookingFiles }
       const table = tables[path.split('/').pop()]
       const matches = row => [...url.searchParams].every(([key, value]) => {
         if (value.startsWith('eq.')) return String(row[key]) === value.slice(3)
@@ -219,6 +251,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         }
         if (method === 'POST') {
           const inserted = { id: table === connections ? '00000000-0000-4000-8000-' + String(++serial).padStart(12,'0') : 'qa-row-' + (++serial), ...body }
+          if (table === bookings || table === bookingFiles) inserted.created_at = '2026-12-18T00:00:00Z'
           if (table === relations) Object.assign(inserted, { visited: false, planned_time: null, planned_end_time: null })
           table.push(inserted)
           return req.headers().accept?.includes('object+json') ? reply(inserted, 201) : req.headers().prefer?.includes('return=representation') ? reply([inserted], 201) : empty()
@@ -263,7 +296,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     unexpected.push(method + ' ' + path)
     return reply({ message: 'Unmocked QA request' }, 501)
   })
-  return { calls, rows, unexpected, places, relations, days, activities, tryItems, connections }
+  return { calls, rows, unexpected, places, relations, days, activities, tryItems, connections, bookings, bookingFiles, bookingObjects }
 }
 
 export async function login(page) {
