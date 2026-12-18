@@ -29,6 +29,7 @@ import { isRelevantPlaceUpdate } from '../utils/placeRealtime'
 import type { StopTravelMode } from '../utils/stopTravelModes'
 import { readStopTravelModes, writeStopTravelMode } from '../services/supabase/stopTravelModes'
 import { calculateScheduleForecast } from '../utils/scheduleForecast'
+import { normalizeManualTime } from '../utils/manualTime'
 import { freeTimeSuggestion } from '../utils/freeTime'
 import { NavigationWakeLock } from '../utils/navigationWakeLock'
 import { parkingPosition, nextParkingOrder, isSeparatePlaceMarker, readParkingSessions, writeParkingSessions, validParkingSession, parkingRemainingMinutes, parkingReminder, type ParkingSession } from '../utils/parking'
@@ -446,6 +447,7 @@ async function showOfflineMap() {
             popupDay.value = place.planned_day || ''
             popupStart.value = place.start_time?.slice(0, 5) || ''
             popupEnd.value = place.end_time?.slice(0, 5) || ''
+            resetPlaceTimeDrafts()
             activePlace.value = place
             selectedPlaceId.value = place.id
             initializingPlaceTime = false
@@ -1007,6 +1009,9 @@ async function openActivityDialog(activity?: Activity) {
   editingActivityId.value = activity?.id || null
   activityName.value = activity?.name || ''
   activityStart.value = activity?.start_time?.slice(0,5) || ''
+  manualTimeDraft.activityStart = activityStart.value
+  manualTimeInvalid.activityStart = false
+  activityError.value = ''
   activityEnd.value = activity?.end_time?.slice(0,5) || ''
   activityStatus.value = activity?.status === 'booked' ? 'booked' : 'planned'
   activityNote.value = activity?.note || ''
@@ -1077,6 +1082,7 @@ async function createActivity() {
   activitySaving.value = true
   activityError.value = ''
   try {
+    if (!commitManualTime('activityStart', manualTimeDraft.activityStart)) throw new Error('Bitte eine gültige Beginnzeit eingeben (z. B. 11:30 Uhr).')
     const day = tripDays.value.find(d => d.id === activityDayId.value)
     if (!day || !activityName.value.trim() || !activityStart.value || !activityMeeting.value.trim()) throw new Error('Name, Tag, Beginn und Treffpunkt sind erforderlich.')
     if (activityEnd.value && activityEnd.value < activityStart.value) throw new Error('Das Ende darf nicht vor dem Beginn liegen.')
@@ -2748,33 +2754,35 @@ function openTimePicker(event: MouseEvent) {
 }
 let suppressManualTimeBlur = false
 let initializingPlaceTime = false
+type ManualTimeField = 'popupStart' | 'popupEnd' | 'activityStart'
 const manualTimeDraft = reactive({ popupStart: '', popupEnd: '', activityStart: '' })
-function commitPickerTime(field: 'popupStart' | 'popupEnd' | 'activityStart', event: Event) {
+const manualTimeInvalid = reactive({ popupStart: false, popupEnd: false, activityStart: false })
+function commitPickerTime(field: ManualTimeField, event: Event) {
   const raw = (event.target as HTMLInputElement).value
   const previous = field === 'popupStart' ? popupStart.value : field === 'popupEnd' ? popupEnd.value : activityStart.value
-  commitManualTime(field, raw)
+  if (!commitManualTime(field, raw)) return
   const current = field === 'popupStart' ? popupStart.value : field === 'popupEnd' ? popupEnd.value : activityStart.value
   // A native picker may fire after the popup loses focus. Explicitly persist its final value.
-  if (field !== 'activityStart' && current === previous && activePlace.value && !editingPlace.value) savePlanning()
+  if (field !== 'activityStart' && current === previous && activePlace.value && !editingPlace.value && !offlineVisible.value) savePlanning()
 }
-
-function commitManualTime(field: 'popupStart' | 'popupEnd' | 'activityStart', raw: string) {
-  const value = normalizedTime(raw)
-  // Only complete, valid times may reach the saved state.
-  if (value !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return
+function commitManualTime(field: ManualTimeField, raw: string): boolean {
+  const value = normalizeManualTime(raw)
+  if (value === null) {
+    manualTimeInvalid[field] = true
+    return false
+  }
+  manualTimeInvalid[field] = false
   manualTimeDraft[field] = value
   if (field === 'popupStart') popupStart.value = value
   else if (field === 'popupEnd') popupEnd.value = value
   else activityStart.value = value
+  return true
 }
-function normalizedTime(value: string): string {
-  const trimmed = value.trim()
-  const digits = trimmed.replace(/[^0-9]/g, '')
-  if (digits.length === 4) {
-    const hour = Number(digits.slice(0, 2)), minute = Number(digits.slice(2))
-    if (hour < 24 && minute < 60) return digits.slice(0, 2) + ':' + digits.slice(2)
-  }
-  return /^([01]\d|2[0-3]):[0-5]\d$/.test(trimmed) ? trimmed : value
+function resetPlaceTimeDrafts() {
+  manualTimeDraft.popupStart = popupStart.value
+  manualTimeDraft.popupEnd = popupEnd.value
+  manualTimeInvalid.popupStart = false
+  manualTimeInvalid.popupEnd = false
 }
 
 const userLocation = ref<{ lat: number; lng: number } | null>(null)
@@ -4190,6 +4198,7 @@ function openPlace(place: TripPlace, focus = false) {
   popupDay.value = place.planned_day || ''
   popupStart.value = place.start_time?.slice(0, 5) || ''
   popupEnd.value = place.end_time?.slice(0, 5) || ''
+  resetPlaceTimeDrafts()
   activePlace.value = place
   initializingPlaceTime = false
   selectedPlaceId.value = place.id
@@ -4247,9 +4256,9 @@ function savePlanning() {
   })
 }
 // Manual entry updates the same refs as the clock picker, so the existing autosave watcher runs.
-watch(popupStart, value => { manualTimeDraft.popupStart = value })
-watch(popupEnd, value => { manualTimeDraft.popupEnd = value })
-watch(activityStart, value => { manualTimeDraft.activityStart = value })
+watch(popupStart, value => { manualTimeDraft.popupStart = value; manualTimeInvalid.popupStart = false }, { flush: 'sync' })
+watch(popupEnd, value => { manualTimeDraft.popupEnd = value; manualTimeInvalid.popupEnd = false }, { flush: 'sync' })
+watch(activityStart, value => { manualTimeDraft.activityStart = value; manualTimeInvalid.activityStart = false }, { flush: 'sync' })
 watch([popupDay, popupStart, popupEnd], () => {
   if (!initializingPlaceTime && !offlineVisible.value && activePlace.value && !editingPlace.value) savePlanning()
 }, { flush: 'sync' })
@@ -6797,11 +6806,12 @@ onUnmounted(() => {
                   type="text"
                   inputmode="numeric"
                   placeholder="--:--"
-                  maxlength="5"
+                  :aria-invalid="manualTimeInvalid.popupStart"
                   :disabled="!trips.canEditContent"
                   aria-label="Beginn manuell eingeben"
-                  @input="manualTimeDraft.popupStart = ($event.target as HTMLInputElement).value"
+                  @input="manualTimeDraft.popupStart = ($event.target as HTMLInputElement).value; manualTimeInvalid.popupStart = false"
                   @blur="!suppressManualTimeBlur && commitManualTime('popupStart', ($event.target as HTMLInputElement).value)"
+                  @keydown.enter.prevent="commitManualTime('popupStart', ($event.target as HTMLInputElement).value)"
                 ><button
                   type="button"
                   :disabled="!trips.canEditContent"
@@ -6822,11 +6832,12 @@ onUnmounted(() => {
                   type="text"
                   inputmode="numeric"
                   placeholder="--:--"
-                  maxlength="5"
+                  :aria-invalid="manualTimeInvalid.popupEnd"
                   :disabled="!trips.canEditContent"
                   aria-label="Ende manuell eingeben"
-                  @input="manualTimeDraft.popupEnd = ($event.target as HTMLInputElement).value"
+                  @input="manualTimeDraft.popupEnd = ($event.target as HTMLInputElement).value; manualTimeInvalid.popupEnd = false"
                   @blur="!suppressManualTimeBlur && commitManualTime('popupEnd', ($event.target as HTMLInputElement).value)"
+                  @keydown.enter.prevent="commitManualTime('popupEnd', ($event.target as HTMLInputElement).value)"
                 ><button
                   type="button"
                   :disabled="!trips.canEditContent"
@@ -6843,6 +6854,7 @@ onUnmounted(() => {
                   @change="commitPickerTime('popupEnd', $event)"
                 ></span></label>
               </div>
+              <p v-if="manualTimeInvalid.popupStart || manualTimeInvalid.popupEnd" class="trip-error" role="alert">Bitte eine gültige Uhrzeit eingeben (z. B. 11:30). Die bisherige Zeit bleibt gespeichert.</p>
             </template>
             <div class="place-popup__actions">
               <p
@@ -6964,11 +6976,12 @@ onUnmounted(() => {
           type="text"
           inputmode="numeric"
           placeholder="--:--"
-          maxlength="5"
+          :aria-invalid="manualTimeInvalid.activityStart"
           required
           aria-label="Beginn manuell eingeben"
-          @input="manualTimeDraft.activityStart = ($event.target as HTMLInputElement).value"
+          @input="manualTimeDraft.activityStart = ($event.target as HTMLInputElement).value; manualTimeInvalid.activityStart = false"
           @blur="!suppressManualTimeBlur && commitManualTime('activityStart', ($event.target as HTMLInputElement).value)"
+          @keydown.enter.prevent="commitManualTime('activityStart', ($event.target as HTMLInputElement).value)"
         ><button
           type="button"
           aria-label="Beginn über Uhr auswählen"
@@ -6982,6 +6995,7 @@ onUnmounted(() => {
           aria-hidden="true"
           @change="commitPickerTime('activityStart', $event)"
         ></span></label>
+        <p v-if="manualTimeInvalid.activityStart" class="trip-error" role="alert">Bitte eine gültige Uhrzeit eingeben (z. B. 11:30).</p>
         <label>Ende (optional)<input
           v-model="activityEnd"
           type="time"
