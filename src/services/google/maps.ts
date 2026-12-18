@@ -47,7 +47,16 @@ export interface PlaceAutocompleteInstance extends HTMLElement {
   placeholder: string
   addEventListener: (event: 'gmp-select', handler: (event: Event & { placePrediction?: { toPlace: () => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> } } }) => void) => void
 }
+export interface GooglePlacePrediction {
+  placeId: string
+  text: { toString: () => string }
+  mainText?: { toString: () => string }
+  secondaryText?: { toString: () => string }
+  toPlace: () => GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> }
+}
 interface PlacesLibrary {
+  AutocompleteSessionToken?: new () => object
+  AutocompleteSuggestion?: { fetchAutocompleteSuggestions: (request: { input: string; includedPrimaryTypes?: string[]; language?: string; sessionToken?: object }) => Promise<{ suggestions: Array<{ placePrediction?: GooglePlacePrediction }> }> }
   Place: { new (options: { id: string }): GooglePlaceDetails & { fetchFields: (request: { fields: string[] }) => Promise<void> }; searchByText?: (request: { textQuery: string; fields: string[]; includedType?: string; useStrictTypeFiltering?: boolean; maxResultCount?: number }) => Promise<{ places: GooglePlaceDetails[] }>; searchNearby?: (request: { fields: string[]; locationRestriction: { center: { lat: number; lng: number }; radius: number }; includedPrimaryTypes: string[]; maxResultCount: number }) => Promise<{ places: GooglePlaceDetails[] }> }
   PlaceAutocompleteElement: new (options?: Record<string, unknown>) => PlaceAutocompleteInstance
 }

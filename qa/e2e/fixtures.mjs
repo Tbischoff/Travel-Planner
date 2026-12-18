@@ -89,6 +89,23 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     }
     class InfoWindow { close() {} setPosition() {} setContent() {} open() {} }
     class LatLngBounds { extend() {} }
+    class AutocompleteSessionToken {}
+    class AutocompleteSuggestion {
+      static async fetchAutocompleteSuggestions(request) {
+        const input=request.input.toLowerCase()
+        const entries=[
+          {id:'qa-lhr-station',name:'Heathrow Terminals 2 & 3',address:'London, Vereinigtes Königreich',type:'train_station',lat:51.471,lng:-0.453},
+          {id:'qa-lhr-airport',name:'Heathrow Flughafen',address:'London, Vereinigtes Königreich',type:'airport',lat:51.47,lng:-0.454},
+          {id:'qa-paddington',name:'London Paddington',address:'London, Vereinigtes Königreich',type:'train_station',lat:51.516,lng:-0.177},
+          {id:'qa-koblenz-hbf-auto',name:'Koblenz Hbf',address:'Koblenz, Deutschland',type:'train_station',lat:50.35,lng:7.59},
+          {id:'qa-frankfurt-airport-auto',name:'Frankfurt Flughafen',address:'Frankfurt, Deutschland',type:'airport',lat:50.04,lng:8.57},
+        ]
+        return {suggestions:entries.filter(p=>p.name.toLowerCase().includes(input)&&(!request.includedPrimaryTypes||request.includedPrimaryTypes.includes(p.type))).map(p=>({placePrediction:{
+          placeId:p.id,mainText:{toString:()=>p.name},secondaryText:{toString:()=>p.address},text:{toString:()=>p.name+', '+p.address},
+          toPlace:()=>({id:p.id,formattedAddress:p.address,location:{lat:()=>p.lat,lng:()=>p.lng},async fetchFields(){}})
+        }}))}
+      }
+    }
     class Place {
       static async searchByText(request) {
         const airport={id:'qa-airport',displayName:'QA Airport Frankfurt',formattedAddress:'Frankfurt, Deutschland',types:['airport'],location:{lat:()=>50.04,lng:()=>8.57}}
@@ -130,7 +147,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     window.google = { maps: { Geocoder, Map, InfoWindow, LatLngBounds, marker: { AdvancedMarkerElement },
       async importLibrary(name) {
         if (name === 'marker') return { AdvancedMarkerElement }
-        if (name === 'places') return { Place, PlaceAutocompleteElement }
+        if (name === 'places') return { Place, PlaceAutocompleteElement, AutocompleteSessionToken, AutocompleteSuggestion }
         if (name === 'routes') return { Route: {
         async computeRoutes(request) {
           // Explicit deterministic scenario, enabled only by route tests.
