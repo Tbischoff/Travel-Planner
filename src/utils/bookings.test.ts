@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {describe,expect,it} from 'vitest'
 import {blankBooking,bookingError,normalizeBooking,safeTicketUrl,bookingFilePath,safeFileName,inspectBookingFile,MAX_BOOKING_FILE,sortBookings,type Booking} from './bookings'
-import {documentKey} from './bookingOffline'
+import {documentKey, snapshotCachedBookingFile} from './bookingOffline'
 describe('booking validation',()=>{
   it('requires a title and normalizes optional values',()=>{
     expect(bookingError(blankBooking())).toBeTruthy()
@@ -23,6 +23,15 @@ describe('booking validation',()=>{
     expect(safeFileName('../test.pdf')).toBe('.._test.pdf')
     expect(documentKey('a','trip','file')).not.toBe(documentKey('b','trip','file'))
     expect(documentKey('a','trip','file')).not.toBe(documentKey('a','other','file'))
+  })
+  it('creates a structured-cloneable record from reactive document metadata',()=>{
+    const blob=new Blob(['%PDF-1.7'],{type:'application/pdf'})
+    const file=new Proxy({id:'doc',trip_id:'trip',booking_id:'book',filename:'ticket.pdf',mime_type:'application/pdf',size_bytes:blob.size,created_at:''},{})
+    const cached=snapshotCachedBookingFile('user','trip',file,'Ticket',blob)
+    const clone=structuredClone(cached)
+    expect(clone.file).toEqual({...file})
+    expect(clone.blob.size).toBe(blob.size)
+    expect(()=>snapshotCachedBookingFile('user','foreign',file,'Ticket',blob)).toThrow()
   })
   it('sorts dated records before undated ones',()=>{
     const rows=[{...blankBooking(),title:'B',id:'b',trip_id:'t',created_at:''},{...blankBooking(),title:'A',id:'a',trip_id:'t',created_at:'',booking_date:'2027-01-01'}] as Booking[]

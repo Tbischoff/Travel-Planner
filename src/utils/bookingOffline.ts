@@ -25,9 +25,14 @@ export async function listCachedBookingFiles(userId:string,tripId:string):Promis
   if(!userId||!tripId)return []
   return request('readonly',store=>store.index('byTrip').getAll(IDBKeyRange.only([userId,tripId])))
 }
-export async function saveCachedBookingFile(userId:string,tripId:string,file:BookingFile,bookingTitle:string,blob:Blob):Promise<void>{
+export function snapshotCachedBookingFile(userId:string,tripId:string,file:BookingFile,bookingTitle:string,blob:Blob):CachedBookingFile{
   if(!userId||!tripId||file.trip_id!==tripId||blob.size!==file.size_bytes)throw new Error('Das Dokument konnte nicht eindeutig gespeichert werden.')
-  await request('readwrite',store=>store.put({key:documentKey(userId,tripId,file.id),userId,tripId,file,bookingTitle,blob,savedAt:new Date().toISOString()} satisfies CachedBookingFile))
+  // Vue wraps list rows in a reactive Proxy. IndexedDB structured clone cannot store a Proxy.
+  return {key:documentKey(userId,tripId,file.id),userId,tripId,file:{...file},bookingTitle,blob,savedAt:new Date().toISOString()}
+}
+export async function saveCachedBookingFile(userId:string,tripId:string,file:BookingFile,bookingTitle:string,blob:Blob):Promise<void>{
+  const snapshot=snapshotCachedBookingFile(userId,tripId,file,bookingTitle,blob)
+  await request('readwrite',store=>store.put(snapshot))
 }
 export async function removeCachedBookingFile(userId:string,tripId:string,id:string):Promise<void>{
   await request('readwrite',store=>store.delete(documentKey(userId,tripId,id)))
