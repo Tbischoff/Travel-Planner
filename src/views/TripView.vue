@@ -11,6 +11,7 @@ import TripBookings from '../components/TripBookings.vue'
 import { clearCachedBookingFiles } from '../utils/bookingOffline'
 import type { BookingTarget } from '../utils/bookings'
 import HotelStays from '../components/HotelStays.vue'
+import NearbyPlacesPanel from '../components/NearbyPlacesPanel.vue'
 import DepartureForecast from '../components/DepartureForecast.vue'
 import PlanBPanel from '../components/PlanBPanel.vue'
 import WeatherPlanBPanel from '../components/WeatherPlanBPanel.vue'
@@ -56,6 +57,11 @@ const initialMore = workspaceRoute.query.tab === 'tools' || workspaceRoute.query
 const requestedSection = workspaceRoute.query.section
 const moreSection = ref<MoreSection>(initialMore && typeof requestedSection === 'string' && moreSections.includes(requestedSection as MoreSection) ? requestedSection as MoreSection : 'menu')
 const activeTab = ref<WorkspaceTab>(initialMore ? 'tools' : 'plan')
+const nearbyMode = ref<'preview' | 'list' | 'map'>('preview')
+const nearbyRadius = ref(1)
+const nearbyMapActive = computed(() => activeTab.value === 'today' && nearbyMode.value === 'map')
+const nearbyOverview = computed(() => activeTab.value === 'today' && nearbyMode.value !== 'preview')
+let nearbyScrollTop = 0
 const workspacePanel = ref<HTMLElement | null>(null)
 function openMoreSection(section: MoreSection) {
   moreSection.value = section
@@ -316,7 +322,7 @@ function syncOfflinePinVisibility() {
   const ids = new Set(mapVisiblePlaces.value.map(p => p.id))
   for (const pin of offlinePins) {
     const activity = pin.activity ? activities.value.find(a => a.id === pin.id) : undefined
-    pin.element.style.display = (pin.activity ? !!activity && activeTab.value !== 'places' && activity.trip_day_id === selectedDayRecord.value?.id : ids.has(pin.id)) ? '' : 'none'
+    pin.element.style.display = (pin.activity ? !nearbyMapActive.value && !!activity && activeTab.value !== 'places' && activity.trip_day_id === selectedDayRecord.value?.id : ids.has(pin.id)) ? '' : 'none'
     const place = !pin.activity ? places.value.find(p => p.id === pin.id) : undefined
     pin.element.style.opacity = place?.visited && !isSeparatePlaceMarker(place.category) ? '0.65' : '1'
   }
@@ -462,6 +468,7 @@ async function showOfflineMap() {
       }
       syncOfflinePinVisibility()
       map.resize()
+      if (nearbyMapActive.value) fitAllPlaces()
     })
     offlineStatus.value = 'Gespeicherte Karte wird angezeigt.'
   } catch (e) {
@@ -1364,7 +1371,7 @@ const nearbySuggestions = computed<NearbySuggestion[]>(() => {
       const detail = openingDetail(place.opening_hours, trips.currentTrip?.destination)
       return { place, distanceKm, status: detail.status, openingLabel: detail.label, rank: detail.rank }
     })
-    .filter(item => Number.isFinite(item.distanceKm) && item.distanceKm <= 5)
+    .filter(item => Number.isFinite(item.distanceKm) && item.distanceKm <= nearbyRadius.value)
     .sort((a, b) => a.distanceKm - b.distanceKm || a.place.name.localeCompare(b.place.name, 'de'))
 })
 const todayFreeTime = computed(() => {
@@ -1399,6 +1406,31 @@ const todayFreeTime = computed(() => {
 function openFreeTimePlace(id: string) {
   const place = places.value.find(item => item.id === id)
   if (place) openNearbySuggestion(place)
+}
+function openNearbyList() {
+  nearbyScrollTop = workspacePanel.value?.scrollTop || 0
+  nearbyMode.value = 'list'
+  mobilePlacesOpen.value = true
+  void nextTick(() => { if (workspacePanel.value) workspacePanel.value.scrollTop = 0 })
+}
+function showNearbyMap() {
+  if (!userLocation.value || !nearbySuggestions.value.length || navigationState.value !== 'idle') return
+  if (nearbyMode.value === 'preview') nearbyScrollTop = workspacePanel.value?.scrollTop || 0
+  closePlacePopup()
+  mapAllMenuOpen.value = false
+  nearbyMode.value = 'map'
+  mobilePlacesOpen.value = false
+  void nextTick(() => { if (nearbyMapActive.value) fitAllPlaces() })
+}
+function closeNearbyOverview(showPanel = true) {
+  const wasMap = nearbyMapActive.value
+  nearbyMode.value = 'preview'
+  mobilePlacesOpen.value = showPanel
+  if (wasMap) closePlacePopup()
+  void nextTick(() => {
+    if (showPanel && workspacePanel.value) workspacePanel.value.scrollTop = nearbyScrollTop
+    if (wasMap && !nearbyMapActive.value) fitMapToSelectedDay()
+  })
 }
 function openNearbySuggestion(place: TripPlace) {
   focusDayPlace(place)
@@ -2560,7 +2592,7 @@ async function refreshActivityMarkers() {
   const { AdvancedMarkerElement } = await getMarkerLibrary()
   for (const activity of activities.value) {
     // Activities belong to a specific day; never show markers from other days.
-    if (activeTab.value === 'places' || !selectedDayRecord.value || activity.trip_day_id !== selectedDayRecord.value.id) continue
+    if (nearbyMapActive.value || activeTab.value === 'places' || !selectedDayRecord.value || activity.trip_day_id !== selectedDayRecord.value.id) continue
     if (activity.latitude == null || activity.longitude == null) continue
     const element = document.createElement('div')
     element.className = 'v3-activity-pin'
@@ -2733,6 +2765,11 @@ function openTodayPlan() {
   openWorkspaceTab('plan')
 }
 function openWorkspaceTab(tab: WorkspaceTab) {
+  if (nearbyOverview.value) {
+    if (tab === 'today') { closeNearbyOverview(); return }
+    nearbyMode.value = 'preview'
+    closePlacePopup()
+  }
   if (tab === 'tools' && (activeTab.value !== 'tools' || moreSection.value !== 'menu')) {
     if (activeTab.value === 'tools') { mobilePlacesOpen.value = true; openMoreSection('menu'); return }
     openMoreSection('menu')
@@ -3704,7 +3741,9 @@ const visiblePlaces = computed(() => {
     return distanceFromUser(a) - distanceFromUser(b)
   })
 })
-const mapVisiblePlaces = computed(() => places.value.filter(p => isSeparatePlaceMarker(p.category) || (activeTab.value === 'today' && p.id === selectedPlaceId.value) || visiblePlaces.value.some(v => v.id === p.id)))
+const mapVisiblePlaces = computed(() => nearbyMapActive.value
+  ? nearbySuggestions.value.map(item => item.place)
+  : places.value.filter(p => isSeparatePlaceMarker(p.category) || (activeTab.value === 'today' && p.id === selectedPlaceId.value) || visiblePlaces.value.some(v => v.id === p.id)))
 const todayParking = computed(() => places.value.filter(p => p.category === 'parking' && (p.planned_day === selectedDay.value || (parkingSessions.value[p.id] && parkingSessions.value[p.id].endedAt === null))).sort((a,b) => (a.planned_order || 0) - (b.planned_order || 0)))
 const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','parking','other']
 const categories = computed(() => [...new Set(places.value.map(place => place.category || 'other'))].sort())
@@ -3976,6 +4015,7 @@ function fitAllPlaces() {
       .filter(p => p.latitude != null && p.longitude != null)
       .map(p => [Number(p.longitude), Number(p.latitude)] as [number, number])
       .filter(p => p.every(Number.isFinite))
+    if (nearbyMapActive.value && userLocation.value) coords.push([userLocation.value.lng, userLocation.value.lat])
     const offlineMap = offlineMapInstance
     if (coords.length > 1) {
       const lngs = coords.map(p => p[0]), lats = coords.map(p => p[1])
@@ -3991,7 +4031,9 @@ function fitAllPlaces() {
     if (place.latitude == null || place.longitude == null) continue
     bounds.extend({ lat: Number(place.latitude), lng: Number(place.longitude) }); count++
   }
-  if (count) map.fitBounds(bounds, 56)
+  if (nearbyMapActive.value && userLocation.value) { bounds.extend(userLocation.value); count++ }
+  if (nearbyMapActive.value && count === 1 && userLocation.value) { map.panTo(userLocation.value); map.setZoom(15) }
+  else if (count) map.fitBounds(bounds, 56)
 }
 
 function centerOnDestination() {
@@ -4221,9 +4263,7 @@ function openPlace(place: TripPlace, focus = false) {
   closeGooglePoiPopup?.()
   activeActivity.value = null
   activityPosition.value = null
-  if (!map) return
-  const marker = markers.get(place.id)
-  if (!marker) return
+  if ((!map || !markers.has(place.id)) && !(offlineVisible.value && offlineMapInstance)) return
   initializingPlaceTime = true
   popupDay.value = place.planned_day || ''
   popupStart.value = place.start_time?.slice(0, 5) || ''
@@ -4238,8 +4278,8 @@ function openPlace(place: TripPlace, focus = false) {
     if (offlineVisible.value && offlineMapInstance) {
       offlineMapInstance.flyTo({ center: [lng, lat], zoom: Math.max(offlineMapInstance.getZoom(), 16) })
     } else {
-      map.panTo({ lat, lng })
-      if (focus) map.setZoom(Math.max(map.getZoom() || 0, 16))
+      map?.panTo({ lat, lng })
+      if (focus && map) map.setZoom(Math.max(map.getZoom() || 0, 16))
     }
   }
 }
@@ -4553,7 +4593,7 @@ function syncMarkerVisibility() {
     // must also be detached explicitly to avoid stale markers on the map.
     placeMarkerClusterer.clearMarkers()
     for (const [id, marker] of markers) {
-      if (separateIds.has(id)) {
+      if (separateIds.has(id) && visibleIds.has(id)) {
         marker.map = map
       } else if (visibleIds.has(id)) {
         visibleMarkers.push(marker)
@@ -4808,7 +4848,8 @@ async function renderMap() {
     bounds.extend(position)
     markerCount++
   }
-  if (markerCount) map.fitBounds(bounds, 56)
+  if (nearbyMapActive.value) fitAllPlaces()
+  else if (markerCount) map.fitBounds(bounds, 56)
   refreshMarkerAppearances()
   if (userLocation.value && initialLocationPending) {
     const position = userLocation.value
@@ -4820,6 +4861,7 @@ async function renderMap() {
 }
 
 function fitMapToSelectedDay() {
+  if (nearbyMapActive.value) { fitAllPlaces(); return }
   if (offlineVisible.value && offlineMapInstance) { fitAllPlaces(); return }
   if (!map) return
   const googleMaps = getGoogleMaps()
@@ -4852,6 +4894,10 @@ function fitMapToSelectedDay() {
 }
 
 watch(mapVisiblePlaces, () => { syncMarkerVisibility(); syncOfflinePinVisibility() }, { flush: 'post' })
+watch(nearbyMapActive, () => { void refreshActivityMarkers(); syncOfflinePinVisibility() }, { flush: 'post' })
+watch([nearbyRadius, userLocation], () => { if (nearbyMapActive.value) fitAllPlaces() }, { flush: 'post' })
+watch(navigationState, state => { if (state !== 'idle' && nearbyOverview.value) nearbyMode.value = 'preview' })
+watch(() => trips.currentTrip?.id, () => { nearbyMode.value = 'preview' })
 watch(() => places.value, () => { refreshMarkerAppearances() }, { flush: 'post' })
 watch([activeTab, selectedDay, () => places.value.map(p => p.visited)], () => syncOfflinePinVisibility(), { flush: 'post' })
 watch(activeTab, async () => {
@@ -5073,7 +5119,7 @@ onUnmounted(() => {
           aria-hidden="true"
         />
         <div class="mobile-panel-head">
-          <strong>{{ activeTab === 'plan' ? 'Tagesplanung' : activeTab === 'places' ? 'Alle Orte' : activeTab === 'today' ? 'Heute' : moreTitles[moreSection] }}</strong>
+          <strong>{{ activeTab === 'plan' ? 'Tagesplanung' : activeTab === 'places' ? 'Alle Orte' : activeTab === 'today' ? (nearbyOverview ? 'In meiner Nähe' : 'Heute') : moreTitles[moreSection] }}</strong>
           <button
             type="button"
             class="mobile-close"
@@ -5156,7 +5202,24 @@ onUnmounted(() => {
             >Besucht</span></span><small class="place-row__meta">{{ label(place.category || 'other') }} · {{ place.planned_day || 'Noch offen' }}</small></span>
           </button>
         </template>
-        <template v-if="activeTab === 'plan' || activeTab === 'today'">
+          <NearbyPlacesPanel
+            v-if="nearbyOverview"
+            :items="nearbySuggestions"
+            :radius="nearbyRadius"
+            :full="true"
+            :location-available="!!userLocation"
+            :location-loading="locationLoading"
+            :location-status="locationStatus"
+            :map-allowed="navigationState === 'idle'"
+            :map-active="nearbyMapActive"
+            @radius="nearbyRadius = $event"
+            @refresh="requestUserLocation()"
+            @open="openNearbySuggestion"
+            @all="openNearbyList"
+            @map="showNearbyMap"
+            @back="closeNearbyOverview()"
+          />
+        <template v-if="activeTab === 'plan' || (activeTab === 'today' && !nearbyOverview)">
           <details v-if="activeTab === 'plan'" class="trip-overview" aria-label="Reiseübersicht">
             <summary><strong>Reiseübersicht</strong> · {{ tripOverview.planned + tripOverview.activities }} Programmpunkte · {{ tripOverview.percent }} % besucht</summary>
             <div class="trip-overview__counts">
@@ -5250,49 +5313,23 @@ onUnmounted(() => {
             <small class="muted">Grobe Gehzeit aus Luftlinie mit Umwegfaktor, mindestens {{ todayFreeTime.safetyMinutes }} Min. Reserve. Öffnungszeiten und tatsächliche Route vor dem Besuch prüfen.</small>
           </section>
 
-          <section
+          <NearbyPlacesPanel
             v-if="activeTab === 'today'"
-            class="today-nearby"
-            aria-label="In meiner Nähe"
-          >
-            <div class="today-nearby__heading">
-              <strong>📍 In meiner Nähe</strong><span>Alle gespeicherten Orte im Umkreis von 5 km · nach Entfernung</span>
-            </div>
-            <template v-if="!userLocation">
-              <p class="muted">
-                Aktiviere deinen Standort, um nahe Orte zu entdecken.
-              </p>
-              <button
-                type="button"
-                @click="requestUserLocation()"
-              >
-                📍 Standort verwenden
-              </button>
-              <p
-                v-if="locationStatus"
-                class="muted"
-              >
-                {{ locationStatus }}
-              </p>
-            </template>
-            <template v-else>
-              <button type="button" :disabled="locationLoading" @click="requestUserLocation()">{{ locationLoading ? 'Standort wird ermittelt …' : 'Standort aktualisieren' }}</button>
-              <p v-if="locationStatus" class="muted">{{ locationStatus }}</p>
-              <template v-if="nearbySuggestions.length">
-                <button
-                  v-for="item in nearbySuggestions"
-                  :key="item.place.id"
-                  type="button"
-                  class="today-nearby__item"
-                  @click="openNearbySuggestion(item.place)"
-                >
-                  <span><strong>{{ item.place.name }}</strong><small>{{ item.openingLabel }} · {{ item.place.planned_day ? 'Geplant am ' + new Date(item.place.planned_day + 'T12:00:00').toLocaleDateString('de-DE') : 'Noch offen' }}{{ item.place.visited ? ' · Besucht' : '' }}</small></span>
-                  <span>{{ item.distanceKm < 1 ? Math.round(item.distanceKm * 1000) + ' m' : item.distanceKm.toFixed(1).replace('.', ',') + ' km' }}<small>{{ item.distanceKm <= 2 ? 'Gehzeit grob geschätzt: ' + Math.max(1, Math.ceil(item.distanceKm * 1000 / 65)) + ' Min.' : 'ÖPNV / Auto prüfen' }}</small></span>
-                </button>
-              </template>
-              <p v-else class="muted">Keine gespeicherten Orte im Umkreis von 5 km verfügbar.</p>
-            </template>
-          </section>
+            :items="nearbySuggestions"
+            :radius="nearbyRadius"
+            :full="false"
+            :location-available="!!userLocation"
+            :location-loading="locationLoading"
+            :location-status="locationStatus"
+            :map-allowed="navigationState === 'idle'"
+            :map-active="nearbyMapActive"
+            @radius="nearbyRadius = $event"
+            @refresh="requestUserLocation()"
+            @open="openNearbySuggestion"
+            @all="openNearbyList"
+            @map="showNearbyMap"
+            @back="closeNearbyOverview()"
+          />
 
           <div
             v-if="activeTab === 'plan'"
@@ -6672,7 +6709,8 @@ onUnmounted(() => {
               @error="destinationCrestUrl = ''"
             ><span v-else>{{ countryFlag(destinationCountry) }} </span>{{ trips.currentTrip?.destination || 'Reiseziel' }}
           </button>
-          <div class="map-all-menu-wrap">
+          <button v-if="nearbyMapActive" type="button" aria-label="Umgebungskarte schließen" @click="closeNearbyOverview(false)">📍 Nähe ({{ nearbySuggestions.length }}) ✕</button>
+          <div v-else class="map-all-menu-wrap">
             <button
               type="button"
               :aria-expanded="mapAllMenuOpen"
