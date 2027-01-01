@@ -56,11 +56,12 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
     class Map {
       constructor(host, options) { this.host = host; this.zoom = options.zoom }
       addListener(event, handler) {
+        if (event === 'click') window.__qaClickMapPoi = placeId => handler({ placeId, stop() {} })
         const timer = event === 'idle' ? setTimeout(handler, 0) : null
         return { remove() { if (timer !== null) clearTimeout(timer) } }
       }
       fitBounds() {}
-      panTo() {}
+      panTo(center) { this.center = center; window.__qaLastMapPan = center }
       panBy() {}
       setZoom(zoom) { this.zoom = zoom }
       getZoom() { return this.zoom }
@@ -87,7 +88,18 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
       get map() { return this.owner }
       addEventListener(event, handler) { if (event === 'gmp-click') this.content?.addEventListener('click', handler) }
     }
-    class InfoWindow { close() {} setPosition() {} setContent() {} open() {} }
+    class InfoWindow {
+      close() { this.element?.remove(); this.element = null }
+      setPosition() {}
+      setContent(content) { this.content = content }
+      open({map}) {
+        this.close()
+        this.element = document.createElement('div')
+        this.element.className = 'qa-google-info-window'
+        if (this.content) this.element.append(this.content)
+        map.host.appendChild(this.element)
+      }
+    }
     class LatLngBounds { extend() {} }
     class AutocompleteSessionToken {}
     class AutocompleteSuggestion {

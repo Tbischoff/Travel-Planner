@@ -2532,8 +2532,8 @@ function dayStopNumber(id: string) {
   return index < 0 ? null : index + 1
 }
 async function focusActivity(activity: Activity) {
-  cancelPendingPlaceFocus()
   closePlacePopup()
+  const sequence = placeFocusSequence
   activeActivity.value = activity
   let lat = activity.latitude
   let lng = activity.longitude
@@ -2544,6 +2544,7 @@ async function focusActivity(activity: Activity) {
       lng = position.lng
     } catch { /* no geocodable meeting point */ }
   }
+  if (sequence !== placeFocusSequence || activeActivity.value?.id !== activity.id) return
   activityPosition.value = lat != null && lng != null ? { lat: Number(lat), lng: Number(lng) } : null
   if (activityPosition.value && offlineVisible.value && offlineMapInstance) {
     offlineMapInstance.flyTo({ center: [activityPosition.value.lng, activityPosition.value.lat], zoom: Math.max(offlineMapInstance.getZoom(), 16) })
@@ -3665,6 +3666,7 @@ let selectedGooglePlace: import('../services/google/maps').GooglePlaceDetails | 
 let tripCenter = { lat: 50.1109, lng: 8.6821 }
 let map: MapInstance | null = null
 let infoWindow: InfoWindowInstance | null = null
+let closeGooglePoiPopup: (() => void) | null = null
 const markers = new Map<string, AdvancedMarkerInstance>()
 const markerElements = new Map<string, HTMLElement>()
 const markerPositions = new Map<string, MarkerPosition>()
@@ -3739,6 +3741,7 @@ let locationRequestId = 0
 function requestUserLocation(center = false) {
   if (!navigator.geolocation) { locationStatus.value = 'Standortbestimmung wird von diesem Browser nicht unterstützt.'; return }
   const id = ++locationRequestId
+  const focusSequence = placeFocusSequence
   locationLoading.value = true
   locationStatus.value = 'Standort wird ermittelt …'
   navigator.geolocation.getCurrentPosition(
@@ -3749,7 +3752,7 @@ function requestUserLocation(center = false) {
       locationLoading.value = false
       locationStatus.value = 'Standort aktiv · Genauigkeit ca. ' + Math.round(coords.accuracy) + ' m'
       void updateNavigationPositionMarker(position)
-      if (center || initialLocationPending) {
+      if (center ? focusSequence === placeFocusSequence : initialLocationPending) {
         if (navigationState.value === 'idle') {
           if (offlineVisible.value && offlineMapInstance) {
             const offlineMap = offlineMapInstance
@@ -3944,8 +3947,12 @@ async function saveNewPlace() {
 }
 
 function centerOnCurrentLocation() {
-  requestUserLocation(true)
+  // Close the map selection immediately, even while GPS is still being acquired.
+  closePlacePopup()
+  mapAllMenuOpen.value = false
   mobilePlacesOpen.value = false
+  if (navigationState.value === 'idle') requestUserLocation(true)
+  else showNavigationMapMode('follow')
 }
 
 const mapAllMenuOpen = ref(false)
@@ -4159,6 +4166,7 @@ function syncSelectedMarker() {
 
 function closePlacePopup() {
   cancelPendingPlaceFocus()
+  closeGooglePoiPopup?.()
   activeActivity.value = null
   activityPosition.value = null
   infoWindow?.close()
@@ -4210,6 +4218,7 @@ function focusDayPlace(place: TripPlace) {
 }
 function openPlace(place: TripPlace, focus = false) {
   cancelPendingPlaceFocus()
+  closeGooglePoiPopup?.()
   activeActivity.value = null
   activityPosition.value = null
   if (!map) return
@@ -4730,14 +4739,15 @@ async function renderMap() {
     center, zoom: 12, mapId, mapTypeControl: false, streetViewControl: false, fullscreenControl: true,
   })
   infoWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
+  closeGooglePoiPopup?.()
   const poiWindow = new googleMaps.InfoWindow({ disableAutoPan: true })
   let poiRequest = 0
+  closeGooglePoiPopup = () => { poiRequest++; poiWindow.close() }
   map.addListener('click', (event?: { placeId?: string; stop?: () => void }) => {
     const id = event?.placeId
     if (id) event?.stop?.()
     closePlacePopup(); mobilePlacesOpen.value = false
-    const request = ++poiRequest
-    poiWindow.close()
+    const request = poiRequest
     if (!id) return
     const tripId = trips.currentTrip?.id
     void (async () => {
@@ -4776,7 +4786,7 @@ async function renderMap() {
         poiWindow.setPosition({ lat: place.location.lat(), lng: place.location.lng() })
         poiWindow.open({ map })
       } catch (error) {
-        window.alert('POI-Test 3 Fehler: ' + (error instanceof Error ? error.message : String(error)))
+        if (request === poiRequest) window.alert('POI-Test 3 Fehler: ' + (error instanceof Error ? error.message : String(error)))
       }
     })()
   })
@@ -4951,6 +4961,10 @@ onUnmounted(() => {
   placeMarkerClusterer?.clearMarkers()
   for (const marker of markers.values()) marker.map = null
   markers.clear(); markerElements.clear(); markerPositions.clear()
+  cancelPendingPlaceFocus()
+  closeGooglePoiPopup?.()
+  closeGooglePoiPopup = null
+  infoWindow?.close()
   map = null
   for (const marker of activityMarkers.values()) marker.map = null
 })
@@ -6621,7 +6635,7 @@ onUnmounted(() => {
           :disabled="locationLoading"
           title="Mein Standort"
           aria-label="Mein Standort"
-          @click="navigationState === 'idle' ? centerOnCurrentLocation() : showNavigationMapMode('follow')"
+          @click="centerOnCurrentLocation"
         >
           <svg
             viewBox="0 0 24 24"
