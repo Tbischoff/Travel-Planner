@@ -2625,11 +2625,21 @@ async function focusActivity(activity: Activity) {
     map.setZoom(Math.max(map.getZoom() || 0, 16))
   }
 }
+let activityMarkerRefreshRevision = 0
 async function refreshActivityMarkers() {
+  const revision = ++activityMarkerRefreshRevision
+  const targetMap = map
+  if (!targetMap) {
+    for (const marker of activityMarkers.values()) marker.map = null
+    activityMarkers.clear()
+    return
+  }
+  const { AdvancedMarkerElement } = await getMarkerLibrary()
+  // Tab changes, realtime updates and completion can refresh concurrently.
+  // Only the latest request may replace the markers, after the library resolves.
+  if (revision !== activityMarkerRefreshRevision || map !== targetMap || realtimeDisposed) return
   for (const marker of activityMarkers.values()) marker.map = null
   activityMarkers.clear()
-  if (!map) return
-  const { AdvancedMarkerElement } = await getMarkerLibrary()
   for (const activity of activities.value) {
     // Activities belong to a specific day; never show markers from other days.
     if (nearbyMapActive.value || activeTab.value === 'places' || !selectedDayRecord.value || activity.trip_day_id !== selectedDayRecord.value.id) continue
@@ -2640,7 +2650,7 @@ async function refreshActivityMarkers() {
     const day = tripDays.value.find(item => item.id === activity.trip_day_id)
     const number = day?.day_date === selectedDay.value ? dayStopNumber('activity:' + activity.id) : null
     element.textContent = activity.completed ? '✓' : number ? String(number) : '🎟'
-    const marker = new AdvancedMarkerElement({ map, position: { lat: Number(activity.latitude), lng: Number(activity.longitude) }, title: activity.name, content: element, gmpClickable: true, zIndex: number ? 500 + number : 80 })
+    const marker = new AdvancedMarkerElement({ map: targetMap, position: { lat: Number(activity.latitude), lng: Number(activity.longitude) }, title: activity.name, content: element, gmpClickable: true, zIndex: number ? 500 + number : 80 })
     marker.addEventListener('gmp-click', () => { void focusActivity(activity) })
     activityMarkers.set(activity.id, marker)
   }
