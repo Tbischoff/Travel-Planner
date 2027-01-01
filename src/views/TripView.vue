@@ -324,7 +324,8 @@ function syncOfflinePinVisibility() {
     const activity = pin.activity ? activities.value.find(a => a.id === pin.id) : undefined
     pin.element.style.display = (pin.activity ? !nearbyMapActive.value && !!activity && activeTab.value !== 'places' && activity.trip_day_id === selectedDayRecord.value?.id : ids.has(pin.id)) ? '' : 'none'
     const place = !pin.activity ? places.value.find(p => p.id === pin.id) : undefined
-    pin.element.style.opacity = place?.visited && !isSeparatePlaceMarker(place.category) ? '0.65' : '1'
+    pin.element.style.opacity = activity?.completed || (place?.visited && !isSeparatePlaceMarker(place.category)) ? '0.65' : '1'
+    if (pin.activity) pin.element.textContent = activity?.completed ? '✓' : '🎟️'
   }
 }
 // Structural types for the CDN-loaded map libraries (no new runtime dependency).
@@ -984,7 +985,7 @@ async function loadTripWeather() {
   }
 }
 
-type Activity = { status?: string | null; booking_url?: string | null; id: string; trip_day_id: string; name: string; start_time: string | null; end_time: string | null; meeting_place_name: string | null; note: string | null; planned_order: number | null; address: string | null; google_place_id: string | null; latitude: number | null; longitude: number | null }
+type Activity = { completed?: boolean; status?: string | null; booking_url?: string | null; id: string; trip_day_id: string; name: string; start_time: string | null; end_time: string | null; meeting_place_name: string | null; note: string | null; planned_order: number | null; address: string | null; google_place_id: string | null; latitude: number | null; longitude: number | null }
 const activities = ref<Activity[]>([])
 const bookingTargets = computed<BookingTarget[]>(()=>[
   ...places.value.map(place=>({
@@ -1012,6 +1013,40 @@ const activityMeeting = ref('')
 const activityDayId = ref('')
 const activityError = ref('')
 const activitySaving = ref(false)
+const activityCompletionUpdating = ref<string[]>([])
+const activityCompletionError = ref('')
+let activityCompletionRevision = 0
+function activityCompletionUnavailable(activity: Activity) {
+  if (typeof activity.completed !== 'boolean') return 'Abschlussstatus benötigt die Datenbankerweiterung.'
+  if (!offlineNetworkOnline.value || offlineVisible.value) return 'Zum Speichern ist eine Internetverbindung erforderlich.'
+  return ''
+}
+function canToggleActivityCompletion(activity: Activity) {
+  return trips.canEditContent && !activityCompletionUnavailable(activity) && !activitySaving.value && !activityCompletionUpdating.value.includes(activity.id)
+}
+async function toggleActivityCompleted(activity: Activity) {
+  const trip = trips.currentTrip
+  if (!trip || !canToggleActivityCompletion(activity)) return
+  const desired = !activity.completed
+  const id = activity.id
+  activityCompletionRevision++
+  activityCompletionUpdating.value = [...activityCompletionUpdating.value, id]
+  activityCompletionError.value = ''
+  try {
+    const { data, error } = await supabase.from('trip_activities').update({ completed: desired }).eq('id', id).eq('trip_id', trip.id).select('id,completed').maybeSingle()
+    if (error || !data || data.completed !== desired) throw new Error(error?.message || 'Der Abschlussstatus konnte nicht bestätigt werden.')
+    if (trips.currentTrip?.id !== trip.id || realtimeDisposed) return
+    activityCompletionRevision++
+    activities.value = activities.value.map(row => row.id === id ? { ...row, completed: desired } : row)
+    if (activeActivity.value?.id === id) activeActivity.value = activities.value.find(row => row.id === id) || null
+    saveTripSnapshot()
+    syncOfflinePinVisibility()
+    await refreshActivityMarkers()
+  } catch (cause) {
+    if (trips.currentTrip?.id === trip.id) activityCompletionError.value = cause instanceof Error ? cause.message : 'Abschlussstatus konnte nicht gespeichert werden.'
+  } finally { activityCompletionUpdating.value = activityCompletionUpdating.value.filter(row => row !== id) }
+}
+watch(() => trips.currentTrip?.id, () => { activityCompletionError.value = '' })
 const activityOpen = ref(false)
 const editingActivityId = ref<string | null>(null)
 async function deleteActivity() {
@@ -1033,7 +1068,7 @@ const activityGooglePlaceId = ref<string | null>(null)
 const activityLatitude = ref<number | null>(null)
 const activityLongitude = ref<number | null>(null)
 async function openActivityDialog(activity?: Activity) {
-  if (!trips.canEditContent) return
+  if (!trips.canEditContent || activityCompletionUpdating.value.length) return
   editingActivityId.value = activity?.id || null
   activityName.value = activity?.name || ''
   activityStart.value = activity?.start_time?.slice(0,5) || ''
@@ -1098,9 +1133,12 @@ let activityMeetingFromGoogle = ''
 async function loadActivities() {
   const trip = trips.currentTrip
   if (!trip) return
+  const revision = activityCompletionRevision
   const { data, error } = await supabase.from('trip_activities').select('*').eq('trip_id', trip.id).order('planned_order')
   if (error) throw error
+  if (trips.currentTrip?.id !== trip.id || revision !== activityCompletionRevision || activityCompletionUpdating.value.length) { scheduleRealtimeRefresh(); return }
   activities.value = (data || []) as Activity[]
+  syncOfflinePinVisibility()
   if (activeActivity.value) activeActivity.value = activities.value.find(item => item.id === activeActivity.value?.id) || null
   await refreshActivityMarkers()
 }
@@ -1212,13 +1250,14 @@ const dayStops = computed<DayStop[]>(() => {
   const as: DayStop[] = activities.value.filter(a => a.trip_day_id === selectedDayRecord.value?.id).map(a => ({ id: 'activity:' + a.id, name: a.name, start_time: a.start_time, end_time: a.end_time, planned_order: a.planned_order, kind: 'activity', activity: a }))
   return [...ps,...as].sort((a,b) => (a.planned_order || 999999) - (b.planned_order || 999999) || a.name.localeCompare(b.name,'de'))
 })
-const remainingDayStops = computed(() => dayStops.value.filter(stop => !stop.place?.visited))
+function stopCompleted(stop: DayStop | undefined | null) { return !!(stop?.place?.visited || stop?.activity?.completed) }
+const remainingDayStops = computed(() => dayStops.value.filter(stop => !stopCompleted(stop)))
 const activeRouteStops = computed(() => activeTab.value === 'today' ? remainingDayStops.value : dayStops.value)
-const todayCompletedCount = computed(() => dayStops.value.filter(stop => stop.place?.visited).length)
+const todayCompletedCount = computed(() => dayStops.value.filter(stopCompleted).length)
 const tripOverview = computed(() => {
   const all = places.value.filter(p => p.category !== 'hotel')
   const planned = all.filter(p => !!p.planned_day)
-  const visited = planned.filter(p => p.visited).length
+  const visited = planned.filter(p => p.visited).length + activities.value.filter(a => a.completed).length
   const daily = weatherForecast.value?.daily
   const days = [...tripDays.value].sort((a,b) => a.day_date.localeCompare(b.day_date)).map(day => {
     const ps = planned.filter(p => p.planned_day === day.day_date)
@@ -1246,9 +1285,9 @@ const tripOverview = computed(() => {
     else if (tight) status = 'tight'
     else if (stops.length > 1 && checked === stops.length-1) status = 'ok'
     const wi = daily?.time?.indexOf(day.day_date) ?? -1
-    return { date: day.day_date, places: ps.length, activities: acts.length, visited: ps.filter(p => p.visited).length, status, weather: wi >= 0 ? weatherIcon(daily?.weather_code?.[wi])+' '+(daily?.temperature_2m_max?.[wi] ?? '–')+' °C' : '–' }
+    return { date: day.day_date, places: ps.length, activities: acts.length, visited: ps.filter(p => p.visited).length + acts.filter(a => a.completed).length, status, weather: wi >= 0 ? weatherIcon(daily?.weather_code?.[wi])+' '+(daily?.temperature_2m_max?.[wi] ?? '–')+' °C' : '–' }
   })
-  return { planned: planned.length, unplanned: all.length-planned.length, activities: activities.value.length, visited, percent: planned.length ? Math.round(visited/planned.length*100) : 0, days }
+  return { planned: planned.length, unplanned: all.length-planned.length, activities: activities.value.length, visited, percent: planned.length + activities.value.length ? Math.round(visited/(planned.length + activities.value.length)*100) : 0, days }
 })
 function selectOverviewDay(date: string) {
   selectedDay.value = date
@@ -1258,12 +1297,12 @@ const openingClockTick = ref(0)
 const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE', { timeZone: transitTimeZone() }) })
 const todayRecommendation = computed(() => {
   void openingClockTick.value
-  const stops = dayStops.value
+  const stops = remainingDayStops.value
   const [hours, mins] = transitClock(new Date()).split(':').map(Number)
   const minutes = (hours ?? 0) * 60 + (mins ?? 0)
   const parse = (value: string | null) => { const match = value?.match(/^(\d{1,2}):(\d{2})/); return match ? Number(match[1]) * 60 + Number(match[2]) : null }
   const candidates = stops.filter(stop => {
-    if (stop.place) return !stop.place.visited
+    if (stop.place) return true
     if (todayPreview.value) return true
     const end = parse(stop.end_time), start = parse(stop.start_time)
     return end !== null ? end >= minutes - 10 : start !== null ? start >= minutes - 30 : true
@@ -1273,10 +1312,11 @@ const todayRecommendation = computed(() => {
     const start = parse(stop.start_time), end = parse(stop.end_time)
     return start !== null && start - minutes <= 45 && (end === null || end >= minutes - 10)
   }) : null
-  const stop = urgent || (!todayPreview.value ? candidates.find(item => item.activity || (item.place && openingDetail(item.place.opening_hours, trips.currentTrip?.destination).status !== 'closed')) : null) || candidates[0] || null
+  const stop = urgent || (!todayPreview.value ? candidates.find(item => item.activity || (item.place && openingDetail(item.place.opening_hours, trips.currentTrip?.destination).status !== 'closed')) : null) || candidates[0] || stops[0] || null
   if (!stop) return { stop: null as DayStop | null, status: '', tone: 'info' }
   const start = parse(stop.start_time), end = parse(stop.end_time)
   if (todayPreview.value) return { stop, status: stop.start_time ? 'Geplant für ' + stop.start_time.slice(0, 5) + ' Uhr' : 'Erster Programmpunkt', tone: 'info' }
+  if (stop.activity && (end !== null ? end < minutes : start !== null && start < minutes - 30)) return { stop, status: 'Terminzeit vorbei · noch offen', tone: 'warning' }
   if (stop.activity && start !== null && start <= minutes && (end === null || end >= minutes)) return { stop, status: 'Jetzt · Termin läuft', tone: 'urgent' }
   if (start !== null) {
     const delta = start - minutes
@@ -1308,7 +1348,7 @@ const todayAdvice = computed(() => {
   const stop = todayNextStop.value
   if (!stop) return ''
   const forecast = todayScheduleForecast.value
-  const late = dayStops.value.find(item => (forecast[item.id]?.deltaMinutes ?? 0) > 2 && !item.place?.visited)
+  const late = remainingDayStops.value.find(item => (forecast[item.id]?.deltaMinutes ?? 0) > 2)
   if (late) return 'Planprognose: ' + late.name + ' voraussichtlich ' + forecast[late.id].deltaMinutes + ' Min. später. Aufenthaltsdauer oder Reihenfolge im Tagesplan prüfen.'
   if (stop.place && plannedOpeningCheck(stop.place.opening_hours, selectedDay.value, stop.start_time, stop.end_time).kind === 'warning') return 'Geplante Besuchszeit prüfen: ' + plannedOpeningCheck(stop.place.opening_hours, selectedDay.value, stop.start_time, stop.end_time).label + '.'
   if (todayOpeningLabel.value.startsWith('Geschlossen') || todayOpeningLabel.value === 'Heute geschlossen' || todayOpeningLabel.value.startsWith('Öffnet um')) return 'Öffnungszeiten prüfen oder einen geöffneten Ort unter „In der Nähe“ auswählen.'
@@ -1336,12 +1376,12 @@ const openingPlanBItems=computed(()=>{
   return buildOpeningPlanB({
     day:selectedDay.value,localToday:now.toLocaleDateString('sv-SE',{timeZone:transitTimeZone()}),localClock:transitClock(now),safetyMinutes:todaySafetyMinutes.value,
     stops:dayStops.value.flatMap(stop=>stop.place?[convert(stop.place)]:[]),
-    agenda:dayStops.value.map(stop=>({id:stop.place?.id||stop.id,start:stop.start_time,end:stop.end_time})),
+    agenda:activeRouteStops.value.map(stop=>({id:stop.place?.id||stop.id,start:stop.start_time,end:stop.end_time})),
     places:places.value.map(convert),
   })
 })
 const todayProgressPercent = computed(() => {
-  const total = dayStops.value.filter(stop => stop.place).length
+  const total = dayStops.value.length
   return total ? Math.round(todayCompletedCount.value / total * 100) : 0
 })
 function todayStopDistance(stop: DayStop): string | null {
@@ -1799,7 +1839,7 @@ const todayFeasibility = computed(() => {
     if (!from || !to) continue
     const departure = dayScheduleTimestamp(from.end_time)
     const deadline = dayScheduleTimestamp(to.start_time)
-    const leg = plannedLegMetric(to.id)
+    const leg = activeTab.value === 'today' ? agendaLegMetric(index) : plannedLegMetric(to.id)
     if (departure === null || deadline === null || !leg) { unknown++; continue }
     const buffer = Math.floor((deadline - departure - leg.durationMillis) / 60000)
     checked++
@@ -1830,12 +1870,12 @@ const todayFeasibility = computed(() => {
 type TodayConflictDetail = { key: string; kind: 'conflict' | 'tight' | 'unknown'; title: string; explanation: string; suggestion: string }
 const todayConflictDetails = computed<TodayConflictDetail[]>(() => {
   const results: TodayConflictDetail[] = []
-  const stops = dayStops.value
+  const stops = activeRouteStops.value
   for (let i = 1; i < stops.length; i++) {
     const from = stops[i - 1]!, to = stops[i]!
     const departure = dayScheduleTimestamp(from.end_time)
     const arrival = dayScheduleTimestamp(to.start_time)
-    const leg = plannedLegMetric(to.id)
+    const leg = activeTab.value === 'today' ? agendaLegMetric(agendaIndexForPair(from.id, to.id)) : plannedLegMetric(to.id)
     if (departure === null || arrival === null) continue
     const available = Math.round((arrival - departure) / 60000)
     const mode = leg?.mode === 'driving' ? 'Auto' : leg?.mode === 'transit' ? 'ÖPNV' : 'Fußweg'
@@ -1855,9 +1895,9 @@ const todayConflictDetails = computed<TodayConflictDetail[]>(() => {
   return results
 })
 const todayScheduleForecast = computed(() => calculateScheduleForecast(
-  dayStops.value,
+  activeRouteStops.value,
   dayScheduleTimestamp,
-  stopId => plannedLegMetric(stopId)?.durationMillis,
+  stopId => activeTab.value === 'today' ? agendaLegMetric(routeAgendaStops.value.findIndex(entry => entry.key === stopId) - 1)?.durationMillis : plannedLegMetric(stopId)?.durationMillis,
   arrival => transitClock(new Date(arrival)),
 ))
 const planBApplying=ref(false)
@@ -1871,7 +1911,7 @@ const planBProposals=computed(()=>{
   return buildPlanB(dayStops.value.map(stop=>{
     const start=dayScheduleTimestamp(stop.start_time)
     const delay=Math.max(0,todayScheduleForecast.value[stop.id]?.deltaMinutes??0)
-    return {id:stop.id,name:stop.name,start,earliestVisitStart:start===null?null:start+delay*60000,end:dayScheduleTimestamp(stop.end_time),flexible:!!stop.place&&!['hotel','parking'].includes(stop.place.category||''),visited:!!stop.place?.visited}
+    return {id:stop.id,name:stop.name,start,earliestVisitStart:start===null?null:start+delay*60000,end:dayScheduleTimestamp(stop.end_time),flexible:!!stop.place&&!['hotel','parking'].includes(stop.place.category||''),visited:stopCompleted(stop)}
   }),id=>{
     const metric=plannedLegMetric(id)
     return metric?{...metric,alternatives:online?independentLegAlternatives.value[id]:undefined}:undefined
@@ -2595,10 +2635,11 @@ async function refreshActivityMarkers() {
     if (nearbyMapActive.value || activeTab.value === 'places' || !selectedDayRecord.value || activity.trip_day_id !== selectedDayRecord.value.id) continue
     if (activity.latitude == null || activity.longitude == null) continue
     const element = document.createElement('div')
-    element.className = 'v3-activity-pin'
+    element.className = 'v3-activity-pin' + (activity.completed ? ' v3-activity-pin--completed' : '')
+    element.dataset.activityId = activity.id
     const day = tripDays.value.find(item => item.id === activity.trip_day_id)
     const number = day?.day_date === selectedDay.value ? dayStopNumber('activity:' + activity.id) : null
-    element.textContent = number ? String(number) : '🎟'
+    element.textContent = activity.completed ? '✓' : number ? String(number) : '🎟'
     const marker = new AdvancedMarkerElement({ map, position: { lat: Number(activity.latitude), lng: Number(activity.longitude) }, title: activity.name, content: element, gmpClickable: true, zIndex: number ? 500 + number : 80 })
     marker.addEventListener('gmp-click', () => { void focusActivity(activity) })
     activityMarkers.set(activity.id, marker)
@@ -3401,7 +3442,7 @@ function hotelNavigationStop(hotel: TripPlace): DayStop {
   return { id: 'place:' + hotel.id, name: hotel.name, start_time: null, end_time: null, planned_order: null, kind: 'place', place: hotel }
 }
 const navigationStops = computed<DayStop[]>(() => {
-  if (!navigationHotelId.value) return dayStops.value
+  if (!navigationHotelId.value) return dayStops.value.filter(stop => !stop.activity?.completed)
   const hotel = [...todayHotels.value, ...places.value.filter(p => p.category === 'parking')].find(p => p.id === navigationHotelId.value)
   return hotel && validCoordinates(hotel.latitude,hotel.longitude) ? [hotelNavigationStop(hotel)] : []
 })
@@ -3453,7 +3494,7 @@ function startDayNavigationV3(targetId?: string, hotelId: string | null = null, 
   if (navigationState.value !== 'idle') return
   navigationHotelId.value = hotelId
   if (!navigationStops.value.length) { navigationHotelId.value = null; navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
-  const index = navigationStops.value.findIndex(stop => targetId ? stop.id === targetId : !stop.place?.visited)
+  const index = navigationStops.value.findIndex(stop => targetId ? stop.id === targetId : !stopCompleted(stop))
   if (index < 0) { navigationHotelId.value = null; navigationMessage.value = 'Kein passendes Navigationsziel verfügbar.'; return }
   discardSavedNavigation()
   navigationTargetIndex.value = index
@@ -3542,7 +3583,7 @@ function loadSavedNavigation() {
   const days = tripDays.value.map(day => day.day_date)
   const targets = [
     ...places.value.filter(place => place.category !== 'hotel' && !place.visited && place.planned_day && place.latitude != null && place.longitude != null).map(place => ({ id: 'place:' + place.id, day: place.planned_day! })),
-    ...activities.value.filter(activity => activity.latitude != null && activity.longitude != null).map(activity => ({ id: 'activity:' + activity.id, day: tripDays.value.find(day => day.id === activity.trip_day_id)?.day_date || '' })),
+    ...activities.value.filter(activity => !activity.completed && activity.latitude != null && activity.longitude != null).map(activity => ({ id: 'activity:' + activity.id, day: tripDays.value.find(day => day.id === activity.trip_day_id)?.day_date || '' })),
     ...places.value.filter(p => p.category === 'hotel' && validCoordinates(p.latitude,p.longitude) && p.stay_from && p.stay_until).flatMap(p => days.filter(day => p.stay_from! <= day && day <= p.stay_until!).map(day => ({ id: 'place:' + p.id, day }))),
   ]
   const directParking = saved.directPlaceId && places.value.some(p => p.id === saved.directPlaceId && p.category === 'parking' && validCoordinates(p.latitude,p.longitude))
@@ -3560,7 +3601,7 @@ async function restoreSavedNavigation(resume: boolean) {
     selectedDay.value = saved.day
     await nextTick()
     navigationHotelId.value = todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || places.value.find(p => p.category === 'parking' && p.id === saved.directPlaceId)?.id || null
-    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (navigationHotelId.value === stop.place?.id || !stop.place?.visited) && !!stopCoordinates(stop))
+    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (navigationHotelId.value === stop.place?.id || !stopCompleted(stop)) && !!stopCoordinates(stop))
     if (index < 0 || trips.currentTrip?.id !== saved.tripId) { navigationHotelId.value = null; discardSavedNavigation(); return }
     // Never use a location, manoeuvre or transit prediction retained from a previous session.
     ++locationRequestId
@@ -3607,7 +3648,22 @@ watch(navigationStops, (next, previous) => {
   const id = previous[navigationTargetIndex.value]?.id
   if (!id) { stopDayNavigationV3(); return }
   const index = next.findIndex(stop => stop.id === id)
-  if (index < 0) { stopDayNavigationV3(); return }
+  if (index < 0) {
+    // Completing the current activity advances to the next still-open target, not to an arbitrary index.
+    if (id.startsWith('activity:') && activities.value.some(activity => 'activity:' + activity.id === id && activity.completed)) {
+      const following = previous.slice(navigationTargetIndex.value + 1).find(stop => next.some(candidate => candidate.id === stop.id && !stopCompleted(candidate)))
+      const nextIndex = following ? next.findIndex(stop => stop.id === following.id) : -1
+      if (nextIndex >= 0) {
+        navigationTargetIndex.value = nextIndex
+        navigationTravelMode.value = plannedNavigationMode()
+        navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0
+        clearNavigationRouteV3()
+        if (navigationState.value === 'active') void updateNavigationRouteV3(true)
+        return
+      }
+    }
+    stopDayNavigationV3(); return
+  }
   navigationTargetIndex.value = index
 })
 watch([navigationState, navigationTarget, navigationTravelMode, navigationHeadingUp], persistNavigationSession, { flush: 'post' })
@@ -4340,7 +4396,7 @@ let realtimeDisposed = false
 function realtimeWritePending() {
   return loading.value || editingPlace.value || pendingPlanningWrites > 0 || dayPlanSaving.value
     || activitySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || backupImporting.value || anchorSaving.value
-    || visitedUpdating.value.length > 0 || Boolean(stopDrag)
+    || visitedUpdating.value.length > 0 || activityCompletionUpdating.value.length > 0 || Boolean(stopDrag)
 }
 async function refreshRemotePlaces() {
   const trip = trips.currentTrip
@@ -4699,7 +4755,7 @@ const tripSwitchOpen = ref(false)
 const tripSwitchLoading = ref(false)
 const tripSwitchError = ref('')
 const tripSwitchRows = ref<{trip: Trip; snapshot: boolean; map: boolean}[]>([])
-const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || bookingsBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
+const tripSwitchBlocked = computed(() => loading.value || planningSaving.value || dayPlanSaving.value || activitySaving.value || activityCompletionUpdating.value.length > 0 || trySaving.value || addPlaceSaving.value || parkingSaving.value || connectionsBusy.value || hotelBusy.value || bookingsBusy.value || backupImporting.value || backupExporting.value || anchorSaving.value || !!stopDrag)
 function hasTripSnapshot(id: string): boolean {
   try {
     const data = JSON.parse(localStorage.getItem(snapshotKey(id)) || 'null')
@@ -5220,16 +5276,18 @@ onUnmounted(() => {
             @back="closeNearbyOverview()"
           />
         <template v-if="activeTab === 'plan' || (activeTab === 'today' && !nearbyOverview)">
+          <p v-if="activityCompletionError" class="activity-completion-error" role="alert">{{ activityCompletionError }}</p>
+          <p v-else-if="trips.canEditContent && dayStops.some(stop => stop.activity && activityCompletionUnavailable(stop.activity))" class="muted activity-completion-note">{{ dayStops.some(stop => stop.activity && typeof stop.activity.completed !== 'boolean') ? 'Aktivitäten abschließen: Datenbankerweiterung erforderlich.' : 'Aktivitäten abschließen: Internetverbindung erforderlich.' }}</p>
           <details v-if="activeTab === 'plan'" class="trip-overview" aria-label="Reiseübersicht">
             <summary><strong>Reiseübersicht</strong> · {{ tripOverview.planned + tripOverview.activities }} Programmpunkte · {{ tripOverview.percent }} % besucht</summary>
             <div class="trip-overview__counts">
-              <span>{{ tripOverview.planned }} geplant</span><span>{{ tripOverview.activities }} Aktivitäten</span><span>{{ tripOverview.unplanned }} offen</span><span>{{ tripOverview.visited }} besucht</span>
+              <span>{{ tripOverview.planned }} geplant</span><span>{{ tripOverview.activities }} Aktivitäten</span><span>{{ tripOverview.unplanned }} offen</span><span>{{ tripOverview.visited }} {{ tripOverview.activities ? 'erledigt' : 'besucht' }}</span>
             </div>
             <progress :value="tripOverview.percent" max="100" aria-label="Reisefortschritt" />
             <small class="muted">Machbarkeit anhand bekannter Zeiten und berechneter bzw. gespeicherter Wege. Fehlende Daten bleiben offen.</small>
             <button v-for="day in tripOverview.days" :key="day.date" type="button" class="trip-overview__day"
               :aria-pressed="selectedDay === day.date" @click="selectOverviewDay(day.date)">
-              <span><strong>{{ new Date(day.date+'T12:00:00').toLocaleDateString('de-DE',{ weekday:'short',day:'2-digit',month:'2-digit' }) }}</strong><small>{{ day.places }} Orte · {{ day.activities }} Aktivitäten · {{ day.visited }}/{{ day.places }} besucht</small></span>
+              <span><strong>{{ new Date(day.date+'T12:00:00').toLocaleDateString('de-DE',{ weekday:'short',day:'2-digit',month:'2-digit' }) }}</strong><small>{{ day.places }} Orte · {{ day.activities }} Aktivitäten · {{ day.visited }}/{{ day.places + day.activities }} {{ day.activities ? 'erledigt' : 'besucht' }}</small></span>
               <span>{{ day.weather }}<small>{{ day.status === 'conflict' ? '🔴 Konflikt' : day.status === 'tight' ? '🟡 Knapp' : day.status === 'ok' ? '🟢 Machbar' : '⚪ Offen' }}</small></span>
             </button>
           </details>
@@ -5609,6 +5667,12 @@ onUnmounted(() => {
                 >
                   ✓ Als besucht markieren
                 </button>
+                <button v-else-if="todayNextStop.activity" type="button" class="today-companion__complete"
+                  :disabled="!canToggleActivityCompletion(todayNextStop.activity)"
+                  :title="activityCompletionUnavailable(todayNextStop.activity)"
+                  @click="toggleActivityCompleted(todayNextStop.activity)">
+                  ✓ Als abgeschlossen markieren
+                </button>
                 <small
                   v-if="!userLocation"
                   class="today-companion__location-hint"
@@ -5654,7 +5718,7 @@ onUnmounted(() => {
             <OpeningPlanBPanel :items="openingPlanBItems" :can-apply="planBCanApply" :busy="openingPlanBApplying" :message="openingPlanBMessage" :error="openingPlanBError" @open="openFreeTimePlace" @shorten="applyOpeningPlanBEnd" />
             <div class="today-progress-card">
               <div class="today-companion__head">
-                <strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.filter(stop => stop.place).length }} erledigt</span>
+                <strong>{{ todayPreview ? 'Planung' : 'Tagesfortschritt' }}</strong><span>{{ todayCompletedCount }} von {{ dayStops.length }} erledigt</span>
               </div>
               <progress
                 class="today-progress-card__bar"
@@ -5673,7 +5737,7 @@ onUnmounted(() => {
                 >
                   <div
                     class="today-companion__item"
-                    :class="{ 'today-companion__item--visited': stop.place?.visited, 'today-companion__item--next': todayNextStop?.id === stop.id }"
+                    :class="{ 'today-companion__item--visited': stopCompleted(stop), 'today-companion__item--next': todayNextStop?.id === stop.id }"
                   >
                     <button
                       v-if="stop.place"
@@ -5684,17 +5748,22 @@ onUnmounted(() => {
                       @click="stop.place && toggleTodayVisited(stop.place)"
                     >
                       {{ stop.place?.visited ? '✓' : '○' }}
-                    </button><span
-                      v-else
+                    </button><button
+                      v-else-if="stop.activity"
+                      type="button"
                       class="today-companion__check"
-                      aria-label="Aktivität"
-                    >🎟️</span>
+                      :disabled="!canToggleActivityCompletion(stop.activity)"
+                      :title="activityCompletionUnavailable(stop.activity)"
+                      :aria-pressed="Boolean(stop.activity.completed)"
+                      :aria-label="stop.name + (stop.activity.completed ? ' als offen markieren' : ' als abgeschlossen markieren')"
+                      @click="toggleActivityCompleted(stop.activity)"
+                    >{{ stop.activity.completed ? '✓' : '○' }}</button>
                     <button
                       type="button"
                       class="today-companion__stop"
                       @click="focusTodayStop(stop)"
                     >
-                      <span class="today-companion__time">{{ stop.start_time ? stop.start_time.slice(0, 5) : 'offen' }}<template v-if="stop.end_time">–{{ stop.end_time.slice(0, 5) }}</template></span><span class="today-companion__name">{{ stop.name }}</span>
+                      <span class="today-companion__time">{{ stop.start_time ? stop.start_time.slice(0, 5) : 'offen' }}<template v-if="stop.end_time">–{{ stop.end_time.slice(0, 5) }}</template></span><span class="today-companion__name">{{ stop.activity ? '🎟️ ' : '' }}{{ stop.name }}<small v-if="stop.activity?.completed"> · Abgeschlossen</small></span>
                     </button>
                   </div>
                   <AgendaRouteLeg
@@ -5743,7 +5812,7 @@ onUnmounted(() => {
             >
               <div
                 class="day-plan-stop"
-                :class="{ 'day-plan-stop--dragging': stopDrag?.sourceId === stop.id }"
+                :class="{ 'day-plan-stop--dragging': stopDrag?.sourceId === stop.id, 'day-plan-stop--completed': stop.activity?.completed }"
                 :data-day-stop-id="stop.id"
               >
                 <span
@@ -5759,10 +5828,19 @@ onUnmounted(() => {
                   class="day-plan-stop__place"
                   @click="stop.activity ? focusActivity(stop.activity) : (stop.place && focusDayPlace(stop.place)); mobilePlacesOpen = false"
                 >
-                  <span>{{ index + 1 }}.</span><span>{{ stop.kind === "activity" ? "🎟️ " : "" }}{{ stop.name }}<small v-if="stop.start_time || stop.end_time">{{ stop.start_time || "–" }} – {{ stop.end_time || "–" }}</small><small v-if="stopOpeningCheck(stop)" :class="['planned-opening', 'planned-opening--' + stopOpeningCheck(stop)?.kind]">🕒 {{ stopOpeningCheck(stop)?.label }}</small><small
+                  <span>{{ index + 1 }}.</span><span>{{ stop.kind === "activity" ? "🎟️ " : "" }}{{ stop.name }}<small v-if="stop.activity?.completed" class="activity-completed-label">✓ Abgeschlossen</small><small v-if="stop.start_time || stop.end_time">{{ stop.start_time || "–" }} – {{ stop.end_time || "–" }}</small><small v-if="stopOpeningCheck(stop)" :class="['planned-opening', 'planned-opening--' + stopOpeningCheck(stop)?.kind]">🕒 {{ stopOpeningCheck(stop)?.label }}</small><small
                     v-if="stopWeather(stop)"
                     class="stop-weather"
                   >{{ stopWeather(stop)?.icon }} {{ stopWeather(stop)?.temp ?? '–' }} °C · Regen {{ stopWeather(stop)?.rain ?? '–' }} % <span class="stop-weather__detail">· gefühlt {{ stopWeather(stop)?.feels ?? '–' }} °C · Wind {{ stopWeather(stop)?.wind ?? '–' }} km/h</span></small></span>
+                </button><button v-if="stop.activity" type="button"
+                  class="day-plan-stop__edit activity-completion-toggle"
+                  :class="{ 'activity-completion-toggle--active': stop.activity.completed }"
+                  :disabled="!canToggleActivityCompletion(stop.activity)"
+                  :title="activityCompletionUnavailable(stop.activity) || (stop.activity.completed ? 'Wieder öffnen' : 'Abschließen')"
+                  :aria-pressed="Boolean(stop.activity.completed)"
+                  :aria-label="stop.name + (stop.activity.completed ? ' als offen markieren' : ' als abgeschlossen markieren')"
+                  @click="toggleActivityCompleted(stop.activity)">
+                  {{ stop.activity.completed ? '✓' : '○' }}
                 </button><button
                   v-if="stop.activity && trips.canEditContent"
                   type="button"
@@ -5986,7 +6064,7 @@ onUnmounted(() => {
               :key="entry.key"
             >
               <div class="day-plan-stop">
-                <span>{{ entry.stop?.place?.visited ? '✓' : index + 1 + '.' }}</span>
+                <span>{{ stopCompleted(entry.stop) ? '✓' : index + 1 + '.' }}</span>
                 <button
                   v-if="entry.stop"
                   type="button"
@@ -6020,6 +6098,15 @@ onUnmounted(() => {
                   @click.stop="toggleTodayVisited(entry.stop.place)"
                 >
                   {{ entry.stop.place.visited ? '✓ Besucht' : '○ Besucht?' }}
+                </button>
+                <button v-else-if="entry.stop?.activity" type="button" class="today-visited-toggle"
+                  :class="{ 'today-visited-toggle--active': entry.stop.activity.completed }"
+                  :disabled="!canToggleActivityCompletion(entry.stop.activity)"
+                  :title="activityCompletionUnavailable(entry.stop.activity)"
+                  :aria-pressed="Boolean(entry.stop.activity.completed)"
+                  :aria-label="entry.name + (entry.stop.activity.completed ? ' wieder öffnen' : ' abschließen')"
+                  @click.stop="toggleActivityCompleted(entry.stop.activity)">
+                  {{ entry.stop.activity.completed ? '✓ Abgeschlossen' : '○ Abschließen' }}
                 </button>
               </div>
               <div
@@ -6492,6 +6579,13 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
+          <button v-if="navigationTarget?.activity && trips.canEditContent" type="button" class="activity-navigation-complete"
+            :disabled="!canToggleActivityCompletion(navigationTarget.activity)"
+            :title="activityCompletionUnavailable(navigationTarget.activity)"
+            @click="toggleActivityCompleted(navigationTarget.activity)">
+            ✓ Aktivität abschließen
+          </button>
+          <p v-if="activityCompletionError" class="activity-completion-error" role="alert">{{ activityCompletionError }}</p>
           <div class="navigation-map-overlay__guidance">
             <span
               class="navigation-map-overlay__maneuver"
@@ -6767,8 +6861,16 @@ onUnmounted(() => {
             </template> Uhr · {{ activeActivity.meeting_place_name }}
           </p>
           <p class="muted">
-            {{ activeActivity.status === 'booked' ? '✓ Gebucht' : 'Geplant' }}
+            {{ activeActivity.status === 'booked' ? '✓ Gebucht' : 'Geplant' }}<template v-if="activeActivity.completed"> · ✓ Abgeschlossen</template>
           </p>
+          <button v-if="trips.canEditContent" type="button" class="popup-button popup-button--status activity-completion-popup"
+            :disabled="!canToggleActivityCompletion(activeActivity)"
+            :aria-pressed="Boolean(activeActivity.completed)"
+            @click="toggleActivityCompleted(activeActivity)">
+            {{ activeActivity.completed ? '✓ Abgeschlossen · Wieder öffnen' : '○ Als abgeschlossen markieren' }}
+          </button>
+          <small v-if="trips.canEditContent && activityCompletionUnavailable(activeActivity)" class="muted">{{ activityCompletionUnavailable(activeActivity) }}</small>
+          <p v-if="activityCompletionError" class="activity-completion-error" role="alert">{{ activityCompletionError }}</p>
           <p v-if="activeActivity.address">
             {{ activeActivity.address }}
           </p>
@@ -7738,4 +7840,8 @@ button.more-menu-row{cursor:pointer}button.more-menu-row:hover{background:#f0f6f
 .more-section-head{display:grid;gap:10px}.more-back{justify-self:start;border:1px solid #dce5e1;background:#fff;border-radius:9px;padding:8px 12px;color:#2f625d;cursor:pointer;min-height:42px}
 .more-trip-details{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;margin:0;font-size:.86rem}.more-trip-details dt{color:#596d65}.more-trip-details dd{margin:0;overflow-wrap:anywhere}
 .more-hotel-row{display:grid;gap:6px;border:1px solid #dce5e1;border-radius:9px;padding:10px;overflow-wrap:anywhere}.more-hotel-row small{color:#596d65}
+</style>
+
+<style scoped>
+:global(.v3-activity-pin--completed){background:#64748b;opacity:.72}.activity-completion-toggle{min-width:36px;color:#2f625d}.activity-completion-toggle--active{background:#e8f2ef}.activity-completed-label{color:#2f625d;font-weight:600}.day-plan-stop--completed .day-plan-stop__place{opacity:.68}.activity-completion-error{color:#a22626;font-size:.86rem}.activity-completion-note{font-size:.82rem}.activity-completion-popup{width:100%;margin:8px 0}.activity-navigation-complete{width:100%;border:1px solid #b8cdc6;border-radius:9px;padding:8px;color:#245b53;background:#edf7f4;cursor:pointer}.activity-navigation-complete:disabled,.activity-completion-toggle:disabled,.activity-completion-popup:disabled{opacity:.5;cursor:not-allowed}
 </style>

@@ -280,6 +280,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         }
         if (method === 'POST') {
           const inserted = { id: table === connections ? '00000000-0000-4000-8000-' + String(++serial).padStart(12,'0') : 'qa-row-' + (++serial), ...body }
+          if (table === activities && inserted.completed === undefined) inserted.completed = false
           if (table === bookings || table === bookingFiles) inserted.created_at = '2026-12-18T00:00:00Z'
           if (table === relations) Object.assign(inserted, { visited: false, planned_time: null, planned_end_time: null })
           table.push(inserted)
