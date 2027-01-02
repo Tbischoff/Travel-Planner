@@ -1864,7 +1864,9 @@ test('M26: compact GPS button follows the position, preserves zoom and pauses fo
   await expect.poll(()=>page.evaluate(()=>window.__qaMapCenter)).toEqual(point(last))
   expect(await page.evaluate(()=>window.__qaMapZoom)).toBe(17)
   // Selecting a marker is also deliberate browsing, not a reason to interrupt GPS tracking.
-  await page.locator('.v3-place-marker[data-place-id="museum"]').click()
+  // The fake Maps marker has no projected geographic screen position.
+  // Dispatch its click event instead of relying on its mock DOM hitbox.
+  await page.locator('.v3-place-marker[data-place-id="museum"]').dispatchEvent('click')
   await expect(page.locator('.place-popup')).toContainText('QA Museum')
   await expect(button).toHaveAttribute('aria-pressed','false')
   const popupCenter = await page.evaluate(()=>window.__qaMapCenter)
