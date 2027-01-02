@@ -54,18 +54,20 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
       }
     }
     class Map {
-      constructor(host, options) { this.host = host; this.zoom = options.zoom }
+      constructor(host, options) { this.host = host; this.zoom = options.zoom; this.center = options.center; window.__qaMapCenter = this.center; window.__qaMapZoom = this.zoom }
       addListener(event, handler) {
         if (event === 'click') window.__qaClickMapPoi = placeId => handler({ placeId, stop() {} })
+        if (event === 'dragstart') window.__qaDragMap = center => { handler(); this.setCenter(center) }
+        window.__qaZoomMap = zoom => this.setZoom(zoom)
         const timer = event === 'idle' ? setTimeout(handler, 0) : null
         return { remove() { if (timer !== null) clearTimeout(timer) } }
       }
       fitBounds(bounds, padding) { window.__qaLastMapFit = { points: bounds.points, padding } }
-      panTo(center) { this.center = center; window.__qaLastMapPan = center }
+      panTo(center) { this.setCenter(center); window.__qaLastMapPan = center }
       panBy() {}
-      setZoom(zoom) { this.zoom = zoom }
+      setZoom(zoom) { this.zoom = zoom; window.__qaMapZoom = zoom }
       getZoom() { return this.zoom }
-      setCenter(center) { this.center = center }
+      setCenter(center) { this.center = center; window.__qaMapCenter = center }
       getCenter() { return this.center }
       setHeading(heading) { this.heading = heading }
       getHeading() { return this.heading || 0 }

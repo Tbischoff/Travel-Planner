@@ -1821,3 +1821,53 @@ test('M25: Today advances after destination midnight on foreground resume', asyn
   await expect(day).toContainText('02.07.2026')
   await expect(page.getByLabel('Tagesbegleiter')).toContainText('QA Tower')
 })
+
+test('M26: compact GPS button follows the position, preserves zoom and pauses for browsing', async ({page,context}) => {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' })
+  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/London' })
+  Object.assign(fixture.rows.find(row => row.id === 'owner-trip'), { start_date: today, end_date: tomorrow })
+  fixture.days[0].day_date = today
+  fixture.days[1].day_date = tomorrow
+  await context.grantPermissions(['geolocation'])
+  const start = {latitude:51.49,longitude:-0.13,accuracy:10}
+  const moved = {latitude:51.48,longitude:-0.14,accuracy:9}
+  const movedAgain = {latitude:51.47,longitude:-0.15,accuracy:8}
+  const last = {latitude:51.46,longitude:-0.16,accuracy:7}
+  const browsed = {lat:51.52,lng:-0.11}
+  const point = p => ({lat:p.latitude,lng:p.longitude})
+  await context.setGeolocation(start)
+  await workspace(page)
+  await tab(page,'Heute')
+  const button = page.getByRole('button',{name:'Mein Standort',exact:true})
+  const status = page.getByLabel('GPS-Status',{exact:true})
+  await expect(button).toHaveAttribute('aria-pressed','true')
+  await expect(button.locator('.map-location-fab__gps')).toBeVisible()
+  await expect(button.locator('.map-location-fab__gps')).not.toHaveClass(/--delayed/)
+  await expect(status).toContainText('± 10 m')
+  await expect(page.locator('.map-gps-status')).toHaveCount(0)
+  await expect.poll(()=>page.evaluate(()=>window.__qaMapCenter)).toEqual(point(start))
+  await page.evaluate(()=>window.__qaZoomMap(17))
+  await context.setGeolocation(moved)
+  await expect.poll(()=>page.evaluate(()=>window.__qaMapCenter)).toEqual(point(moved))
+  expect(await page.evaluate(()=>window.__qaMapZoom)).toBe(17)
+  await page.evaluate(center=>window.__qaDragMap(center),browsed)
+  await expect(button).toHaveAttribute('aria-pressed','false')
+  await context.setGeolocation(movedAgain)
+  await expect.poll(()=>page.evaluate(()=>window.__qaPositionMarker)).toEqual(point(movedAgain))
+  expect(await page.evaluate(()=>window.__qaMapCenter)).toEqual(browsed)
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed','true')
+  await expect.poll(()=>page.evaluate(()=>window.__qaMapCenter)).toEqual(point(movedAgain))
+  await context.setGeolocation(last)
+  await expect.poll(()=>page.evaluate(()=>window.__qaMapCenter)).toEqual(point(last))
+  expect(await page.evaluate(()=>window.__qaMapZoom)).toBe(17)
+  // Selecting a marker is also deliberate browsing, not a reason to interrupt GPS tracking.
+  await page.locator('.v3-place-marker[data-place-id="museum"]').click()
+  await expect(page.locator('.place-popup')).toContainText('QA Museum')
+  await expect(button).toHaveAttribute('aria-pressed','false')
+  const popupCenter = await page.evaluate(()=>window.__qaMapCenter)
+  await context.setGeolocation(start)
+  await expect.poll(()=>page.evaluate(()=>window.__qaPositionMarker)).toEqual(point(start))
+  expect(await page.evaluate(()=>window.__qaMapCenter)).toEqual(popupCenter)
+  await expect(page.locator('.place-popup')).toContainText('QA Museum')
+})

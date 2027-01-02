@@ -344,7 +344,7 @@ type OfflineMap = {
   getZoom(): number
   setCenter(center:number[]): void
   on(event:'click',callback:(event:{originalEvent?:Event})=>void): void
-  on(event:'load',callback:()=>void): void
+  on(event:'load' | 'dragstart',callback:()=>void): void
 }
 type OfflineProtocol = { tile: (params:{url:string},controller:AbortController)=>Promise<unknown>; add(archive:unknown):void }
 type OfflineMapLibraries = {
@@ -430,6 +430,7 @@ async function showOfflineMap() {
         ] }
     })
     offlineMapInstance = map
+    map.on('dragstart', handleMapDragStart)
     map.on('click', (event: { originalEvent?: Event }) => {
       const target = event.originalEvent?.target
       if (target instanceof Element && target.closest('.maplibregl-marker, .offline-map-pin')) return
@@ -467,6 +468,7 @@ async function showOfflineMap() {
         pin.addEventListener('pointerdown', event => event.stopPropagation())
         pin.addEventListener('click', (event: MouseEvent) => {
           event.stopPropagation()
+          pauseMapLocationFollow()
           if (activities.value.includes(p as Activity)) {
             closePlacePopup()
             activeActivity.value = p as Activity
@@ -487,12 +489,12 @@ async function showOfflineMap() {
         offlinePins.push({ element: pin, id: p.id, activity: activities.value.includes(p as Activity) })
       }
       syncOfflinePinVisibility()
+      map.resize()
       if (userLocation.value) {
         updateOfflineLocationMarker(userLocation.value)
-        if (initialLocationPending && navigationState.value === 'idle') centerInitialGps()
+        if (normalMapFollowing.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) followMapGps(userLocation.value, true)
       }
-      map.resize()
-      if (nearbyMapActive.value) fitAllPlaces()
+      if (nearbyMapActive.value && !normalMapFollowing.value) fitAllPlaces()
     })
     offlineStatus.value = 'Gespeicherte Karte wird angezeigt.'
   } catch (e) {
@@ -505,7 +507,10 @@ function handleOfflineConnectivity() {
   const wasOnline = offlineNetworkOnline.value
   offlineNetworkOnline.value = navigator.onLine
   if (navigator.onLine) {
-    if (offlineVisible.value || !wasOnline) hideOfflineMap()
+    if (offlineVisible.value || !wasOnline) {
+      hideOfflineMap()
+      if (normalMapFollowing.value && userLocation.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) followMapGps(userLocation.value, true)
+    }
     void syncStopTravelModes()
     if (!wasOnline) { handleRealtimeResume(); void calculateIndependentLegs(); void loadTripWeather(); if (routeVisible.value) void showWalkingRoute() }
     if (offlineReady.value && offlineRouteDayStatus.value.some(day => day.count >= 2 && !day.ready) && !offlineRoutesBusy.value && !offlineBusy.value) void prepareOfflineDayRoutes(true)
@@ -2334,7 +2339,7 @@ function renderOfflineRoute(map: OfflineMap) {
     })
   }
   const points = selected.segments.filter((_,i) => visibleIndices.includes(i)).flatMap(segment => segment.coordinates)
-  if (points.length > 1) {
+  if (points.length > 1 && !normalMapFollowing.value) {
     const lngs = points.map(point => point[0])
     const lats = points.map(point => point[1])
     map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 65, maxZoom: 16, duration: 650 })
@@ -2416,7 +2421,7 @@ function renderRoute(segments: ComputedRoute[], metrics: RouteLegMetric[], conne
     for (const line of lines) { line.setMap(map); routePolylines.push(line) }
     for (const point of segment.path || []) bounds.extend(point)
   }
-  if (segments.some(segment => segment.path?.length)) map.fitBounds(bounds, 70)
+  if (!normalMapFollowing.value && segments.some(segment => segment.path?.length)) map.fitBounds(bounds, 70)
 }
 function clearRoutePolylines() {
   for (const line of routePolylines) line.setMap(null)
@@ -2612,7 +2617,7 @@ function toggleWalkingRoute() {
   if (directNavigationActive.value) return
   mobilePlacesOpen.value = false
   if (routeVisible.value) hideWalkingRoute()
-  else { routeVisible.value = true; void showWalkingRoute() }
+  else { pauseMapLocationFollow(); routeVisible.value = true; void showWalkingRoute() }
 }
 let routeRefreshTimer: ReturnType<typeof setTimeout> | null = null
 watch([selectedDay, routeStart, routeEnd, routeMode, activeRouteStops, activeTab, destinationCountry, () => JSON.stringify([routeStart.value === 'hotel' ? dayHotel('start') : null, routeEnd.value === 'hotel' ? dayHotel('end') : null].map(hotel => hotel ? [hotel.id, hotel.latitude, hotel.longitude] : null))], () => {
@@ -2634,6 +2639,7 @@ function dayStopNumber(id: string) {
   return index < 0 ? null : index + 1
 }
 async function focusActivity(activity: Activity) {
+  pauseMapLocationFollow()
   closePlacePopup()
   const sequence = placeFocusSequence
   activeActivity.value = activity
@@ -2841,7 +2847,7 @@ const todayDayIndex = computed(() => orderedTripDays.value.findIndex(day => day.
 function moveTodayDay(direction: -1 | 1) {
   if (activeTab.value !== 'today') return
   const next = orderedTripDays.value[todayDayIndex.value + direction]
-  if (next) selectedDay.value = next.day_date
+  if (next) { pauseMapLocationFollow(); selectedDay.value = next.day_date }
 }
 function openTodayPlan() {
   lastPlanDay = selectedDay.value
@@ -2864,12 +2870,16 @@ function openWorkspaceTab(tab: WorkspaceTab) {
     hideRouteDisplay()
   }
   if (activeTab.value === 'plan') lastPlanDay = selectedDay.value
+  const enteringToday = activeTab.value !== 'today' && tab === 'today'
+  if (activeTab.value !== tab && tab !== 'today') pauseMapLocationFollow()
   activeTab.value = tab
   mobilePlacesOpen.value = true
   if (tab === 'today') {
     refreshTodayClock()
     if (navigationState.value === 'idle' || !selectedDayRecord.value) selectDefaultTodayDay()
+    if (enteringToday && navigationState.value === 'idle' && !todayPreview.value && !restoreTodayRoute) enableMapLocationFollow()
     if (restoreTodayRoute) {
+      pauseMapLocationFollow()
       restoreTodayRoute = false
       routeVisible.value = true
       void nextTick(() => showWalkingRoute())
@@ -2929,6 +2939,10 @@ function resetPlaceTimeDrafts() {
 
 const userLocation = ref<{ lat: number; lng: number } | null>(null)
 const navigationState = ref<'idle' | 'preview' | 'active' | 'paused'>('idle')
+// Separate map following from actual navigation. GPS keeps tracking in free-map mode.
+const mapLocationFollow = ref(true)
+const normalMapFollowing = computed(() => mapLocationFollow.value && navigationState.value === 'idle')
+let lastMapFollowCenter: RoutePoint | null = null
 const navigationScreenAwake = ref(false)
 const navigationWakeLock = new NavigationWakeLock(
   navigator.wakeLock ? () => navigator.wakeLock.request('screen') : undefined,
@@ -3621,6 +3635,7 @@ function beginDirectRoutePreview() {
   navigationTargetIndex.value = 0
   if (!navigationTarget.value) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; return }
   // The preview uses the shared map location, but does not create a navigation session or follow the user.
+  pauseMapLocationFollow()
   closePlacePopup()
   mapAllMenuOpen.value = false
   mobilePlacesOpen.value = false
@@ -3702,7 +3717,7 @@ function applyLocationFix(fix: GeolocationPosition) {
   if (!userLocation.value || userLocation.value.lat !== position.lat || userLocation.value.lng !== position.lng) userLocation.value = position
   void updateNavigationPositionMarker(position)
   updateOfflineLocationMarker(position)
-  if (navigationState.value === 'idle' && initialLocationPending) centerInitialGps()
+  if (normalMapFollowing.value && gpsFixFresh(sample.timestamp, Date.now())) followMapGps(position)
   if (gpsFixFresh(sample.timestamp, Date.now())) completeGpsMeasurement(fix)
   if (navigationState.value !== 'active' || !gpsFixFresh(sample.timestamp, Date.now()) || (!isNew && !navigationAwaitingFreshFix)) return
   navigationAwaitingFreshFix = false
@@ -3834,7 +3849,6 @@ function syncForegroundLocation() {
   }
 }
 function enableForegroundLocation() {
-  initialGpsFocusSequence = placeFocusSequence
   locationTrackingEnabled = true
   syncForegroundLocation()
 }
@@ -4215,21 +4229,43 @@ function distanceLabel(distance: number) {
 const locationStatus = computed(() => locationLoading.value ? 'Standort wird ermittelt …' : gpsStatus.value)
 const locationLoading = ref(false)
 let initialLocationPending = true
-let initialGpsFocusSequence = 0
 let locationRequestId = 0
+function pauseMapLocationFollow() {
+  mapLocationFollow.value = false
+  initialLocationPending = false
+  lastMapFollowCenter = null
+}
+function enableMapLocationFollow() {
+  mapLocationFollow.value = true
+  lastMapFollowCenter = null
+  if (userLocation.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) followMapGps(userLocation.value, true)
+}
+function handleMapDragStart() {
+  pauseMapLocationFollow()
+  if (navigationState.value !== 'idle') { navigationMapMode.value = 'free'; navigationInitialZoomPending = false }
+}
 function centerGpsPosition(position: RoutePoint) {
-  if (offlineVisible.value && offlineMapInstance) {
+  if (offlineVisible.value) {
+    if (!offlineMapInstance) return
     offlineMapInstance.flyTo({ center: [position.lng, position.lat], zoom: Math.max(offlineMapInstance.getZoom(), 14) })
-    initialLocationPending = false
   } else if (map) {
     map.panTo(position)
     map.setZoom(Math.max(map.getZoom() || 0, 14))
-    initialLocationPending = false
-  }
+  } else return
+  initialLocationPending = false
+  lastMapFollowCenter = { ...position }
 }
-function centerInitialGps() {
-  if (initialGpsFocusSequence !== placeFocusSequence) { initialLocationPending = false; return }
-  if (userLocation.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) centerGpsPosition(userLocation.value)
+function followMapGps(position: RoutePoint, force = false) {
+  if (!normalMapFollowing.value) return
+  if (initialLocationPending) { centerGpsPosition(position); return }
+  // Suppress tiny GPS jitter while preserving the map's selected zoom.
+  if (!force && lastMapFollowCenter && distanceBetween(lastMapFollowCenter, position) < 3) return
+  if (offlineVisible.value) {
+    if (!offlineMapInstance) return
+    offlineMapInstance.setCenter([position.lng, position.lat])
+  } else if (map) (map as ClusterMap).setCenter(position)
+  else return
+  lastMapFollowCenter = { ...position }
 }
 function requestUserLocation(center = false) {
   if (!navigator.geolocation) { gpsError.value = 'Standortbestimmung wird von diesem Browser nicht unterstützt.'; return }
@@ -4238,7 +4274,7 @@ function requestUserLocation(center = false) {
   locationLoading.value = true
   requestFreshLocation(() => id === locationRequestId, position => {
     locationLoading.value = false
-    if (center && focusSequence === placeFocusSequence) {
+    if (center && focusSequence === placeFocusSequence && (navigationState.value === 'idle' ? mapLocationFollow.value : navigationMapMode.value !== 'free')) {
       if (navigationState.value === 'active') {
         showNavigationMapMode('follow')
         if (offlineVisible.value && offlineMapInstance) centerGpsPosition(position)
@@ -4429,7 +4465,14 @@ function centerOnCurrentLocation() {
   mapAllMenuOpen.value = false
   mobilePlacesOpen.value = false
   if (isRoutePreview.value) refreshDirectPreviewLocation()
-  else requestUserLocation(true)
+  else {
+    if (navigationState.value === 'idle') {
+      mapLocationFollow.value = true
+      initialLocationPending = true
+      if (userLocation.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) centerGpsPosition(userLocation.value)
+    } else navigationMapMode.value = 'follow'
+    requestUserLocation(true)
+  }
 }
 
 const mapAllMenuOpen = ref(false)
@@ -4448,6 +4491,7 @@ function showAllPlacesOnMap() {
 }
 
 function fitAllPlaces() {
+  pauseMapLocationFollow()
   if (offlineVisible.value && offlineMapInstance) {
     const coords = mapVisiblePlaces.value
       .filter(p => p.latitude != null && p.longitude != null)
@@ -4475,6 +4519,7 @@ function fitAllPlaces() {
 }
 
 function centerOnDestination() {
+  pauseMapLocationFollow()
   if (offlineVisible.value && offlineMapInstance && tripCenter) {
     offlineMapInstance.flyTo({ center: [tripCenter.lng, tripCenter.lat], zoom: 12 })
     return
@@ -4670,6 +4715,7 @@ function cancelPendingPlaceFocus() {
   pendingPlaceIdle = null
 }
 function focusDayPlace(place: TripPlace) {
+  pauseMapLocationFollow()
   if (offlineVisible.value && offlineMapInstance && place.latitude != null && place.longitude != null) {
     openPlace(place, true)
     return
@@ -4697,6 +4743,7 @@ function focusDayPlace(place: TripPlace) {
   pendingPlaceFallback = setTimeout(reveal, 1800)
 }
 function openPlace(place: TripPlace, focus = false) {
+  pauseMapLocationFollow()
   cancelPendingPlaceFocus()
   closeGooglePoiPopup?.()
   activeActivity.value = null
@@ -5012,6 +5059,7 @@ function createClusterMarker({ count, position }: ClusterRendererInput, _stats: 
   })
   clusterMarker.addEventListener('gmp-click', () => {
     if (!clusterMap || !position) return
+    pauseMapLocationFollow()
     const lat = typeof position.lat === 'function' ? position.lat() : position.lat
     const lng = typeof position.lng === 'function' ? position.lng() : position.lng
     clusterMap.setCenter({ lat, lng })
@@ -5223,7 +5271,7 @@ async function renderMap() {
   closeGooglePoiPopup = () => { poiRequest++; poiWindow.close() }
   map.addListener('click', (event?: { placeId?: string; stop?: () => void }) => {
     const id = event?.placeId
-    if (id) event?.stop?.()
+    if (id) { event?.stop?.(); pauseMapLocationFollow() }
     closePlacePopup(); mobilePlacesOpen.value = false
     const request = poiRequest
     if (!id) return
@@ -5279,7 +5327,7 @@ async function renderMap() {
       }
     })()
   })
-  map.addListener('dragstart', () => { if (navigationState.value !== 'idle') { navigationMapMode.value = 'free'; navigationInitialZoomPending = false } })
+  map.addListener('dragstart', handleMapDragStart)
   const MarkerClusterer = (window as MarkerClustererWindow).markerClusterer?.MarkerClusterer
   if (MarkerClusterer) {
     placeMarkerClusterer = new MarkerClusterer({
@@ -5302,12 +5350,13 @@ async function renderMap() {
   refreshMarkerAppearances()
   if (userLocation.value) {
     void updateNavigationPositionMarker(userLocation.value)
-    if (initialLocationPending && navigationState.value === 'idle') centerInitialGps()
+    if (normalMapFollowing.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) followMapGps(userLocation.value, true)
   }
 }
 
 function fitMapToSelectedDay() {
   if (directNavigationActive.value) return
+  if (normalMapFollowing.value && userLocation.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) { followMapGps(userLocation.value, true); return }
   if (nearbyMapActive.value) { fitAllPlaces(); return }
   if (offlineVisible.value && offlineMapInstance) { fitAllPlaces(); return }
   if (!map) return
@@ -5342,7 +5391,7 @@ function fitMapToSelectedDay() {
 
 watch(mapVisiblePlaces, () => { syncMarkerVisibility(); syncOfflinePinVisibility() }, { flush: 'post' })
 watch(nearbyMapActive, () => { void refreshActivityMarkers(); syncOfflinePinVisibility() }, { flush: 'post' })
-// Live GPS changes nearby results, but must not repeatedly move the user's map.
+// GPS changes nearby results without refitting their overview.
 watch(nearbyRadius, () => { if (nearbyMapActive.value) fitAllPlaces() }, { flush: 'post' })
 watch(navigationState, state => { if (state !== 'idle' && nearbyOverview.value) nearbyMode.value = 'preview' })
 watch(() => trips.currentTrip?.id, () => { nearbyMode.value = 'preview' })
@@ -5354,6 +5403,7 @@ watch(activeTab, async () => {
   fitMapToSelectedDay()
 })
 watch(selectedDay, async () => {
+  if (activeTab.value === 'plan' || (activeTab.value === 'today' && todayPreview.value)) pauseMapLocationFollow()
   cancelPendingPlaceFocus()
   closePlacePopup()
   activeActivity.value = null
@@ -7187,17 +7237,19 @@ onUnmounted(() => {
             </button>
           </div>
         </section>
-        <div v-if="navigationState === 'idle' || isRoutePreview" class="map-gps-status" :class="{ 'map-gps-status--delayed': gpsDelayed }" role="group" aria-label="GPS-Status">
-          <span class="map-gps-status__dot" aria-hidden="true"></span><span>{{ gpsStatus }}</span>
-        </div>
+        <span v-if="navigationState === 'idle' || isRoutePreview" id="map-gps-detail" class="map-gps-detail" aria-label="GPS-Status">{{ gpsStatus }}</span>
         <button
           type="button"
           class="map-location-fab"
+          :class="{ 'map-location-fab--following': normalMapFollowing }"
           :disabled="locationLoading"
-          title="Mein Standort"
+          :title="normalMapFollowing ? 'Standort wird verfolgt · ' + gpsStatus : 'Mein Standort · ' + gpsStatus"
           aria-label="Mein Standort"
+          :aria-pressed="navigationState === 'idle' ? normalMapFollowing : undefined"
+          :aria-describedby="navigationState === 'idle' || isRoutePreview ? 'map-gps-detail' : undefined"
           @click="centerOnCurrentLocation"
         >
+          <span v-if="navigationState === 'idle' || isRoutePreview" class="map-location-fab__gps" :class="{ 'map-location-fab__gps--delayed': gpsDelayed }" aria-hidden="true"></span>
           <svg
             viewBox="0 0 24 24"
             width="24"
@@ -8300,9 +8352,9 @@ button.more-menu-row{cursor:pointer}button.more-menu-row:hover{background:#f0f6f
 </style>
 
 <style scoped>
-.map-gps-status { position:absolute; z-index:9; left:14px; bottom:155px; display:flex; align-items:center; gap:6px; max-width:calc(100% - 88px); box-sizing:border-box; padding:7px 10px; border:1px solid #d5e0dc; border-radius:12px; box-shadow:0 2px 9px #0002; background:rgba(255,255,255,.96); color:#244e46; font-size:.72rem; line-height:1.25; pointer-events:none; }
-.map-gps-status__dot { height:8px; width:8px; flex:0 0 8px; border-radius:50%; background:#23965d; }
-.map-gps-status--delayed { color:#745313; }
-.map-gps-status--delayed .map-gps-status__dot { background:#bc8622; }
-@media (min-width:768px) { .map-gps-status { bottom:24px; } }
+/* Detailed GPS status remains available to assistive technology and in nearby places. */
+.map-gps-detail { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.map-location-fab--following { background:#e9f4f0; border-color:#81b1a3; color:#245d50; }
+.map-location-fab__gps { position:absolute; top:2px; right:2px; width:11px; height:11px; box-sizing:border-box; border:2px solid #fff; border-radius:50%; background:#23965d; pointer-events:none; }
+.map-location-fab__gps--delayed { background:#bc8622; }
 </style>
