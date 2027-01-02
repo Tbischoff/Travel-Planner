@@ -1838,6 +1838,8 @@ test('M26: compact GPS button follows the position, preserves zoom and pauses fo
   await context.setGeolocation(start)
   await workspace(page)
   await tab(page,'Heute')
+  // Close the mobile day sheet before interacting with the underlying map.
+  await tab(page,'Heute')
   const button = page.getByRole('button',{name:'Mein Standort',exact:true})
   const status = page.getByLabel('GPS-Status',{exact:true})
   await expect(button).toHaveAttribute('aria-pressed','true')
