@@ -126,7 +126,7 @@ const conflicts = computed(()=>{
     return time!==null&&time>leave
   }).map(stop=>stop.name)
 })
-const inputKey = computed(()=>JSON.stringify([row.value.id,row.value.departure_date,row.value.departure_time,row.value.departure_offset,row.value.origin,row.value.mode,row.value.direction,source.value,buffer.value,reserve.value,mode.value,startId.value,startPoint.value,startId.value==='current'&&props.locationLoading,startAddress.value,targetId.value,point(targetPlace.value),address.value,props.online,linkedPrevious.value?.id,linkedPrevious.value?.mode,previousArrival.value]))
+const inputKey = computed(()=>JSON.stringify([row.value.id,row.value.departure_date,row.value.departure_time,row.value.departure_offset,row.value.origin,row.value.mode,row.value.direction,source.value,buffer.value,reserve.value,mode.value,startId.value,startId.value==='current'?Boolean(startPoint.value):startPoint.value,startId.value==='current'&&props.locationLoading,startAddress.value,targetId.value,point(targetPlace.value),address.value,props.online,linkedPrevious.value?.id,linkedPrevious.value?.mode,previousArrival.value]))
 watch(inputKey,()=>{++generation;busy.value=false;routeResult.value=null;selection.value=null;startOption.value='';targetOption.value='';error.value=''},{flush:'sync'})
 watch(()=>row.value.mode, mode=>{buffer.value=defaultDepartureBuffer[mode]})
 onUnmounted(()=>{++generation})
@@ -162,12 +162,13 @@ async function resolveAddress(value:string, label:string, travelMode?:TripConnec
 }
 async function calculate() {
   const plan=result.value,target=targetPlace.value
+  const startSnapshot=startPoint.value ? {...startPoint.value} : null
   if(busy.value||!props.online||!hasStart.value||!plan||source.value!=='route'||(!target&&targetId.value!=='address'))return
   const myGeneration=++generation
   busy.value=true;error.value='';routeResult.value=null;selection.value=null
   try {
     await loadGoogleMaps()
-    const starts=startPoint.value?resolvedPoint(startPlace.value,startPoint.value,startId.value==='current'?'Aktueller Standort':startPlace.value?.name):await resolveAddress(startAddress.value,'Startadresse',linkedPrevious.value?.mode)
+    const starts=startSnapshot?resolvedPoint(startPlace.value,startSnapshot,startId.value==='current'?'Aktueller Standort':startPlace.value?.name):await resolveAddress(startAddress.value,'Startadresse',linkedPrevious.value?.mode)
     if(myGeneration!==generation)return
     const targets=target?resolvedPoint(target):await resolveAddress(address.value,'Abfahrtsort',row.value.mode)
     if(myGeneration!==generation)return
@@ -234,7 +235,7 @@ async function computeRoute(start:ResolvedPlace,target:ResolvedPlace,myGeneratio
           <small>Empfohlener spätester Aufbruch</small>
           <strong class="forecast-leave">{{ leaveText }} <small>{{ offsetLabel(row.departure_offset) }}</small></strong>
           <small>{{ minutes }} Min. Anfahrt · {{ totalBuffer }} Min. Zeitpuffer</small>
-          <small v-if="routeResult && source==='route'">Route nach {{ routeResult.targetLabel }} · Start: {{ routeResult.startLabel }} · Schätzung</small>
+          <small v-if="routeResult && source==='route'">Route nach {{ routeResult.targetLabel }} · Start: {{ routeResult.startLabel }}{{ startId==='current' ? ' bei Berechnung' : '' }} · Schätzung</small>
           <small v-else>Manuell angegebene Wegzeit · Schätzung</small>
         </template>
         <small>Spätestens vor Ort: {{ readyText }} ({{ offsetLabel(row.departure_offset) }})</small>

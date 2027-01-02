@@ -1567,11 +1567,23 @@ async function installDirectRouteScenario(page) {
     window.__qaRouteDurations = { WALKING: 12, TRANSIT: 15, DRIVING: 5 }
     window.__qaDirections = true
     window.__qaWatchCount = 0
+    window.__qaActiveGpsWatches = new Set()
+    window.__qaFixRequests = []
     const watch = navigator.geolocation.watchPosition.bind(navigator.geolocation)
-    navigator.geolocation.watchPosition = (...args) => { window.__qaWatchCount++; return watch(...args) }
+    const clear = navigator.geolocation.clearWatch.bind(navigator.geolocation)
+    const get = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation)
+    navigator.geolocation.watchPosition = (...args) => {
+      window.__qaWatchCount++
+      const id = watch(...args)
+      window.__qaActiveGpsWatches.add(id)
+      window.__qaLastGpsOptions = args[2]
+      return id
+    }
+    navigator.geolocation.clearWatch = id => { window.__qaActiveGpsWatches.delete(id); clear(id) }
+    navigator.geolocation.getCurrentPosition = (...args) => { window.__qaFixRequests.push(args[2]); return get(...args) }
   })
 }
-test('M18: route preview hides and restores day route, offers directions without GPS tracking', async ({page,context}) => {
+test('M18: route preview hides and restores day route without starting live navigation', async ({page,context}) => {
   await context.grantPermissions(['geolocation'])
   const gps = { latitude: 51.49, longitude: -0.13, accuracy: 10 }
   await context.setGeolocation(gps)
@@ -1599,13 +1611,13 @@ test('M18: route preview hides and restores day route, offers directions without
   await expect(directions).toContainText('QA Geradeaus gehen')
   await expect(directions).toContainText('QA Rechts abbiegen')
   await expect(page.getByRole('region', {name:'Aktive Navigation',exact:true})).toHaveCount(0)
-  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
   const key = 'travel-planner-v3-navigation:00000000-0000-4000-8000-000000000001'
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBeNull()
   await preview.getByRole('button', { name: /Auto/ }).click()
   await expect.poll(() => page.evaluate(() => window.__qaLastRouteMode)).toBe('DRIVING')
   await expect.poll(colors).toEqual(['#e07b26'])
-  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
   await preview.getByRole('button', { name: 'Route schließen', exact: true }).click()
   await expect(preview).toHaveCount(0)
   await expect.poll(colors).toEqual(['#2f625d'])
@@ -1626,14 +1638,15 @@ test('M19: explicit launch tracks fresh GPS and restores saved direct navigation
   await expect(launch).toBeEnabled()
   const key = 'travel-planner-v3-navigation:00000000-0000-4000-8000-000000000001'
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull()
-  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
   const fresh = { latitude: 51.48, longitude: -0.14, accuracy: 10 }
   await context.setGeolocation(fresh)
   await launch.click()
   const overlay = page.getByRole('region', { name: 'Aktive Navigation', exact: true })
   await expect(overlay).toContainText('QA Café')
   await expect(preview).toHaveCount(0)
-  await expect.poll(() => page.evaluate(() => window.__qaWatchCount)).toBe(1)
+  await expect.poll(() => page.evaluate(() => window.__qaWatchCount)).toBe(2)
+  expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines?.[0]?.origin)).toEqual({ lat: fresh.latitude, lng: fresh.longitude })
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').directPlaceId, key)).toBe('cafe')
   await page.reload()
@@ -1661,7 +1674,7 @@ test('M20: preview to a Google Maps POI does not add it to the trip', async ({pa
   await expect(preview).toContainText('QA Treffpunkt')
   await expect(poi).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines?.[0]?.destination)).toEqual({ lat: 51.501, lng: -0.121 })
-  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
   await preview.getByRole('button', { name: 'Route schließen', exact: true }).click()
   await expect(preview).toHaveCount(0)
   expect(fixture.places).toHaveLength(4)
@@ -1700,4 +1713,58 @@ test('M21: preview fits actual transit geometry below the overlay, even without 
   await expect.poll(visibleRouteFit).toBe(true)
   await preview.getByRole('button', {name:'Route schließen'}).click()
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines)).toEqual([])
+})
+
+test('M22: foreground GPS marker stays live, preview stays static, manual refresh uses new fix', async ({page,context}) => {
+  await context.grantPermissions(['geolocation'])
+  const start = {latitude:51.49, longitude:-0.13, accuracy:10}
+  const moved = {latitude:51.48, longitude:-0.14, accuracy:12}
+  await context.setGeolocation(start)
+  await installDirectRouteScenario(page)
+  await workspace(page)
+  await expect.poll(() => page.evaluate(() => window.__qaPositionMarker)).toEqual({lat:start.latitude,lng:start.longitude})
+  await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('± 10 m')
+  await expect.poll(() => page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
+  expect(await page.evaluate(() => window.__qaLastGpsOptions)).toMatchObject({maximumAge:0,enableHighAccuracy:true})
+  const popup = await openPlace(page, 'QA Café')
+  await popup.getByRole('button', {name:/Route hierhin/}).click()
+  const preview = page.getByRole('region',{name:'Routenvorschau',exact:true})
+  await expect(preview.getByRole('button',{name:'Navigation starten'})).toBeEnabled()
+  const requests = await page.evaluate(() => window.__qaRouteRequests)
+  await context.setGeolocation(moved)
+  await expect.poll(() => page.evaluate(() => window.__qaPositionMarker)).toEqual({lat:moved.latitude,lng:moved.longitude})
+  await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('± 12 m')
+  expect(await page.evaluate(() => window.__qaRouteRequests)).toBe(requests)
+  expect(await page.evaluate(() => window.__qaActiveRouteLines[0].origin)).toEqual({lat:start.latitude,lng:start.longitude})
+  expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
+  await preview.getByRole('button',{name:'Route aktualisieren'}).click()
+  await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines[0]?.origin)).toEqual({lat:moved.latitude,lng:moved.longitude})
+  expect(await page.evaluate(() => window.__qaFixRequests.at(-1))).toMatchObject({maximumAge:0,enableHighAccuracy:true})
+  await preview.getByRole('button',{name:'Route schließen'}).click()
+  await expect.poll(() => page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
+})
+test('M23: GPS stops in background and resumes once without starting navigation', async ({page,context}) => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({latitude:51.49,longitude:-0.13,accuracy:10})
+  await installDirectRouteScenario(page)
+  await workspace(page)
+  await expect.poll(() => page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
+  await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('Standort aktiv')
+  await page.evaluate(() => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(0)
+  await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('GPS pausiert')
+  await context.setGeolocation({latitude:51.48,longitude:-0.14,accuracy:9})
+  await page.evaluate(() => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'})
+    document.dispatchEvent(new Event('visibilitychange'))
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
+  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(2)
+  await expect.poll(() => page.evaluate(() => window.__qaPositionMarker)).toEqual({lat:51.48,lng:-0.14})
+  await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('± 9 m')
+  await expect(page.getByRole('region',{name:'Aktive Navigation',exact:true})).toHaveCount(0)
 })

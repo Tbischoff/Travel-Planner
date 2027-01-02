@@ -36,6 +36,7 @@ import { calculateScheduleForecast } from '../utils/scheduleForecast'
 import { normalizeManualTime } from '../utils/manualTime'
 import { freeTimeSuggestion } from '../utils/freeTime'
 import { NavigationWakeLock } from '../utils/navigationWakeLock'
+import { gpsFix, gpsAgeSeconds, describeGps, gpsFixFresh } from '../utils/gpsLocation'
 import { parkingPosition, nextParkingOrder, isSeparatePlaceMarker, readParkingSessions, writeParkingSessions, validParkingSession, parkingRemainingMinutes, parkingReminder, type ParkingSession } from '../utils/parking'
 import { readNavigationSession, writeNavigationSession, clearNavigationSession, resolveNavigationSession, type NavigationSession } from '../utils/navigationSession'
 import { useAuthStore } from '../stores/auth'
@@ -349,7 +350,7 @@ type OfflineMapLibraries = {
   maplibregl?: {
     __tripGlyphProtocolInstalled?:boolean
     Map:new(options:Record<string,unknown>)=>OfflineMap
-    Marker:new(options:{element:HTMLElement})=>{setLngLat(position:number[]):{addTo(map:OfflineMap):unknown}}
+    Marker:new(options:{element:HTMLElement})=>OfflineLocationMarker
     addProtocol(name:string,handler:OfflineProtocol['tile']):void
   }
   pmtiles?: {
@@ -358,7 +359,22 @@ type OfflineMapLibraries = {
     Protocol:new()=>OfflineProtocol
   }
 }
+type OfflineLocationMarker = { setLngLat(position:number[]):OfflineLocationMarker; addTo(map:OfflineMap):unknown; remove():void }
 let offlineMapInstance: OfflineMap | null = null
+let offlineLocationMarker: OfflineLocationMarker | null = null
+function updateOfflineLocationMarker(position: RoutePoint) {
+  if (!offlineMapInstance) return
+  if (!offlineLocationMarker) {
+    const Marker = (window as unknown as OfflineMapLibraries).maplibregl?.Marker
+    if (!Marker) return
+    const element = document.createElement('div')
+    element.className = 'offline-gps-position'
+    element.style.cssText = 'width:20px;height:20px;border:3px solid white;border-radius:50%;background:#1478ef;box-shadow:0 0 0 8px #1478ef26,0 2px 6px #0004;box-sizing:border-box;'
+    element.title = 'Aktueller Standort'
+    offlineLocationMarker = new Marker({ element })
+    offlineLocationMarker.setLngLat([position.lng, position.lat]).addTo(offlineMapInstance)
+  } else offlineLocationMarker.setLngLat([position.lng, position.lat])
+}
 async function showOfflineMap() {
   const requestId = ++offlineMapRequest
   const id = trips.currentTrip?.id
@@ -374,6 +390,8 @@ async function showOfflineMap() {
     await nextTick()
     if (requestId !== offlineMapRequest || trips.currentTrip?.id !== id || navigator.onLine || offlinePreparationPaused) return
     if (!offlineMapHost.value) throw new Error('Offline-Kartenfläche fehlt.')
+    offlineLocationMarker?.remove()
+    offlineLocationMarker = null
     offlineMapInstance?.remove()
     offlinePins.length = 0
     const fileSource = new w.pmtiles.FileSource(new File([file], 'offline.pmtiles'))
@@ -468,6 +486,10 @@ async function showOfflineMap() {
         offlinePins.push({ element: pin, id: p.id, activity: activities.value.includes(p as Activity) })
       }
       syncOfflinePinVisibility()
+      if (userLocation.value) {
+        updateOfflineLocationMarker(userLocation.value)
+        if (initialLocationPending && navigationState.value === 'idle') centerInitialGps()
+      }
       map.resize()
       if (nearbyMapActive.value) fitAllPlaces()
     })
@@ -502,6 +524,8 @@ watch(offlineReady, () => { handleOfflineConnectivity() })
 function hideOfflineMap() {
   offlineMapRequest++
   offlineVisible.value = false
+  offlineLocationMarker?.remove()
+  offlineLocationMarker = null
   offlineMapInstance?.remove()
   offlineMapInstance = null
   offlinePins.length = 0
@@ -2943,7 +2967,27 @@ function suspendDayRouteForDirectNavigation() {
 }
 const navigationAccuracy = ref<number | null>(null)
 const navigationMessage = ref('')
-let navigationWatchId: number | null = null
+let locationWatchId: number | null = null
+let locationWatchRevision = 0
+let locationTrackingEnabled = false
+let navigationAwaitingFreshFix = false
+let previewInterrupted = false
+let gpsAutoRefreshBusy = false
+let gpsLastRefreshAttempt = 0
+let gpsPermissionDenied = false
+let gpsClockTimer: ReturnType<typeof setInterval> | null = null
+const gpsTracking = ref(false)
+const gpsSuspended = ref(document.visibilityState === 'hidden')
+const gpsLastFixAt = ref<number | null>(null)
+const gpsClock = ref(Date.now())
+const gpsError = ref('')
+const gpsAge = computed(() => gpsAgeSeconds(gpsLastFixAt.value, gpsClock.value))
+const gpsStatus = computed(() => describeGps({
+  suspended: gpsSuspended.value, tracking: gpsTracking.value, error: gpsError.value,
+  accuracy: navigationAccuracy.value, age: gpsAge.value,
+}))
+const gpsDelayed = computed(() => gpsSuspended.value || Boolean(gpsError.value) || gpsAge.value === null || gpsAge.value > 15)
+const freshLocationOptions: PositionOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
 let navigationInitialZoomPending = false
 let navigationRouteRequest = 0
 let navigationLastRouteAt = 0
@@ -3156,7 +3200,7 @@ let navigationPositionArrow: HTMLElement | null = null
 let navigationPositionElement: HTMLElement | null = null
 function navigationArrowHeading() {
   if (!navigationPositionArrow) return
-  const idle = navigationState.value === 'idle' || isRoutePreview.value
+  const idle = navigationState.value !== 'active'
   if (navigationPositionElement) {
     navigationPositionElement.style.width = idle ? '20px' : '42px'
     navigationPositionElement.style.height = idle ? '20px' : '42px'
@@ -3169,14 +3213,21 @@ async function updateNavigationPositionMarker(position: RoutePoint) {
   if (!map) return
   if (!navigationPositionMarker) {
     const { AdvancedMarkerElement } = await getMarkerLibrary()
-    if (!map) return
+    if (!map || !userLocation.value || realtimeDisposed) return
+    // A second GPS callback may have created the marker while the library was loading.
+    const existing = navigationPositionMarker as AdvancedMarkerInstance | null
+    if (existing) {
+      existing.position = userLocation.value
+      navigationArrowHeading()
+      return
+    }
     const element = document.createElement('div')
     element.className = 'trip-navigation-position'
     element.style.cssText = 'width:42px;height:42px;border:3px solid white;border-radius:50%;background:#1478ef;box-shadow:0 2px 10px #0006;display:flex;justify-content:center;align-items:center;box-sizing:border-box;'
     navigationPositionElement = element
     element.innerHTML = '<div class="trip-navigation-position__arrow" style="color:white;font-size:27px;line-height:1;transform-origin:center;text-shadow:0 1px 2px #123b7a">▲</div>'
     navigationPositionArrow = element.firstElementChild as HTMLElement
-    navigationPositionMarker = new AdvancedMarkerElement({ map, position, content: element, title: 'Aktueller Standort', zIndex: 10000 })
+    navigationPositionMarker = new AdvancedMarkerElement({ map, position: userLocation.value, content: element, title: 'Aktueller Standort', zIndex: 10000 })
   } else navigationPositionMarker.position = position
   navigationArrowHeading()
 }
@@ -3340,7 +3391,7 @@ async function updateNavigationRouteV3(force = false) {
   const requestState = navigationState.value
   const preview = requestState === 'preview'
   const source = preview ? navigationPreviewOrigin.value : userLocation.value
-  if ((!preview && requestState !== 'active') || !source || !navigationTarget.value) return
+  if ((!preview && (requestState !== 'active' || navigationAwaitingFreshFix || gpsSuspended.value)) || !source || !navigationTarget.value) return
   if (!navigator.onLine) {
     if (navigationIsDirect.value) {
       if (!navigationOffline.value || force) clearNavigationRouteV3()
@@ -3558,7 +3609,7 @@ function startDirectPoiNavigation(poi: { id: string; name: string; position: Rou
 function beginDirectRoutePreview() {
   navigationTargetIndex.value = 0
   if (!navigationTarget.value) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; return }
-  // The preview is read-only and intentionally does not create a navigation session or GPS watch.
+  // The preview uses the shared map location, but does not create a navigation session or follow the user.
   closePlacePopup()
   mapAllMenuOpen.value = false
   mobilePlacesOpen.value = false
@@ -3582,29 +3633,23 @@ function refreshDirectPreviewLocation() {
   navigationPreviewOrigin.value = null
   navigationPreviewCalculatedAt.value = null
   navigationPreviewLoading.value = false
-  navigationAccuracy.value = null
   clearNavigationRouteV3()
   if (!navigator.onLine || offlineVisible.value) { navigationMessage.value = 'Eine neue Route benötigt Internet.'; return }
   if (!navigator.geolocation) { navigationMessage.value = 'Standortbestimmung wird nicht unterstützt.'; return }
   navigationPreviewLoading.value = true
   navigationMessage.value = 'Aktueller Standort wird ermittelt …'
   const current = () => revision === navigationPreviewRevision && isRoutePreview.value && tripId === trips.currentTrip?.id && !realtimeDisposed
-  navigator.geolocation.getCurrentPosition(({ coords }) => {
-    if (!current()) return
+  startForegroundLocation(Boolean(gpsError.value))
+  requestFreshLocation(current, position => {
     navigationPreviewLoading.value = false
-    const position = { lat: coords.latitude, lng: coords.longitude }
     navigationPreviewOrigin.value = position
-    userLocation.value = position
-    navigationAccuracy.value = Math.round(coords.accuracy)
-    void updateNavigationPositionMarker(position)
     navigationMessage.value = ''
     navigationMapMode.value = 'overview'
     void updateNavigationRouteV3(true)
-  }, error => {
-    if (!current()) return
+  }, message => {
     navigationPreviewLoading.value = false
-    navigationMessage.value = 'Standort konnte nicht ermittelt werden: ' + error.message
-  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 })
+    navigationMessage.value = message
+  })
 }
 function launchPreviewNavigation() {
   if (!isRoutePreview.value || navigationPreviewLoading.value || navigationRouting.value || !navigator.onLine ||
@@ -3615,13 +3660,11 @@ function launchPreviewNavigation() {
   navigationPreviewCalculatedAt.value = null
   ++locationRequestId
   locationLoading.value = false
-  userLocation.value = null
-  navigationAccuracy.value = null
   navigationLastRouteOrigin = null
   navigationLastRouteAt = 0
   navigationPreviousPosition = null
   clearNavigationRouteV3()
-  if (!startNavigationTracking(true)) return
+  if (!startNavigationTracking()) return
   discardSavedNavigation()
   navigationState.value = 'active'
   navigationMapMode.value = 'follow'
@@ -3631,40 +3674,149 @@ function launchPreviewNavigation() {
   navigationMessage.value = 'Aktueller Standort wird für die Navigation ermittelt …'
   startNavigationOrientationTracking()
 }
-function stopNavigationTracking() {
-  if (navigationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(navigationWatchId)
-  navigationWatchId = null
+// One foreground watch supplies the map, nearby distances and (only when active) navigation.
+function gpsErrorMessage(error: GeolocationPositionError) {
+  return error.code === 1 ? 'Standortfreigabe wurde abgelehnt.' : error.code === 3 ? 'Standortabfrage hat zu lange gedauert.' : 'Standort ist derzeit nicht verfügbar.'
 }
-function startNavigationTracking(fresh = false) {
-  if (!navigator.geolocation) { navigationMessage.value = 'GPS ist auf diesem Gerät nicht verfügbar.'; return false }
-  stopNavigationTracking()
-  navigationWatchId = navigator.geolocation.watchPosition(
-    ({ coords }) => {
-      userLocation.value = { lat: coords.latitude, lng: coords.longitude }
-      navigationAccuracy.value = Math.round(coords.accuracy)
-      updateNavigationHeading(userLocation.value, coords.heading, coords.speed)
-      void updateNavigationPositionMarker(userLocation.value)
-      if (!navigationArrived.value) navigationMessage.value = ''
-      if (navigationState.value === 'active') {
-        if (offlineVisible.value && offlineMapInstance && navigationMapMode.value === 'follow') offlineMapInstance.setCenter([coords.longitude, coords.latitude])
-        else if (map && navigationMapMode.value === 'follow') {
-          if (navigationInitialZoomPending) {
-            navigationInitialZoomPending = false
-            showNavigationMapMode('follow')
-          } else (map as ClusterMap).setCenter(userLocation.value)
-        }
-        updateNavigationProgress(userLocation.value, coords.accuracy)
-        updateNavigationTransitRemainingTime()
-        checkNavigationConnection()
-        if (!navigationArrived.value) checkNavigationDeviation(userLocation.value, coords.accuracy)
-        checkNavigationArrivalV3(userLocation.value, coords.accuracy)
-        if (!navigationArrived.value) void updateNavigationRouteV3()
-      }
-    },
-    error => { navigationMessage.value = 'Standort konnte nicht aktualisiert werden: ' + error.message },
-    { enableHighAccuracy: true, maximumAge: fresh ? 0 : 3000, timeout: 15000 },
-  )
-  return true
+function applyLocationFix(fix: GeolocationPosition) {
+  const sample = gpsFix(fix)
+  if (!sample || sample.timestamp > Date.now() + 5000 || (gpsLastFixAt.value !== null && sample.timestamp < gpsLastFixAt.value)) return
+  const isNew = gpsLastFixAt.value !== sample.timestamp || userLocation.value?.lat !== sample.position.lat || userLocation.value?.lng !== sample.position.lng
+  gpsLastFixAt.value = sample.timestamp
+  gpsClock.value = Date.now()
+  gpsError.value = ''
+  gpsPermissionDenied = false
+  navigationAccuracy.value = Math.round(sample.accuracy)
+  const position = sample.position
+  if (!userLocation.value || userLocation.value.lat !== position.lat || userLocation.value.lng !== position.lng) userLocation.value = position
+  void updateNavigationPositionMarker(position)
+  updateOfflineLocationMarker(position)
+  if (navigationState.value === 'idle' && initialLocationPending) centerInitialGps()
+  if (navigationState.value !== 'active' || !gpsFixFresh(sample.timestamp, Date.now()) || (!isNew && !navigationAwaitingFreshFix)) return
+  navigationAwaitingFreshFix = false
+  updateNavigationHeading(position, fix.coords.heading, fix.coords.speed)
+  if (navigationMessage.value.startsWith('Aktueller Standort wird') || navigationMessage.value.startsWith('Standort konnte nicht aktualisiert')) navigationMessage.value = ''
+  if (offlineVisible.value && offlineMapInstance && navigationMapMode.value === 'follow') offlineMapInstance.setCenter([position.lng, position.lat])
+  else if (map && navigationMapMode.value === 'follow') {
+    if (navigationInitialZoomPending) {
+      navigationInitialZoomPending = false
+      showNavigationMapMode('follow')
+    } else (map as ClusterMap).setCenter(position)
+  }
+  updateNavigationProgress(position, sample.accuracy)
+  updateNavigationTransitRemainingTime()
+  checkNavigationConnection()
+  if (!navigationArrived.value) checkNavigationDeviation(position, sample.accuracy)
+  checkNavigationArrivalV3(position, sample.accuracy)
+  if (!navigationArrived.value) void updateNavigationRouteV3()
+}
+function stopForegroundLocation() {
+  ++locationWatchRevision
+  if (locationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatchId)
+  locationWatchId = null
+  gpsTracking.value = false
+  gpsAutoRefreshBusy = false
+  locationLoading.value = false
+}
+function startForegroundLocation(restart = false) {
+  if (!locationTrackingEnabled || gpsSuspended.value || realtimeDisposed || document.visibilityState === 'hidden') return false
+  if (!navigator.geolocation) { gpsError.value = 'Standortbestimmung wird von diesem Browser nicht unterstützt.'; return false }
+  if (locationWatchId !== null && !restart) return true
+  stopForegroundLocation()
+  gpsError.value = ''
+  gpsPermissionDenied = false
+  gpsLastRefreshAttempt = Date.now()
+  const revision = locationWatchRevision
+  const current = () => revision === locationWatchRevision && !gpsSuspended.value && !realtimeDisposed
+  try {
+    locationWatchId = navigator.geolocation.watchPosition(fix => {
+      if (current()) applyLocationFix(fix)
+    }, error => {
+      if (!current()) return
+      gpsError.value = gpsErrorMessage(error)
+      gpsPermissionDenied = error.code === 1
+      if (navigationState.value === 'active') navigationMessage.value = 'Standort konnte nicht aktualisiert werden: ' + gpsError.value
+    }, freshLocationOptions)
+    gpsTracking.value = true
+    return true
+  } catch {
+    gpsError.value = 'Standortbestimmung konnte nicht gestartet werden.'
+    return false
+  }
+}
+// Explicit refreshes demand a fresh measurement, but never start a second watch.
+function requestFreshLocation(current: () => boolean, success: (point: RoutePoint) => void, failure: (message: string) => void) {
+  if (!navigator.geolocation || gpsSuspended.value) { failure('Standortbestimmung ist derzeit nicht verfügbar.'); return }
+  gpsLastRefreshAttempt = Date.now()
+  const revision = locationWatchRevision
+  const isCurrent = () => revision === locationWatchRevision && current() && !gpsSuspended.value && !realtimeDisposed
+  navigator.geolocation.getCurrentPosition(fix => {
+    if (!isCurrent()) return
+    applyLocationFix(fix)
+    if (!userLocation.value || !gpsFixFresh(gpsLastFixAt.value, Date.now())) { failure('Keine aktuelle GPS-Position verfügbar. Bitte erneut versuchen.'); return }
+    success({ ...userLocation.value })
+  }, error => {
+    if (!isCurrent()) return
+    gpsError.value = gpsErrorMessage(error)
+    gpsPermissionDenied = error.code === 1
+    failure(gpsError.value)
+  }, freshLocationOptions)
+}
+function startNavigationTracking() {
+  // A new watch starts from a fresh device fix, not the previously plotted route origin.
+  navigationAwaitingFreshFix = true
+  const started = startForegroundLocation(true)
+  if (!started) { navigationAwaitingFreshFix = false; navigationMessage.value = gpsError.value || 'GPS ist derzeit nicht verfügbar.' }
+  return started
+}
+function startGpsClock() {
+  gpsClock.value = Date.now()
+  if (gpsClockTimer === null) gpsClockTimer = setInterval(() => {
+    gpsClock.value = Date.now()
+    // Some mobile browsers deliver very few watch callbacks while stationary.
+    // Probe for a fresh fix only after silence, without restarting the watch or refreshing a preview route.
+    if (!gpsTracking.value || gpsPermissionDenied || gpsAutoRefreshBusy || locationLoading.value || navigationPreviewLoading.value ||
+        gpsFixFresh(gpsLastFixAt.value, gpsClock.value) || gpsClock.value - gpsLastRefreshAttempt < 20000) return
+    gpsAutoRefreshBusy = true
+    requestFreshLocation(() => gpsAutoRefreshBusy, () => { gpsAutoRefreshBusy = false }, message => {
+      gpsAutoRefreshBusy = false
+      gpsError.value = message
+    })
+  }, 1000)
+}
+function suspendForegroundLocation() {
+  gpsSuspended.value = true
+  if (gpsClockTimer !== null) clearInterval(gpsClockTimer)
+  gpsClockTimer = null
+  gpsClock.value = Date.now()
+  stopForegroundLocation()
+  stopNavigationOrientationTracking()
+  ++locationRequestId
+  if (isRoutePreview.value && navigationPreviewLoading.value) {
+    previewInterrupted = true
+    navigationPreviewRevision++
+    navigationPreviewLoading.value = false
+    navigationMessage.value = 'Standortabfrage pausiert.'
+  }
+  if (navigationState.value === 'active') navigationAwaitingFreshFix = true
+}
+function syncForegroundLocation() {
+  if (document.visibilityState === 'hidden') { suspendForegroundLocation(); return }
+  const wasSuspended = gpsSuspended.value
+  gpsSuspended.value = false
+  if (!locationTrackingEnabled || realtimeDisposed) return
+  startGpsClock()
+  startForegroundLocation()
+  if (wasSuspended && navigationState.value === 'active') startNavigationOrientationTracking()
+  if (previewInterrupted) {
+    previewInterrupted = false
+    if (isRoutePreview.value) refreshDirectPreviewLocation()
+  }
+}
+function enableForegroundLocation() {
+  initialGpsFocusSequence = placeFocusSequence
+  locationTrackingEnabled = true
+  syncForegroundLocation()
 }
 function startDayNavigationV3(targetId?: string, directPlaceId: string | null = null, initialMode?: 'walking') {
   if (navigationState.value !== 'idle') return
@@ -3681,15 +3833,12 @@ function startDayNavigationV3(targetId?: string, directPlaceId: string | null = 
     // A direct route always starts from a newly obtained GPS fix, not a stale preview position.
     ++locationRequestId
     locationLoading.value = false
-    userLocation.value = null
-    navigationAccuracy.value = null
     navigationLastRouteOrigin = null
-    clearNavigationPositionMarker()
     closePlacePopup()
     mapAllMenuOpen.value = false
     navigationMessage.value = 'Aktueller Standort wird ermittelt …'
   }
-  if (!startNavigationTracking(direct)) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; return }
+  if (!startNavigationTracking()) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; return }
   navigationState.value = 'active'
   if (direct) suspendDayRouteForDirectNavigation()
   startNavigationOrientationTracking()
@@ -3703,14 +3852,15 @@ function startDayNavigationV3(targetId?: string, directPlaceId: string | null = 
   navigationDetailsOpen.value = false
   mobilePlacesOpen.value = false
   navigationLastRouteAt = 0
-  if (userLocation.value) void updateNavigationRouteV3(true)
+  navigationArrowHeading()
 }
 function pauseDayNavigationV3() {
-  stopNavigationTracking()
+  navigationAwaitingFreshFix = false
   navigationState.value = 'paused'
   navigationInitialZoomPending = false
   stopNavigationOrientationTracking()
   clearNavigationRouteV3()
+  navigationArrowHeading()
 }
 function resumeDayNavigationV3() {
   if (startNavigationTracking()) {
@@ -3719,7 +3869,7 @@ function resumeDayNavigationV3() {
     if (userLocation.value && navigationInitialZoomPending) { showNavigationMapMode('follow'); navigationInitialZoomPending = false }
     startNavigationOrientationTracking()
     navigationLastRouteAt = 0
-    if (userLocation.value) void updateNavigationRouteV3(true)
+    navigationArrowHeading()
   }
 }
 function stopDayNavigationV3() {
@@ -3729,7 +3879,8 @@ function stopDayNavigationV3() {
   navigationPreviewOrigin.value = null
   navigationPreviewCalculatedAt.value = null
   navigationPreviewLoading.value = false
-  stopNavigationTracking()
+  navigationAwaitingFreshFix = false
+  previewInterrupted = false
   navigationState.value = 'idle'
   navigationDirectPlaceId.value = null
   navigationDirectPoi.value = null
@@ -3737,7 +3888,7 @@ function stopDayNavigationV3() {
   resetNavigationOrientation()
   mobilePlacesOpen.value = false
   clearNavigationRouteV3()
-  navigationAccuracy.value = null
+  navigationArrowHeading()
   navigationArrived.value = false
   navigationArrivalSamples = 0
   navigationMessage.value = ''
@@ -3803,8 +3954,6 @@ async function restoreSavedNavigation(resume: boolean) {
     // Never use a location, manoeuvre or transit prediction retained from a previous session.
     ++locationRequestId
     locationLoading.value = false
-    userLocation.value = null
-    navigationAccuracy.value = null
     navigationPreviousPosition = null
     navigationLastRouteOrigin = null
     navigationLastRouteAt = 0
@@ -3820,7 +3969,7 @@ async function restoreSavedNavigation(resume: boolean) {
     mobilePlacesOpen.value = false
     navigationMessage.value = 'Gespeicherte Navigation wiederhergestellt.'
     savedNavigation.value = null
-    if (resume && startNavigationTracking(true)) {
+    if (resume && startNavigationTracking()) {
       navigationState.value = 'active'
       navigationInitialZoomPending = !navigationIsDirect.value
       startNavigationOrientationTracking()
@@ -3868,6 +4017,14 @@ watch([navigationState, navigationTarget, navigationTravelMode, navigationHeadin
 watch(() => auth.user?.id, (id, previous) => {
   if (previous && previous !== id) {
     clearNavigationSession(localStorage, previous)
+    locationTrackingEnabled = false
+    suspendForegroundLocation()
+    userLocation.value = null
+    gpsLastFixAt.value = null
+    navigationAccuracy.value = null
+    clearNavigationPositionMarker()
+    offlineLocationMarker?.remove()
+    offlineLocationMarker = null
     stopDayNavigationV3()
   }
 }, { flush: 'sync' })
@@ -4027,48 +4184,46 @@ function distanceLabel(distance: number) {
   return distance < 1 ? Math.round(distance * 1000) + ' m Luftlinie entfernt' : distance.toFixed(distance < 10 ? 1 : 0).replace('.', ',') + ' km Luftlinie entfernt'
 }
 
-const locationStatus = ref('')
+const locationStatus = computed(() => locationLoading.value ? 'Standort wird ermittelt …' : gpsStatus.value)
 const locationLoading = ref(false)
 let initialLocationPending = true
+let initialGpsFocusSequence = 0
 let locationRequestId = 0
+function centerGpsPosition(position: RoutePoint) {
+  if (offlineVisible.value && offlineMapInstance) {
+    offlineMapInstance.flyTo({ center: [position.lng, position.lat], zoom: Math.max(offlineMapInstance.getZoom(), 14) })
+    initialLocationPending = false
+  } else if (map) {
+    map.panTo(position)
+    map.setZoom(Math.max(map.getZoom() || 0, 14))
+    initialLocationPending = false
+  }
+}
+function centerInitialGps() {
+  if (initialGpsFocusSequence !== placeFocusSequence) { initialLocationPending = false; return }
+  if (userLocation.value && gpsFixFresh(gpsLastFixAt.value, Date.now())) centerGpsPosition(userLocation.value)
+}
 function requestUserLocation(center = false) {
-  if (!navigator.geolocation) { locationStatus.value = 'Standortbestimmung wird von diesem Browser nicht unterstützt.'; return }
+  if (!navigator.geolocation) { gpsError.value = 'Standortbestimmung wird von diesem Browser nicht unterstützt.'; return }
+  startForegroundLocation(Boolean(gpsError.value))
   const id = ++locationRequestId
   const focusSequence = placeFocusSequence
   locationLoading.value = true
-  locationStatus.value = 'Standort wird ermittelt …'
-  navigator.geolocation.getCurrentPosition(
-    ({ coords }) => {
-      if (id !== locationRequestId) return
-      const position = { lat: coords.latitude, lng: coords.longitude }
-      userLocation.value = position
-      locationLoading.value = false
-      locationStatus.value = 'Standort aktiv · Genauigkeit ca. ' + Math.round(coords.accuracy) + ' m'
-      void updateNavigationPositionMarker(position)
-      if (center ? focusSequence === placeFocusSequence : initialLocationPending) {
-        if (navigationState.value === 'idle') {
-          if (offlineVisible.value && offlineMapInstance) {
-            const offlineMap = offlineMapInstance
-            offlineMap.flyTo({ center: [position.lng, position.lat], zoom: Math.max(offlineMap.getZoom(), 14) })
-            initialLocationPending = false
-          } else if (map) {
-            initialLocationPending = false
-            map.panTo(position)
-            map.setZoom(Math.max(map.getZoom() || 0, 14))
-          }
-        }
+  requestFreshLocation(() => id === locationRequestId, position => {
+    locationLoading.value = false
+    if (center && focusSequence === placeFocusSequence) {
+      if (navigationState.value === 'active') showNavigationMapMode('follow')
+      else {
+        if (navigationState.value === 'paused') navigationMapMode.value = 'follow'
+        centerGpsPosition(position)
       }
-    },
-    error => {
-      if (id !== locationRequestId) return
-      locationLoading.value = false
-      initialLocationPending = false
-      locationStatus.value = error.code === 1 ? 'Standortfreigabe wurde abgelehnt.' : error.code === 3 ? 'Standortabfrage hat zu lange gedauert.' : 'Standort ist derzeit nicht verfügbar.'
-    },
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
-  )
+    }
+  }, message => {
+    locationLoading.value = false
+    gpsError.value = message
+    initialLocationPending = false
+  })
 }
-
 
 async function saveParkingAtLocation() {
   const trip = trips.currentTrip
@@ -4245,8 +4400,7 @@ function centerOnCurrentLocation() {
   mapAllMenuOpen.value = false
   mobilePlacesOpen.value = false
   if (isRoutePreview.value) refreshDirectPreviewLocation()
-  else if (navigationState.value === 'idle') requestUserLocation(true)
-  else showNavigationMapMode('follow')
+  else requestUserLocation(true)
 }
 
 const mapAllMenuOpen = ref(false)
@@ -5117,12 +5271,9 @@ async function renderMap() {
   if (nearbyMapActive.value) fitAllPlaces()
   else if (markerCount) map.fitBounds(bounds, 56)
   refreshMarkerAppearances()
-  if (userLocation.value && initialLocationPending) {
-    const position = userLocation.value
-    initialLocationPending = false
-    void updateNavigationPositionMarker(position)
-    map.panTo(position)
-    map.setZoom(Math.max(map.getZoom() || 0, 14))
+  if (userLocation.value) {
+    void updateNavigationPositionMarker(userLocation.value)
+    if (initialLocationPending && navigationState.value === 'idle') centerInitialGps()
   }
 }
 
@@ -5162,7 +5313,8 @@ function fitMapToSelectedDay() {
 
 watch(mapVisiblePlaces, () => { syncMarkerVisibility(); syncOfflinePinVisibility() }, { flush: 'post' })
 watch(nearbyMapActive, () => { void refreshActivityMarkers(); syncOfflinePinVisibility() }, { flush: 'post' })
-watch([nearbyRadius, userLocation], () => { if (nearbyMapActive.value) fitAllPlaces() }, { flush: 'post' })
+// Live GPS changes nearby results, but must not repeatedly move the user's map.
+watch(nearbyRadius, () => { if (nearbyMapActive.value) fitAllPlaces() }, { flush: 'post' })
 watch(navigationState, state => { if (state !== 'idle' && nearbyOverview.value) nearbyMode.value = 'preview' })
 watch(() => trips.currentTrip?.id, () => { nearbyMode.value = 'preview' })
 watch(() => places.value, () => { refreshMarkerAppearances() }, { flush: 'post' })
@@ -5190,6 +5342,9 @@ onMounted(async () => {
   window.addEventListener('offline', handleOfflineConnectivity)
   document.addEventListener('visibilitychange', handleRealtimeResume)
   document.addEventListener('visibilitychange', syncNavigationWakeLock)
+  document.addEventListener('visibilitychange', syncForegroundLocation)
+  window.addEventListener('pagehide', suspendForegroundLocation)
+  window.addEventListener('pageshow', syncForegroundLocation)
   window.addEventListener('pagehide', releaseNavigationWakeLock)
   window.addEventListener('pagehide', persistNavigationSession)
   window.addEventListener('pageshow', syncNavigationWakeLock)
@@ -5199,7 +5354,7 @@ onMounted(async () => {
     if (!navigator.onLine) {
       if (!restoreTripSnapshot()) throw new Error('Keine lokal gespeicherten Reisedaten für diesen Benutzer verfügbar. Bitte die Reise zuerst online öffnen.')
       loadSavedNavigation()
-      if (!savedNavigation.value) requestUserLocation()
+      enableForegroundLocation()
       offlineReady.value = !!(await offlinePackage(trips.currentTrip!.id))
       await nextTick()
       if (offlineReady.value) await showOfflineMap()
@@ -5219,7 +5374,7 @@ onMounted(async () => {
     } catch { /* optional cached connections */ }
     await loadConnections()
     loadSavedNavigation()
-    if (!savedNavigation.value) requestUserLocation()
+    enableForegroundLocation()
     saveTripSnapshot()
     await nextTick()
     await renderMap()
@@ -5255,6 +5410,9 @@ onUnmounted(() => {
   realtimeDisposed = true
   document.removeEventListener('visibilitychange', handleRealtimeResume)
   document.removeEventListener('visibilitychange', syncNavigationWakeLock)
+  document.removeEventListener('visibilitychange', syncForegroundLocation)
+  window.removeEventListener('pagehide', suspendForegroundLocation)
+  window.removeEventListener('pageshow', syncForegroundLocation)
   window.removeEventListener('pagehide', releaseNavigationWakeLock)
   window.removeEventListener('pagehide', persistNavigationSession)
   window.removeEventListener('pageshow', syncNavigationWakeLock)
@@ -5265,7 +5423,8 @@ onUnmounted(() => {
   if (offlineRefreshTimer) clearTimeout(offlineRefreshTimer)
   plannedRouteCache.clear()
   if (routeRefreshTimer) clearTimeout(routeRefreshTimer)
-  stopNavigationTracking()
+  locationTrackingEnabled = false
+  suspendForegroundLocation()
   clearNavigationPositionMarker()
   hideWalkingRoute()
   if (openingClockTimer) clearInterval(openingClockTimer)
@@ -5756,7 +5915,7 @@ onUnmounted(() => {
             aria-label="Tagesnavigation"
           >
             <strong>🧭 {{ navigationIsDirect ? 'Direktnavigation' : 'Tagesnavigation' }}</strong>
-            <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span><span v-if="navigationScreenAwake"> · Bildschirm bleibt aktiv</span></p>
+            <p><strong>{{ navigationState === 'paused' ? 'Navigation pausiert · ' : '' }}{{ gpsStatus }}</strong><span v-if="navigationScreenAwake"> · Bildschirm bleibt aktiv</span></p>
             <p v-if="navigationTarget">
               Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ navigationStops.length }})
             </p><p v-if="navigationDistance !== null && navigationDuration !== null">
@@ -6940,11 +7099,11 @@ onUnmounted(() => {
             </button>
           </div>
           <div v-if="isRoutePreview" class="direct-preview-actions">
-            <button type="button" class="direct-preview-refresh" :disabled="navigationPreviewLoading || navigationRouting || !offlineNetworkOnline" @click="refreshDirectPreviewLocation">↻ Standort aktualisieren</button>
+            <button type="button" class="direct-preview-refresh" :disabled="navigationPreviewLoading || navigationRouting || !offlineNetworkOnline" @click="refreshDirectPreviewLocation">↻ Route aktualisieren</button>
             <button type="button" class="direct-preview-start" :disabled="navigationPreviewLoading || navigationRouting || navigationDistance === null || !offlineNetworkOnline || offlineVisible" @click="launchPreviewNavigation">Navigation starten</button>
           </div>
           <div v-else class="navigation-map-overlay__footer">
-            <span class="navigation-map-overlay__gps">GPS {{ navigationAccuracy === null ? '…' : '±' + navigationAccuracy + ' m' }}</span>
+            <span class="navigation-map-overlay__gps" aria-label="GPS-Status">{{ gpsStatus }}</span>
             <button
               type="button"
               @click="toggleNavigationHeading"
@@ -6993,6 +7152,9 @@ onUnmounted(() => {
             </button>
           </div>
         </section>
+        <div v-if="navigationState === 'idle' || isRoutePreview" class="map-gps-status" :class="{ 'map-gps-status--delayed': gpsDelayed }" role="group" aria-label="GPS-Status">
+          <span class="map-gps-status__dot" aria-hidden="true"></span><span>{{ gpsStatus }}</span>
+        </div>
         <button
           type="button"
           class="map-location-fab"
@@ -8100,4 +8262,12 @@ button.more-menu-row{cursor:pointer}button.more-menu-row:hover{background:#f0f6f
 
 <style scoped>
 :global(.v3-activity-pin--completed){background:#64748b;opacity:.72}.activity-completion-toggle{min-width:36px;color:#2f625d}.activity-completion-toggle--active{background:#e8f2ef}.activity-completed-label{color:#2f625d;font-weight:600}.day-plan-stop--completed .day-plan-stop__place{opacity:.68}.activity-completion-error{color:#a22626;font-size:.86rem}.activity-completion-note{font-size:.82rem}.activity-completion-popup{width:100%;margin:8px 0}.activity-navigation-complete{width:100%;border:1px solid #b8cdc6;border-radius:9px;padding:8px;color:#245b53;background:#edf7f4;cursor:pointer}.activity-navigation-complete:disabled,.activity-completion-toggle:disabled,.activity-completion-popup:disabled{opacity:.5;cursor:not-allowed}
+</style>
+
+<style scoped>
+.map-gps-status { position:absolute; z-index:9; left:14px; bottom:155px; display:flex; align-items:center; gap:6px; max-width:calc(100% - 88px); box-sizing:border-box; padding:7px 10px; border:1px solid #d5e0dc; border-radius:12px; box-shadow:0 2px 9px #0002; background:rgba(255,255,255,.96); color:#244e46; font-size:.72rem; line-height:1.25; pointer-events:none; }
+.map-gps-status__dot { height:8px; width:8px; flex:0 0 8px; border-radius:50%; background:#23965d; }
+.map-gps-status--delayed { color:#745313; }
+.map-gps-status--delayed .map-gps-status__dot { background:#bc8622; }
+@media (min-width:768px) { .map-gps-status { bottom:24px; } }
 </style>

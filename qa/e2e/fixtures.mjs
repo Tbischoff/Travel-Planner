@@ -78,7 +78,9 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
       }
     }
     class AdvancedMarkerElement {
-      constructor(options) { this.content = options.content; this.position = options.position; this.title = options.title; this.map = options.map }
+      constructor(options) { this.content = options.content; this.title = options.title; this.position = options.position; this.map = options.map }
+      set position(value) { this.coords = value; if (this.title === 'Aktueller Standort') window.__qaPositionMarker = value }
+      get position() { return this.coords }
       set map(value) {
         this.owner = value
         if (!this.content) return
@@ -178,6 +180,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
           if (!durations) return { routes: [] }
           const minutes = durations[request.travelMode]
           if (!Number.isFinite(minutes)) return { routes: [] }
+          window.__qaRouteRequests = (window.__qaRouteRequests || 0) + 1
           window.__qaLastRouteMode = request.travelMode
           const path = window.__qaUseBentRoute ? [request.origin, { lat: () => 51.495, lng: () => -0.145 }, request.destination] : [request.origin, request.destination]
           return { routes: [{
