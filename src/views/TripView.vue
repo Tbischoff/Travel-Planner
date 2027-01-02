@@ -2900,7 +2900,7 @@ function resetPlaceTimeDrafts() {
 }
 
 const userLocation = ref<{ lat: number; lng: number } | null>(null)
-const navigationState = ref<'idle' | 'active' | 'paused'>('idle')
+const navigationState = ref<'idle' | 'preview' | 'active' | 'paused'>('idle')
 const navigationScreenAwake = ref(false)
 const navigationWakeLock = new NavigationWakeLock(
   navigator.wakeLock ? () => navigator.wakeLock.request('screen') : undefined,
@@ -2919,6 +2919,20 @@ const navigationDirectPoi = ref<{ id: string; name: string; position: RoutePoint
 const navigationIsDirect = computed(() => Boolean(navigationDirectPlaceId.value || navigationDirectPoi.value))
 const directNavigationActive = computed(() => navigationState.value !== 'idle' && navigationIsDirect.value)
 const directNavigationAvailable = computed(() => navigationState.value === 'idle' && offlineNetworkOnline.value && !offlineVisible.value && Boolean(navigator.geolocation))
+const navigationPreviewOrigin = ref<RoutePoint | null>(null)
+const navigationPreviewLoading = ref(false)
+const navigationPreviewCalculatedAt = ref<number | null>(null)
+let navigationPreviewRevision = 0
+const isRoutePreview = computed(() => navigationState.value === 'preview')
+watch(offlineNetworkOnline, online => {
+  if (online || !isRoutePreview.value) return
+  navigationPreviewRevision++
+  navigationPreviewLoading.value = false
+  navigationPreviewOrigin.value = null
+  navigationPreviewCalculatedAt.value = null
+  clearNavigationRouteV3()
+  navigationMessage.value = 'Offline: Zum Berechnen einer neuen Route bitte wieder verbinden und den Standort aktualisieren.'
+})
 function suspendDayRouteForDirectNavigation() {
   routeRequestId++
   routeBusy.value = false
@@ -2986,7 +3000,7 @@ function setNavigationTravelMode(mode: 'walking' | 'transit' | 'auto' | 'driving
   navigationTravelMode.value = mode
   if (navigationIsDirect.value) clearNavigationRouteV3()
   navigationLastRouteAt = 0
-  if (navigationState.value === 'active') void updateNavigationRouteV3(true)
+  if (navigationState.value === 'active' || isRoutePreview.value) void updateNavigationRouteV3(true)
 }
 const navigationHeadingUp = ref(true)
 const navigationGpsHeading = ref<number | null>(null)
@@ -2999,7 +3013,7 @@ const navigationRemainingDuration = ref<number | null>(null)
 const navigationCurrentInstruction = computed(() => navigationInstructions.value[navigationInstructionIndex.value])
 const navigationArrivalForecast = computed(() => {
   if (navigationRemainingDuration.value === null || navigationState.value === 'idle') return null
-  return new Date(Date.now() + navigationRemainingDuration.value)
+  return new Date((isRoutePreview.value ? navigationPreviewCalculatedAt.value ?? Date.now() : Date.now()) + navigationRemainingDuration.value)
 })
 const navigationScheduleStatus = computed(() => {
   const planned = plannedTransitTime(navigationTarget.value?.start_time)
@@ -3140,7 +3154,7 @@ let navigationPositionArrow: HTMLElement | null = null
 let navigationPositionElement: HTMLElement | null = null
 function navigationArrowHeading() {
   if (!navigationPositionArrow) return
-  const idle = navigationState.value === 'idle'
+  const idle = navigationState.value === 'idle' || isRoutePreview.value
   if (navigationPositionElement) {
     navigationPositionElement.style.width = idle ? '20px' : '42px'
     navigationPositionElement.style.height = idle ? '20px' : '42px'
@@ -3295,7 +3309,10 @@ function clearNavigationRouteV3() {
   navigationRouting.value = false
 }
 async function updateNavigationRouteV3(force = false) {
-  if (navigationState.value !== 'active' || !userLocation.value || !navigationTarget.value) return
+  const requestState = navigationState.value
+  const preview = requestState === 'preview'
+  const source = preview ? navigationPreviewOrigin.value : userLocation.value
+  if ((!preview && requestState !== 'active') || !source || !navigationTarget.value) return
   if (!navigator.onLine) {
     if (navigationIsDirect.value) {
       if (!navigationOffline.value || force) clearNavigationRouteV3()
@@ -3333,12 +3350,12 @@ async function updateNavigationRouteV3(force = false) {
       if (offlineMapInstance) renderOfflineRoute(offlineMapInstance)
     }
     navigationMessage.value = navigationPath.length < 2 ? 'Offline: Keine passende gespeicherte Strecke. GPS-Zielerkennung bleibt aktiv.' : 'Offline: Gespeicherte Planroute · keine Live-Verbindung oder Neuberechnung.'
-    updateNavigationProgress(userLocation.value, navigationAccuracy.value ?? 75)
+    updateNavigationProgress(source, navigationAccuracy.value ?? 75)
     return
   }
   if (navigationOffline.value) { clearNavigationRouteV3(); force = true }
   if (!map) return
-  const origin = { ...userLocation.value }
+  const origin = { ...source }
   const destination = stopCoordinates(navigationTarget.value)
   if (!destination) { navigationMessage.value = 'Für diesen Stopp fehlen die Kartenkoordinaten.'; return }
   if (!force && (navigationRouting.value || navigationPath.length >= 2)) return
@@ -3369,7 +3386,7 @@ async function updateNavigationRouteV3(force = false) {
       chosenTransit = Boolean(publicTransport && (!walk || (publicTransport.durationMillis ?? Infinity) + 300000 < (walk.durationMillis ?? Infinity)))
       route = chosenTransit ? publicTransport : walk || publicTransport
     } else route = await fetchMode(navigationTravelMode.value === 'driving' ? 'DRIVING' : navigationTravelMode.value === 'transit' ? 'TRANSIT' : 'WALKING')
-    if (requestId !== navigationRouteRequest || navigationState.value !== 'active' || !map) return
+    if (requestId !== navigationRouteRequest || navigationState.value !== requestState || !map) return
     if (!route) throw new Error('Keine Verbindung zum nächsten Stopp für diese Verkehrsart gefunden.')
     navigationLines.forEach(line => line.setMap(null))
     navigationLines = route.createPolylines({ polylineOptions: { strokeColor: '#e07b26', strokeWeight: 7, strokeOpacity: 0.95, zIndex: 30 } })
@@ -3442,10 +3459,11 @@ async function updateNavigationRouteV3(force = false) {
     navigationInstructions.value = instructionList
     navigationRemainingDistance.value = navigationOriginalDistance
     navigationRemainingDuration.value = navigationOriginalDuration
-    updateNavigationTransitRemainingTime()
-    navigationManeuverDistance.value = instructionList[0]?.endMeters ?? null
-    if (userLocation.value) updateNavigationProgress(userLocation.value, navigationAccuracy.value ?? 30)
-    navigationDynamicZoom()
+    if (preview) navigationPreviewCalculatedAt.value = Date.now()
+    else updateNavigationTransitRemainingTime()
+    navigationManeuverDistance.value = preview ? null : instructionList[0]?.endMeters ?? null
+    if (!preview && userLocation.value) updateNavigationProgress(userLocation.value, navigationAccuracy.value ?? 30)
+    if (!preview) navigationDynamicZoom()
     const transitSteps: { line: string; direction: string; from: string; to: string; time: string }[] = []
     for (const leg of route.legs || []) for (const step of leg.steps || []) {
       const details = step.transitDetails
@@ -3482,16 +3500,98 @@ const navigationStops = computed<DayStop[]>(() => {
   return place && validCoordinates(place.latitude,place.longitude) ? [directPlaceNavigationStop(place)] : []
 })
 const navigationTarget = computed(() => navigationStops.value[navigationTargetIndex.value] || null)
-function startDirectPlaceNavigation(place: TripPlace, initialMode?: 'walking') {
+function startDirectPlaceNavigation(place: TripPlace) {
   if (!directNavigationAvailable.value || !validCoordinates(place.latitude,place.longitude)) return
-  startDayNavigationV3('place:' + place.id, place.id, initialMode)
+  navigationDirectPlaceId.value = place.id
+  beginDirectRoutePreview()
 }
-function startHotelNavigation(hotel: TripPlace) { startDirectPlaceNavigation(hotel) }
-function startParkingNavigation(parking: TripPlace) { startDirectPlaceNavigation(parking, 'walking') }
+// Existing shortcuts explicitly start navigation, not a route preview.
+function startHotelNavigation(hotel: TripPlace) {
+  if (directNavigationAvailable.value && validCoordinates(hotel.latitude,hotel.longitude)) startDayNavigationV3('place:' + hotel.id, hotel.id)
+}
+function startParkingNavigation(parking: TripPlace) {
+  if (directNavigationAvailable.value && validCoordinates(parking.latitude,parking.longitude)) startDayNavigationV3('place:' + parking.id, parking.id, 'walking')
+}
 function startDirectPoiNavigation(poi: { id: string; name: string; position: RoutePoint }) {
   if (!directNavigationAvailable.value || !validCoordinates(poi.position.lat,poi.position.lng)) return
   navigationDirectPoi.value = poi
-  startDayNavigationV3('poi:' + poi.id)
+  beginDirectRoutePreview()
+}
+function beginDirectRoutePreview() {
+  navigationTargetIndex.value = 0
+  if (!navigationTarget.value) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; return }
+  // The preview is read-only and intentionally does not create a navigation session or GPS watch.
+  closePlacePopup()
+  mapAllMenuOpen.value = false
+  mobilePlacesOpen.value = false
+  navigationArrived.value = false
+  navigationArrivalSamples = 0
+  navigationTravelMode.value = routeMode.value
+  navigationMapMode.value = 'overview'
+  navigationInitialZoomPending = false
+  navigationDetailsOpen.value = true
+  navigationState.value = 'preview'
+  suspendDayRouteForDirectNavigation()
+  refreshDirectPreviewLocation()
+}
+function refreshDirectPreviewLocation() {
+  if (!isRoutePreview.value) return
+  const revision = ++navigationPreviewRevision
+  const tripId = trips.currentTrip?.id
+  // Invalidate pending one-shot fixes and routes, including ordinary nearby-position requests.
+  ++locationRequestId
+  locationLoading.value = false
+  navigationPreviewOrigin.value = null
+  navigationPreviewCalculatedAt.value = null
+  navigationPreviewLoading.value = false
+  navigationAccuracy.value = null
+  clearNavigationRouteV3()
+  if (!navigator.onLine || offlineVisible.value) { navigationMessage.value = 'Eine neue Route benötigt Internet.'; return }
+  if (!navigator.geolocation) { navigationMessage.value = 'Standortbestimmung wird nicht unterstützt.'; return }
+  navigationPreviewLoading.value = true
+  navigationMessage.value = 'Aktueller Standort wird ermittelt …'
+  const current = () => revision === navigationPreviewRevision && isRoutePreview.value && tripId === trips.currentTrip?.id && !realtimeDisposed
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    if (!current()) return
+    navigationPreviewLoading.value = false
+    const position = { lat: coords.latitude, lng: coords.longitude }
+    navigationPreviewOrigin.value = position
+    userLocation.value = position
+    navigationAccuracy.value = Math.round(coords.accuracy)
+    void updateNavigationPositionMarker(position)
+    navigationMessage.value = ''
+    navigationMapMode.value = 'overview'
+    void updateNavigationRouteV3(true)
+  }, error => {
+    if (!current()) return
+    navigationPreviewLoading.value = false
+    navigationMessage.value = 'Standort konnte nicht ermittelt werden: ' + error.message
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 })
+}
+function launchPreviewNavigation() {
+  if (!isRoutePreview.value || navigationPreviewLoading.value || navigationRouting.value || !navigator.onLine ||
+      offlineVisible.value || navigationDistance.value === null || !navigationTarget.value) return
+  // A new fix is required for live navigation; do not track the preview origin.
+  navigationPreviewRevision++
+  navigationPreviewOrigin.value = null
+  navigationPreviewCalculatedAt.value = null
+  ++locationRequestId
+  locationLoading.value = false
+  userLocation.value = null
+  navigationAccuracy.value = null
+  navigationLastRouteOrigin = null
+  navigationLastRouteAt = 0
+  navigationPreviousPosition = null
+  clearNavigationRouteV3()
+  if (!startNavigationTracking(true)) return
+  discardSavedNavigation()
+  navigationState.value = 'active'
+  navigationMapMode.value = 'follow'
+  navigationInitialZoomPending = true
+  navigationHeadingUp.value = true
+  navigationDetailsOpen.value = false
+  navigationMessage.value = 'Aktueller Standort wird für die Navigation ermittelt …'
+  startNavigationOrientationTracking()
 }
 function stopNavigationTracking() {
   if (navigationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(navigationWatchId)
@@ -3586,7 +3686,11 @@ function resumeDayNavigationV3() {
 }
 function stopDayNavigationV3() {
   const wasDirect = navigationIsDirect.value
-  discardSavedNavigation()
+  if (!isRoutePreview.value) discardSavedNavigation()
+  navigationPreviewRevision++
+  navigationPreviewOrigin.value = null
+  navigationPreviewCalculatedAt.value = null
+  navigationPreviewLoading.value = false
   stopNavigationTracking()
   navigationState.value = 'idle'
   navigationDirectPlaceId.value = null
@@ -3621,7 +3725,7 @@ function discardSavedNavigation() {
 }
 function persistNavigationSession() {
   const userId = auth.user?.id, tripId = trips.currentTrip?.id, target = navigationTarget.value
-  if (!userId || !tripId || !target || navigationDirectPoi.value || restoringNavigation.value || navigationState.value === 'idle') return
+  if (!userId || !tripId || !target || navigationDirectPoi.value || restoringNavigation.value || (navigationState.value !== 'active' && navigationState.value !== 'paused')) return
   const saved = writeNavigationSession(localStorage, userId, {
     version: 1, tripId, day: navigationIsDirect.value && !todayIsTripDay.value ? firstTripDay() : selectedDay.value, targetId: target.id,
     ...(navigationDirectPlaceId.value ? { directPlaceId: navigationDirectPlaceId.value } : {}),
@@ -3647,7 +3751,7 @@ function loadSavedNavigation() {
 }
 async function restoreSavedNavigation(resume: boolean) {
   const saved = savedNavigation.value
-  if (!saved || restoringNavigation.value || saved.tripId !== trips.currentTrip?.id) return
+  if (!saved || restoringNavigation.value || navigationState.value !== 'idle' || saved.tripId !== trips.currentTrip?.id) return
   restoringNavigation.value = true
   try {
     if (!tripDays.value.some(day => day.day_date === saved.day)) { discardSavedNavigation(); return }
@@ -4102,7 +4206,8 @@ function centerOnCurrentLocation() {
   closePlacePopup()
   mapAllMenuOpen.value = false
   mobilePlacesOpen.value = false
-  if (navigationState.value === 'idle') requestUserLocation(true)
+  if (isRoutePreview.value) refreshDirectPreviewLocation()
+  else if (navigationState.value === 'idle') requestUserLocation(true)
   else showNavigationMapMode('follow')
 }
 
@@ -5174,7 +5279,7 @@ onUnmounted(() => {
       {{ error }}
     </p>
     <section
-      v-if="savedNavigation"
+      v-if="savedNavigation && navigationState === 'idle'"
       class="today-navigation-v3 saved-navigation-banner"
       aria-label="Gespeicherte Navigation"
     >
@@ -5583,7 +5688,7 @@ onUnmounted(() => {
               :disabled="directNavigationActive || routeBusy || (!routeVisible && !remainingDayStops.length)"
               @click="toggleWalkingRoute"
             >
-              {{ directNavigationActive ? 'Tagesroute ausgeblendet · Direktnavigation' : routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}
+              {{ directNavigationActive ? 'Tagesroute ausgeblendet · Einzelroute' : routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}
             </button>
             <small class="muted">Verkehrsmittel: {{ routeMode === 'auto' ? '✨ Kombi' : routeMode === 'walking' ? '🚶 Fuß' : '🚇 ÖPNV' }} · Auswahl aus Plan</small>
             <p
@@ -5608,7 +5713,7 @@ onUnmounted(() => {
             </p>
           </div>
           <section
-            v-if="activeTab === 'today' && todayIsTripDay && navigationState !== 'idle'"
+            v-if="activeTab === 'today' && todayIsTripDay && (navigationState === 'active' || navigationState === 'paused')"
             class="today-navigation-v3"
             aria-label="Tagesnavigation"
           >
@@ -6060,7 +6165,7 @@ onUnmounted(() => {
               :disabled="directNavigationActive || routeBusy || anchorSaving"
               @click="toggleWalkingRoute"
             >
-              {{ directNavigationActive ? 'Tagesroute ausgeblendet · Direktnavigation' : routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Route ausblenden' : routeMode === 'auto' ? 'Automatische Route anzeigen' : routeMode === 'transit' ? 'ÖPNV-Route anzeigen' : 'Fußroute anzeigen' }}
+              {{ directNavigationActive ? 'Tagesroute ausgeblendet · Einzelroute' : routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Route ausblenden' : routeMode === 'auto' ? 'Automatische Route anzeigen' : routeMode === 'transit' ? 'ÖPNV-Route anzeigen' : 'Fußroute anzeigen' }}
             </button><p
               v-if="offlineVisible && offlineRouteNotice"
               class="muted"
@@ -6594,11 +6699,12 @@ onUnmounted(() => {
         <section
           v-if="navigationState !== 'idle'"
           class="navigation-map-overlay navigation-map-overlay--v2"
-          aria-label="Aktive Navigation"
+          :class="{ 'navigation-map-overlay--preview': isRoutePreview }"
+          :aria-label="isRoutePreview ? 'Routenvorschau' : 'Aktive Navigation'"
           role="region"
         >
           <div class="navigation-map-overlay__topline">
-            <div><small>{{ navigationIsDirect ? 'Direktnavigation' : 'Navigation' }} · Stopp {{ navigationTargetIndex + 1 }}/{{ navigationStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
+            <div><small>{{ isRoutePreview ? 'Route vom aktuellen Standort' : (navigationIsDirect ? 'Direktnavigation' : 'Navigation') + ' · Stopp ' + (navigationTargetIndex + 1) + '/' + navigationStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
             <div class="navigation-map-overlay__topbuttons">
               <button
                 v-if="navigationState === 'active'"
@@ -6610,7 +6716,7 @@ onUnmounted(() => {
                 ⏸
               </button>
               <button
-                v-else
+                v-else-if="navigationState === 'paused'"
                 type="button"
                 aria-label="Navigation fortsetzen"
                 title="Fortsetzen"
@@ -6640,8 +6746,8 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
-                aria-label="Navigation beenden"
-                title="Beenden"
+                :aria-label="isRoutePreview ? 'Route schließen' : 'Navigation beenden'"
+                :title="isRoutePreview ? 'Route schließen' : 'Beenden'"
                 @click="stopDayNavigationV3"
               >
                 ✕
@@ -6660,7 +6766,7 @@ onUnmounted(() => {
               class="navigation-map-overlay__maneuver"
               aria-hidden="true"
             >↱</span>
-            <div><strong>{{ navigationRouteUsesTransit && navigationCurrentTransitStep ? (navigationTransitPhase + ': ' + navigationTransitInstruction) : (navigationCurrentInstruction?.text || (navigationRouting ? 'Route wird berechnet …' : 'Dem Routenverlauf folgen')) }}</strong><small v-if="navigationDistance !== null && navigationRemainingDuration !== null">{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} · {{ legDuration(navigationRemainingDuration) }} · Ankunft ca. {{ navigationArrivalForecast?.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</small></div>
+            <div><strong>{{ isRoutePreview ? (navigationPreviewLoading ? 'Standort wird ermittelt …' : navigationRouting ? 'Route wird berechnet …' : navigationDistance !== null ? 'Aktueller Standort → Ziel' : 'Route noch nicht verfügbar') : navigationRouteUsesTransit && navigationCurrentTransitStep ? (navigationTransitPhase + ': ' + navigationTransitInstruction) : (navigationCurrentInstruction?.text || (navigationRouting ? 'Route wird berechnet …' : 'Dem Routenverlauf folgen')) }}</strong><small v-if="navigationDistance !== null && navigationRemainingDuration !== null">{{ legDistance(navigationRemainingDistance ?? navigationDistance) }} · {{ legDuration(navigationRemainingDuration) }} · Ankunft ca. {{ navigationArrivalForecast?.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }} Uhr</small></div>
           </div>
           <div
             v-if="navigationScheduleStatus"
@@ -6728,9 +6834,9 @@ onUnmounted(() => {
                 v-for="(step, index) in navigationTransitItinerary"
                 :key="index"
               >
-                <strong>{{ step.type === 'transit' ? '🚉' : '🚶' }} {{ step.label }} {{ index === navigationCurrentTransitIndex ? '· Aktuell' : index < navigationCurrentTransitIndex ? '· Erledigt' : '' }}</strong>
+                <strong>{{ step.type === 'transit' ? '🚉' : '🚶' }} {{ step.label }} {{ isRoutePreview ? '' : index === navigationCurrentTransitIndex ? '· Aktuell' : index < navigationCurrentTransitIndex ? '· Erledigt' : '' }}</strong>
                 <span>{{ step.description }}</span><small v-if="step.type === 'walk' && step.nextTransitStop">Nächster Einstieg: {{ step.nextTransitStop }}</small><small v-if="step.time">{{ step.time }}</small><TransitLiveHint
-                  v-if="step.liveConnection && index >= navigationCurrentTransitIndex"
+                  v-if="!isRoutePreview && step.liveConnection && index >= navigationCurrentTransitIndex"
                   :connection="step.liveConnection"
                   :country="destinationCountry"
                   :trip-preview="todayPreview"
@@ -6751,7 +6857,7 @@ onUnmounted(() => {
             </div>
             <ol v-else-if="navigationInstructions.length">
               <li v-for="(step, index) in navigationInstructions" :key="index"
-                :class="{ 'navigation-direction-current': index === navigationInstructionIndex }">
+                :class="{ 'navigation-direction-current': !isRoutePreview && index === navigationInstructionIndex }">
                 {{ step.text }} <small v-if="step.distance">· {{ legDistance(step.distance) }}</small>
               </li>
             </ol>
@@ -6792,7 +6898,11 @@ onUnmounted(() => {
               🚗 Auto
             </button>
           </div>
-          <div class="navigation-map-overlay__footer">
+          <div v-if="isRoutePreview" class="direct-preview-actions">
+            <button type="button" class="direct-preview-refresh" :disabled="navigationPreviewLoading || navigationRouting || !offlineNetworkOnline" @click="refreshDirectPreviewLocation">↻ Standort aktualisieren</button>
+            <button type="button" class="direct-preview-start" :disabled="navigationPreviewLoading || navigationRouting || navigationDistance === null || !offlineNetworkOnline || offlineVisible" @click="launchPreviewNavigation">Navigation starten</button>
+          </div>
+          <div v-else class="navigation-map-overlay__footer">
             <span class="navigation-map-overlay__gps">GPS {{ navigationAccuracy === null ? '…' : '±' + navigationAccuracy + ' m' }}</span>
             <button
               type="button"
@@ -7621,6 +7731,12 @@ onUnmounted(() => {
 .direct-route-button:disabled { opacity:.5; cursor:not-allowed; }
 .direct-directions-button { width:100%; border:1px solid #b8cdc6; border-radius:8px; background:#fff; color:#245b53; padding:7px; margin-top:6px; font:inherit; font-size:.84rem; cursor:pointer; }
 .navigation-direction-current { font-weight:700; color:#245b53; }
+.navigation-map-overlay--preview { max-height:calc(100% - 84px); overflow:auto; }
+.navigation-map-overlay--preview .navigation-map-overlay__details { max-height:min(140px,18dvh); }
+.direct-preview-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.direct-preview-actions button { flex:1; min-height:40px; padding:8px 10px; border-radius:8px; border:1px solid #b8cdc6; background:#fff; color:#245b53; font:inherit; font-weight:600; cursor:pointer; }
+.direct-preview-actions .direct-preview-start { background:#2f625d; color:#fff; border-color:#2f625d; }
+.direct-preview-actions button:disabled { opacity:.5; cursor:not-allowed; }
 .navigation-map-overlay__actions { margin-top:8px; }
 </style>
 

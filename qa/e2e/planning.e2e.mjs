@@ -1562,12 +1562,22 @@ test('M17: legacy schema leaves activity available but disables completion', asy
   await expect(page.locator('.activity-completion-note')).toContainText('Datenbankerweiterung erforderlich')
 })
 
-test('M18: direct route from selected place hides and restores day route, offers directions and travel modes', async ({page,context}) => {
+async function installDirectRouteScenario(page) {
+  await page.addInitScript(() => {
+    window.__qaRouteDurations = { WALKING: 12, TRANSIT: 15, DRIVING: 5 }
+    window.__qaDirections = true
+    window.__qaWatchCount = 0
+    const watch = navigator.geolocation.watchPosition.bind(navigator.geolocation)
+    navigator.geolocation.watchPosition = (...args) => { window.__qaWatchCount++; return watch(...args) }
+  })
+}
+test('M18: route preview hides and restores day route, offers directions without GPS tracking', async ({page,context}) => {
   await context.grantPermissions(['geolocation'])
   const gps = { latitude: 51.49, longitude: -0.13, accuracy: 10 }
   await context.setGeolocation(gps)
-  await page.addInitScript(() => { window.__qaRouteDurations = { WALKING: 12, TRANSIT: 15, DRIVING: 5 }; window.__qaDirections = true })
+  await installDirectRouteScenario(page)
   Object.assign(fixture.relations.find(row => row.place_id === 'cafe'), { trip_day_id: 'day-one', planned_order: 2 })
+  Object.assign(fixture.places.find(row => row.id === 'cafe'), { latitude: 51.51, longitude: -0.13 })
   await workspace(page)
   await tab(page, 'Heute')
   await page.getByRole('button', { name: 'Tagesroute anzeigen', exact: true }).click()
@@ -1577,39 +1587,54 @@ test('M18: direct route from selected place hides and restores day route, offers
   const popup = page.locator('.place-popup')
   await expect(popup).toContainText('QA Café')
   await popup.getByRole('button', { name: /Route hierhin/ }).click()
-  const overlay = page.getByRole('region', { name: 'Aktive Navigation' })
-  await expect(overlay).toContainText('Direktnavigation')
-  await expect(overlay).toContainText('QA Café')
+  const preview = page.getByRole('region', { name: 'Routenvorschau', exact: true })
+  await expect(preview).toContainText('QA Café')
   await expect(popup).toHaveCount(0)
   await expect.poll(colors).toEqual(['#e07b26'])
   const target = fixture.places.find(row => row.id === 'cafe')
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines[0])).toMatchObject({
     origin: { lat: gps.latitude, lng: gps.longitude }, destination: { lat: target.latitude, lng: target.longitude }, mode: 'WALKING'
   })
-  await overlay.getByRole('button', { name: 'Wegbeschreibung öffnen' }).click()
-  const directions = overlay.getByRole('region', { name: 'Wegbeschreibung', exact: true })
+  const directions = preview.getByRole('region', { name: 'Wegbeschreibung', exact: true })
   await expect(directions).toContainText('QA Geradeaus gehen')
   await expect(directions).toContainText('QA Rechts abbiegen')
-  await overlay.getByRole('button', { name: /Auto/ }).click()
+  await expect(page.getByRole('region', {name:'Aktive Navigation',exact:true})).toHaveCount(0)
+  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  const key = 'travel-planner-v3-navigation:00000000-0000-4000-8000-000000000001'
+  expect(await page.evaluate(key => localStorage.getItem(key),key)).toBeNull()
+  await preview.getByRole('button', { name: /Auto/ }).click()
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines[0]?.mode)).toBe('DRIVING')
   await expect.poll(colors).toEqual(['#e07b26'])
-  await overlay.getByRole('button', { name: 'Navigation beenden', exact: true }).click()
-  await expect(overlay).toHaveCount(0)
+  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  await preview.getByRole('button', { name: 'Route schließen', exact: true }).click()
+  await expect(preview).toHaveCount(0)
   await expect.poll(colors).toEqual(['#2f625d'])
   expect(fixture.relations.find(row => row.place_id === 'cafe')).toMatchObject({ trip_day_id: 'day-one', planned_order: 2, visited: false })
 })
 
-test('M19: navigate to an unplanned or already visited saved place without changing itinerary, restore direct target', async ({page,context}) => {
+test('M19: explicit launch tracks fresh GPS and restores saved direct navigation, not preview', async ({page,context}) => {
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: 51.49, longitude: -0.13, accuracy: 10 })
-  await page.addInitScript(() => { window.__qaRouteDurations = { WALKING: 12, TRANSIT: 15, DRIVING: 5 }; window.__qaDirections = true })
+  await installDirectRouteScenario(page)
   Object.assign(fixture.relations.find(row => row.place_id === 'cafe'), { visited: true })
   await workspace(page)
   const popup = await openPlace(page, 'QA Café')
   await popup.getByRole('button', { name: /Route hierhin/ }).click()
-  const overlay = page.getByRole('region', { name: 'Aktive Navigation' })
-  await expect(overlay).toContainText('QA Café')
+  const preview = page.getByRole('region', { name: 'Routenvorschau', exact: true })
+  await expect(preview).toContainText('QA Café')
+  const launch = preview.getByRole('button', { name: 'Navigation starten', exact: true })
+  await expect(launch).toBeEnabled()
   const key = 'travel-planner-v3-navigation:00000000-0000-4000-8000-000000000001'
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull()
+  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  const fresh = { latitude: 51.48, longitude: -0.14, accuracy: 10 }
+  await context.setGeolocation(fresh)
+  await launch.click()
+  const overlay = page.getByRole('region', { name: 'Aktive Navigation', exact: true })
+  await expect(overlay).toContainText('QA Café')
+  await expect(preview).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.__qaWatchCount)).toBe(1)
+  await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines?.[0]?.origin)).toEqual({ lat: fresh.latitude, lng: fresh.longitude })
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').directPlaceId, key)).toBe('cafe')
   await page.reload()
   const banner = page.getByLabel('Gespeicherte Navigation', { exact: true })
@@ -1623,21 +1648,22 @@ test('M19: navigate to an unplanned or already visited saved place without chang
   expect(fixture.relations.find(row => row.place_id === 'cafe')).toMatchObject({ trip_day_id: null, visited: true })
 })
 
-test('M20: direct navigation to a Google Maps POI does not add it to the trip', async ({page,context}) => {
+test('M20: preview to a Google Maps POI does not add it to the trip', async ({page,context}) => {
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: 51.49, longitude: -0.13, accuracy: 10 })
-  await page.addInitScript(() => { window.__qaRouteDurations = { WALKING: 12, TRANSIT: 15, DRIVING: 5 }; window.__qaDirections = true })
+  await installDirectRouteScenario(page)
   await workspace(page)
   await page.evaluate(() => window.__qaClickMapPoi('qa-direct-poi'))
   const poi = page.locator('.qa-google-info-window')
   await expect(poi).toContainText('QA Treffpunkt')
   await poi.getByRole('button', { name: 'Route hierhin', exact: true }).click()
-  const overlay = page.getByRole('region', { name: 'Aktive Navigation' })
-  await expect(overlay).toContainText('QA Treffpunkt')
+  const preview = page.getByRole('region', { name: 'Routenvorschau', exact: true })
+  await expect(preview).toContainText('QA Treffpunkt')
   await expect(poi).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines?.[0]?.destination)).toEqual({ lat: 51.501, lng: -0.121 })
-  await overlay.getByRole('button', { name: 'Navigation beenden', exact: true }).click()
-  await expect(overlay).toHaveCount(0)
+  expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
+  await preview.getByRole('button', { name: 'Route schließen', exact: true }).click()
+  await expect(preview).toHaveCount(0)
   expect(fixture.places).toHaveLength(4)
   expect(fixture.relations).toHaveLength(4)
 })
