@@ -181,6 +181,8 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
           const minutes = durations[request.travelMode]
           if (!Number.isFinite(minutes)) return { routes: [] }
           window.__qaRouteRequests = (window.__qaRouteRequests || 0) + 1
+          window.__qaRouteRequestLog ||= []
+          window.__qaRouteRequestLog.push({ origin: request.origin, destination: request.destination })
           window.__qaLastRouteMode = request.travelMode
           const path = window.__qaUseBentRoute ? [request.origin, { lat: () => 51.495, lng: () => -0.145 }, request.destination] : [request.origin, request.destination]
           return { routes: [{

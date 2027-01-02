@@ -2987,7 +2987,7 @@ const gpsStatus = computed(() => describeGps({
   accuracy: navigationAccuracy.value, age: gpsAge.value,
 }))
 const gpsDelayed = computed(() => gpsSuspended.value || Boolean(gpsError.value) || gpsAge.value === null || gpsAge.value > 15)
-const freshLocationOptions: PositionOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+const freshLocationOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
 let navigationInitialZoomPending = false
 let navigationRouteRequest = 0
 let navigationLastRouteAt = 0
@@ -4212,8 +4212,10 @@ function requestUserLocation(center = false) {
   requestFreshLocation(() => id === locationRequestId, position => {
     locationLoading.value = false
     if (center && focusSequence === placeFocusSequence) {
-      if (navigationState.value === 'active') showNavigationMapMode('follow')
-      else {
+      if (navigationState.value === 'active') {
+        showNavigationMapMode('follow')
+        if (offlineVisible.value && offlineMapInstance) centerGpsPosition(position)
+      } else {
         if (navigationState.value === 'paused') navigationMapMode.value = 'follow'
         centerGpsPosition(position)
       }

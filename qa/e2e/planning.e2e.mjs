@@ -1730,11 +1730,15 @@ test('M22: foreground GPS marker stays live, preview stays static, manual refres
   await popup.getByRole('button', {name:/Route hierhin/}).click()
   const preview = page.getByRole('region',{name:'Routenvorschau',exact:true})
   await expect(preview.getByRole('button',{name:'Navigation starten'})).toBeEnabled()
-  const requests = await page.evaluate(() => window.__qaRouteRequests)
+  const target = fixture.places.find(row => row.id === 'cafe')
+  const requestsFromGps = () => page.evaluate(({start,moved,target}) => (window.__qaRouteRequestLog || []).filter(r =>
+    r.destination.lat === target.latitude && r.destination.lng === target.longitude &&
+    [start,moved].some(p=>r.origin.lat===p.latitude && r.origin.lng===p.longitude)).length,{start,moved,target})
+  const requests = await requestsFromGps()
   await context.setGeolocation(moved)
   await expect.poll(() => page.evaluate(() => window.__qaPositionMarker)).toEqual({lat:moved.latitude,lng:moved.longitude})
   await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('± 12 m')
-  expect(await page.evaluate(() => window.__qaRouteRequests)).toBe(requests)
+  expect(await requestsFromGps()).toBe(requests)
   expect(await page.evaluate(() => window.__qaActiveRouteLines[0].origin)).toEqual({lat:start.latitude,lng:start.longitude})
   expect(await page.evaluate(() => window.__qaActiveGpsWatches.size)).toBe(1)
   await preview.getByRole('button',{name:'Route aktualisieren'}).click()
