@@ -60,7 +60,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         const timer = event === 'idle' ? setTimeout(handler, 0) : null
         return { remove() { if (timer !== null) clearTimeout(timer) } }
       }
-      fitBounds() {}
+      fitBounds(bounds, padding) { window.__qaLastMapFit = { points: bounds.points, padding } }
       panTo(center) { this.center = center; window.__qaLastMapPan = center }
       panBy() {}
       setZoom(zoom) { this.zoom = zoom }
@@ -100,7 +100,18 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         map.host.appendChild(this.element)
       }
     }
-    class LatLngBounds { extend() {} }
+    class LatLngBounds {
+      constructor() { this.points = [] }
+      extend(point) { this.points.push({ lat: typeof point.lat === 'function' ? point.lat() : point.lat, lng: typeof point.lng === 'function' ? point.lng() : point.lng }) }
+    }
+    class Polyline {
+      constructor(options) { this.line = { color: options.strokeColor, path: options.path, origin: options.path[0], destination: options.path.at(-1), explicitGeometry: true } }
+      setMap(map) {
+        window.__qaActiveRouteLines ||= []
+        window.__qaActiveRouteLines = window.__qaActiveRouteLines.filter(item => item !== this.line)
+        if (map) window.__qaActiveRouteLines.push(this.line)
+      }
+    }
     class AutocompleteSessionToken {}
     class AutocompleteSuggestion {
       static async fetchAutocompleteSuggestions(request) {
@@ -156,7 +167,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
         return button
       }
     }
-    window.google = { maps: { Geocoder, Map, InfoWindow, LatLngBounds, marker: { AdvancedMarkerElement },
+    window.google = { maps: { Geocoder, Map, InfoWindow, LatLngBounds, Polyline, marker: { AdvancedMarkerElement },
       async importLibrary(name) {
         if (name === 'marker') return { AdvancedMarkerElement }
         if (name === 'places') return { Place, PlaceAutocompleteElement, AutocompleteSessionToken, AutocompleteSuggestion }
@@ -167,8 +178,10 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
           if (!durations) return { routes: [] }
           const minutes = durations[request.travelMode]
           if (!Number.isFinite(minutes)) return { routes: [] }
+          window.__qaLastRouteMode = request.travelMode
+          const path = window.__qaUseBentRoute ? [request.origin, { lat: () => 51.495, lng: () => -0.145 }, request.destination] : [request.origin, request.destination]
           return { routes: [{
-            path: [request.origin, request.destination],
+            path,
             distanceMeters: request.travelMode === 'WALKING' ? 1200 : 1800,
             durationMillis: minutes * 60000,
             legs: window.__qaDirections ? [{ steps: [
@@ -176,6 +189,7 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
               { distanceMeters: 700, navigationInstruction: { instructions: 'QA Rechts abbiegen' } },
             ] }] : [],
             createPolylines(options = {}) {
+              if (window.__qaNoRouteHelper) return []
               const line = { color: options.polylineOptions?.strokeColor, origin: request.origin, destination: request.destination, mode: request.travelMode }
               window.__qaActiveRouteLines ||= []
               return [{ setMap(map) {

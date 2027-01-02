@@ -3,7 +3,7 @@ export interface BoundsInstance {
 }
 export interface MapInstance {
   addListener: (event: string, handler: (event?: { placeId?: string; stop?: () => void }) => void) => { remove: () => void }
-  fitBounds: (bounds: BoundsInstance, padding?: number) => void
+  fitBounds: (bounds: BoundsInstance, padding?: number | { top: number; right: number; bottom: number; left: number }) => void
   panTo: (position: { lat: number; lng: number }) => void
   panBy: (x: number, y: number) => void
   setZoom: (zoom: number) => void
@@ -29,6 +29,7 @@ interface GoogleMapsApi {
   Map: new (element: HTMLElement, options: Record<string, unknown>) => MapInstance
   InfoWindow: new (options?: Record<string, unknown>) => InfoWindowInstance
   LatLngBounds: new () => BoundsInstance
+  Polyline: new (options: Record<string, unknown>) => { setMap: (map: MapInstance | null) => void }
   importLibrary: (name: string) => Promise<unknown>
 }
 

@@ -1593,7 +1593,7 @@ test('M18: route preview hides and restores day route, offers directions without
   await expect.poll(colors).toEqual(['#e07b26'])
   const target = fixture.places.find(row => row.id === 'cafe')
   await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines[0])).toMatchObject({
-    origin: { lat: gps.latitude, lng: gps.longitude }, destination: { lat: target.latitude, lng: target.longitude }, mode: 'WALKING'
+    origin: { lat: gps.latitude, lng: gps.longitude }, destination: { lat: target.latitude, lng: target.longitude }, explicitGeometry: true
   })
   const directions = preview.getByRole('region', { name: 'Wegbeschreibung', exact: true })
   await expect(directions).toContainText('QA Geradeaus gehen')
@@ -1603,7 +1603,7 @@ test('M18: route preview hides and restores day route, offers directions without
   const key = 'travel-planner-v3-navigation:00000000-0000-4000-8000-000000000001'
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBeNull()
   await preview.getByRole('button', { name: /Auto/ }).click()
-  await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines[0]?.mode)).toBe('DRIVING')
+  await expect.poll(() => page.evaluate(() => window.__qaLastRouteMode)).toBe('DRIVING')
   await expect.poll(colors).toEqual(['#e07b26'])
   expect(await page.evaluate(() => window.__qaWatchCount)).toBe(0)
   await preview.getByRole('button', { name: 'Route schließen', exact: true }).click()
@@ -1666,4 +1666,38 @@ test('M20: preview to a Google Maps POI does not add it to the trip', async ({pa
   await expect(preview).toHaveCount(0)
   expect(fixture.places).toHaveLength(4)
   expect(fixture.relations).toHaveLength(4)
+})
+
+test('M21: preview fits actual transit geometry below the overlay, even without SDK-created polylines', async ({page,context}) => {
+  await context.grantPermissions(['geolocation'])
+  const gps = { latitude: 51.49, longitude: -0.13, accuracy: 10 }
+  await context.setGeolocation(gps)
+  await installDirectRouteScenario(page)
+  await page.addInitScript(() => { window.__qaUseBentRoute = true; window.__qaNoRouteHelper = true })
+  await workspace(page)
+  const popup = await openPlace(page, 'QA Café')
+  await popup.getByRole('button', { name: /Route hierhin/ }).click()
+  const preview = page.getByRole('region', { name: 'Routenvorschau', exact: true })
+  await expect(preview.getByRole('button', {name:'Navigation starten'})).toBeEnabled()
+  await preview.getByRole('button', {name:/ÖPNV/}).click()
+  await expect.poll(() => page.evaluate(() => window.__qaLastRouteMode)).toBe('TRANSIT')
+  const target = fixture.places.find(row => row.id === 'cafe')
+  const path = [{lat:gps.latitude,lng:gps.longitude}, {lat:51.495,lng:-0.145}, {lat:target.latitude,lng:target.longitude}]
+  await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines)).toEqual([
+    expect.objectContaining({explicitGeometry:true,color:'#e07b26',path})
+  ])
+  const visibleRouteFit = () => page.evaluate(() => {
+    const host = document.querySelector('.trip-map').getBoundingClientRect()
+    const overlay = document.querySelector('.navigation-map-overlay--preview').getBoundingClientRect()
+    const fit = window.__qaLastMapFit
+    return Boolean(fit?.padding?.top >= overlay.bottom - host.top && fit.padding.top + fit.padding.bottom < host.height && overlay.height <= host.height * .47)
+  })
+  await expect.poll(visibleRouteFit).toBe(true)
+  await expect.poll(() => page.evaluate(() => window.__qaLastMapFit.points)).toEqual(expect.arrayContaining(path))
+  await preview.getByRole('button', {name:'Wegbeschreibung schließen'}).click()
+  await expect.poll(visibleRouteFit).toBe(true)
+  await preview.getByRole('button', {name:'Route zentrieren'}).click()
+  await expect.poll(visibleRouteFit).toBe(true)
+  await preview.getByRole('button', {name:'Route schließen'}).click()
+  await expect.poll(() => page.evaluate(() => window.__qaActiveRouteLines)).toEqual([])
 })

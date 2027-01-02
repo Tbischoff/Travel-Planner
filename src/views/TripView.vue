@@ -2919,6 +2919,7 @@ const navigationDirectPoi = ref<{ id: string; name: string; position: RoutePoint
 const navigationIsDirect = computed(() => Boolean(navigationDirectPlaceId.value || navigationDirectPoi.value))
 const directNavigationActive = computed(() => navigationState.value !== 'idle' && navigationIsDirect.value)
 const directNavigationAvailable = computed(() => navigationState.value === 'idle' && offlineNetworkOnline.value && !offlineVisible.value && Boolean(navigator.geolocation))
+const navigationOverlay = ref<HTMLElement | null>(null)
 const navigationPreviewOrigin = ref<RoutePoint | null>(null)
 const navigationPreviewLoading = ref(false)
 const navigationPreviewCalculatedAt = ref<number | null>(null)
@@ -2998,6 +2999,7 @@ function plannedNavigationMode(): 'walking' | 'transit' | 'auto' | 'driving' {
 function setNavigationTravelMode(mode: 'walking' | 'transit' | 'auto' | 'driving') {
   if (navigationTravelMode.value === mode) return
   navigationTravelMode.value = mode
+  if (isRoutePreview.value) navigationMapMode.value = 'overview'
   if (navigationIsDirect.value) clearNavigationRouteV3()
   navigationLastRouteAt = 0
   if (navigationState.value === 'active' || isRoutePreview.value) void updateNavigationRouteV3(true)
@@ -3248,6 +3250,32 @@ function resetNavigationOrientation() {
   }
 }
 let navigationRouteBounds: { fit: () => void } | null = null
+// The overlay sits on top of the map; fit the entire route into the uncovered viewport.
+function previewMapPadding() {
+  const host = mapHost.value?.getBoundingClientRect()
+  const overlay = navigationOverlay.value?.getBoundingClientRect()
+  const tabs = document.querySelector('.workspace-tabs')?.getBoundingClientRect()
+  if (!host || !overlay) return { top: 65, right: 40, bottom: 65, left: 40 }
+  const top = Math.max(0, overlay.bottom - host.top)
+  const bottom = tabs && tabs.top > host.top && tabs.top < host.bottom ? host.bottom - tabs.top : 0
+  return { top: Math.ceil(top + 24), right: 36, bottom: Math.ceil(bottom + 32), left: 36 }
+}
+watch([isRoutePreview, navigationOverlay, mapHost], ([preview, overlay, host], _old, onCleanup) => {
+  if (!preview || !overlay || !host) return
+  const refit = () => {
+    if (isRoutePreview.value && navigationMapMode.value === 'overview') navigationRouteBounds?.fit()
+  }
+  if (typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(refit)
+  observer.observe(overlay)
+  observer.observe(host)
+  const tabs = document.querySelector('.workspace-tabs')
+  if (tabs) observer.observe(tabs)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+watch(navigationDetailsOpen, () => {
+  if (isRoutePreview.value && navigationMapMode.value === 'overview') navigationRouteBounds?.fit()
+}, { flush: 'post' })
 function showNavigationMapMode(mode: 'follow' | 'overview' | 'free') {
   navigationMapMode.value = mode
   if (!map || mode === 'free') return
@@ -3389,9 +3417,14 @@ async function updateNavigationRouteV3(force = false) {
     if (requestId !== navigationRouteRequest || navigationState.value !== requestState || !map) return
     if (!route) throw new Error('Keine Verbindung zum nächsten Stopp für diese Verkehrsart gefunden.')
     navigationLines.forEach(line => line.setMap(null))
-    navigationLines = route.createPolylines({ polylineOptions: { strokeColor: '#e07b26', strokeWeight: 7, strokeOpacity: 0.95, zIndex: 30 } })
+    const path = (route.path || []).map(point => ({ lat: typeof point.lat === 'function' ? (point.lat as () => number)() : Number(point.lat), lng: typeof point.lng === 'function' ? (point.lng as () => number)() : Number(point.lng) })).filter(point => validCoordinates(point.lat, point.lng))
+    const lineStyle = { strokeColor: '#e07b26', strokeWeight: 7, strokeOpacity: 0.95, zIndex: 30 }
+    // Draw the returned geometry explicitly for previews, including transit routes.
+    // The SDK's createPolylines helper alone may not supply a drawable line.
+    navigationLines = preview && path.length >= 2
+      ? [new (getGoogleMaps().Polyline)({ path, ...lineStyle, clickable: false })]
+      : route.createPolylines({ polylineOptions: lineStyle })
     navigationLines.forEach(line => line.setMap(map))
-    const path = (route.path || []).map(point => ({ lat: typeof point.lat === 'function' ? (point.lat as () => number)() : Number(point.lat), lng: typeof point.lng === 'function' ? (point.lng as () => number)() : Number(point.lng) })).filter(point => Number.isFinite(point.lat) && Number.isFinite(point.lng))
     const distances = [0]
     for (let index = 1; index < path.length; index++) distances.push(distances[index - 1] + distanceBetween(path[index - 1], path[index]))
     const totalPath = distances[distances.length - 1] || 0
@@ -3477,10 +3510,15 @@ async function updateNavigationRouteV3(force = false) {
     const bounds = new (getGoogleMaps().LatLngBounds)()
     bounds.extend(origin)
     bounds.extend(destination)
-    for (const point of route.path || []) bounds.extend(point)
-    navigationRouteBounds = { fit: () => map?.fitBounds(bounds, 65) }
-    if (navigationMapMode.value === 'overview') showNavigationMapMode('overview')
-    navigationMessage.value = ''
+    for (const point of path) bounds.extend(point)
+    navigationRouteBounds = { fit: () => map?.fitBounds(bounds, preview ? previewMapPadding() : 65) }
+    if (preview) {
+      // Wait for distance, directions and the responsive overlay to be laid out.
+      void nextTick(() => {
+        if (requestId === navigationRouteRequest && isRoutePreview.value && navigationMapMode.value === 'overview') showNavigationMapMode('overview')
+      })
+    } else if (navigationMapMode.value === 'overview') showNavigationMapMode('overview')
+    navigationMessage.value = preview && !navigationLines.length ? 'Für diese Verbindung wurde keine Kartengeometrie geliefert. Die Wegbeschreibung bleibt verfügbar.' : ''
   } catch (cause) {
     if (requestId === navigationRouteRequest) navigationMessage.value = cause instanceof Error ? cause.message : 'Navigationsroute konnte nicht berechnet werden.'
   } finally {
@@ -6698,6 +6736,7 @@ onUnmounted(() => {
         
         <section
           v-if="navigationState !== 'idle'"
+          ref="navigationOverlay"
           class="navigation-map-overlay navigation-map-overlay--v2"
           :class="{ 'navigation-map-overlay--preview': isRoutePreview }"
           :aria-label="isRoutePreview ? 'Routenvorschau' : 'Aktive Navigation'"
@@ -6744,6 +6783,8 @@ onUnmounted(() => {
                   aria-hidden="true"
                 ><path :d="navigationDetailsOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'" /></svg>
               </button>
+              <button v-if="isRoutePreview" type="button" aria-label="Route zentrieren" title="Route zentrieren"
+                :disabled="navigationDistance === null || navigationRouting" @click="showNavigationMapMode('overview')">⌖</button>
               <button
                 type="button"
                 :aria-label="isRoutePreview ? 'Route schließen' : 'Navigation beenden'"
@@ -7731,8 +7772,17 @@ onUnmounted(() => {
 .direct-route-button:disabled { opacity:.5; cursor:not-allowed; }
 .direct-directions-button { width:100%; border:1px solid #b8cdc6; border-radius:8px; background:#fff; color:#245b53; padding:7px; margin-top:6px; font:inherit; font-size:.84rem; cursor:pointer; }
 .navigation-direction-current { font-weight:700; color:#245b53; }
-.navigation-map-overlay--preview { max-height:calc(100% - 84px); overflow:auto; }
-.navigation-map-overlay--preview .navigation-map-overlay__details { max-height:min(140px,18dvh); }
+.navigation-map-overlay--preview { display:flex; flex-direction:column; max-height:46%; overflow:auto; overscroll-behavior:contain; }
+.navigation-map-overlay--preview > * { flex-shrink:0; }
+.navigation-map-overlay--preview .navigation-map-overlay__details { order:1; flex-shrink:1; min-height:40px; max-height:min(140px,18dvh); }
+.navigation-map-overlay--preview .navigation-map-overlay__guidance { gap:8px; }
+@media (max-width:767px) {
+  .navigation-map-overlay--v2.navigation-map-overlay--preview { padding:8px 10px; }
+  .navigation-map-overlay--v2.navigation-map-overlay--preview .navigation-map-overlay__maneuver { min-width:32px; height:36px; font-size:1.2rem; }
+  .navigation-map-overlay--preview .direct-preview-actions { margin-top:6px; gap:5px; }
+  .navigation-map-overlay--preview .direct-preview-actions button { min-height:36px; padding:5px; font-size:.78rem; }
+  .navigation-map-overlay--preview .direct-directions-button { padding:5px; }
+}
 .direct-preview-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .direct-preview-actions button { flex:1; min-height:40px; padding:8px 10px; border-radius:8px; border:1px solid #b8cdc6; background:#fff; color:#245b53; font:inherit; font-weight:600; cursor:pointer; }
 .direct-preview-actions .direct-preview-start { background:#2f625d; color:#fff; border-color:#2f625d; }
