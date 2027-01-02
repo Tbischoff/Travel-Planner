@@ -1244,7 +1244,7 @@ async function changeStopTravelMode(stopId:string,mode:StopTravelMode,reset:()=>
   }
 }
 watch(() => trips.currentTrip?.id, loadStopTravelModes, { immediate: true })
-type DayStop = { id: string; name: string; start_time: string | null; end_time: string | null; planned_order: number | null; kind: 'place' | 'activity'; place?: TripPlace; activity?: Activity }
+type DayStop = { id: string; name: string; start_time: string | null; end_time: string | null; planned_order: number | null; kind: 'place' | 'activity'; place?: TripPlace; activity?: Activity; directCoordinates?: RoutePoint }
 const dayStops = computed<DayStop[]>(() => {
   const ps: DayStop[] = places.value.filter(p => p.category !== 'hotel' && p.planned_day === selectedDay.value).map(p => ({ id: 'place:' + p.id, name: p.name, start_time: p.start_time, end_time: p.end_time, planned_order: p.planned_order, kind: 'place', place: p }))
   const as: DayStop[] = activities.value.filter(a => a.trip_day_id === selectedDayRecord.value?.id).map(a => ({ id: 'activity:' + a.id, name: a.name, start_time: a.start_time, end_time: a.end_time, planned_order: a.planned_order, kind: 'activity', activity: a }))
@@ -2274,7 +2274,7 @@ function renderOfflineRoute(map: OfflineMap) {
   const sources = Object.keys(style.sources || {}).filter(key => key.startsWith('offline-route-'))
   for (const source of sources) map.removeSource(source)
   offlineRouteNotice.value = ''
-  if (!routeVisible.value) { if (offlineVisible.value) { transitConnections.value = []; transitMetrics.value = [] }; return }
+  if (directNavigationActive.value || !routeVisible.value) { if (offlineVisible.value) { transitConnections.value = []; transitMetrics.value = [] }; return }
   const id = trips.currentTrip?.id
   if (!id) return
   const dynamicStart = routeStart.value === 'location'
@@ -2343,7 +2343,7 @@ function transitMapsUrl(index: number): string {
   return 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(origin) + '&destination=' + encodeURIComponent(destination) + '&travelmode=transit'
 }
 async function refreshTransitConnections() {
-  if (transitRefreshBusy.value || routeBusy.value || !cachedRoute || routeMode.value === 'walking') return
+  if (directNavigationActive.value || transitRefreshBusy.value || routeBusy.value || !cachedRoute || routeMode.value === 'walking') return
   const snapshot = cachedRoute
   transitRefreshBusy.value = true
   transitRefreshNotice.value = ''
@@ -2352,6 +2352,7 @@ async function refreshTransitConnections() {
   routeVisible.value = true
   try {
     await showWalkingRoute(true)
+    if (directNavigationActive.value) return
     if (routeError.value || !cachedRoute) {
       cachedRoute = snapshot
       transitConnections.value = currentTransitConnections(snapshot.connections)
@@ -2378,7 +2379,7 @@ async function refreshTransitConnections() {
   } finally { transitRefreshBusy.value = false }
 }
 function renderRoute(segments: ComputedRoute[], metrics: RouteLegMetric[], connections: TransitConnection[], summary: string) {
-  if (!map || !routeVisible.value) return
+  if (!map || !routeVisible.value || directNavigationActive.value) return
   clearRoutePolylines()
   transitMetrics.value = metrics
   transitConnections.value = connections
@@ -2396,6 +2397,7 @@ function clearRoutePolylines() {
   routePolylines = []
 }
 function stopCoordinates(stop: DayStop): RoutePoint | null {
+  if (stop.directCoordinates) return stop.directCoordinates
   const lat = stop.place?.latitude ?? stop.activity?.latitude
   const lng = stop.place?.longitude ?? stop.activity?.longitude
   return lat == null || lng == null || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng)) ? null : { lat: Number(lat), lng: Number(lng) }
@@ -2418,6 +2420,7 @@ function hideWalkingRoute() {
   }
 }
 async function showWalkingRoute(forceTransit=false) {
+  if (directNavigationActive.value) return
   if (offlineVisible.value || !navigator.onLine) {
     routeBusy.value = false
     routeError.value = ''
@@ -2580,6 +2583,7 @@ async function showWalkingRoute(forceTransit=false) {
   }
 }
 function toggleWalkingRoute() {
+  if (directNavigationActive.value) return
   mobilePlacesOpen.value = false
   if (routeVisible.value) hideWalkingRoute()
   else { routeVisible.value = true; void showWalkingRoute() }
@@ -2910,7 +2914,18 @@ function releaseNavigationWakeLock() {
 }
 watch(navigationState, syncNavigationWakeLock, { flush: 'sync' })
 const navigationTargetIndex = ref(0)
-const navigationHotelId = ref<string | null>(null)
+const navigationDirectPlaceId = ref<string | null>(null)
+const navigationDirectPoi = ref<{ id: string; name: string; position: RoutePoint } | null>(null)
+const navigationIsDirect = computed(() => Boolean(navigationDirectPlaceId.value || navigationDirectPoi.value))
+const directNavigationActive = computed(() => navigationState.value !== 'idle' && navigationIsDirect.value)
+const directNavigationAvailable = computed(() => navigationState.value === 'idle' && offlineNetworkOnline.value && !offlineVisible.value && Boolean(navigator.geolocation))
+function suspendDayRouteForDirectNavigation() {
+  routeRequestId++
+  routeBusy.value = false
+  if (routeRefreshTimer) { clearTimeout(routeRefreshTimer); routeRefreshTimer = null }
+  clearRoutePolylines()
+  if (offlineMapInstance) renderOfflineRoute(offlineMapInstance)
+}
 const navigationAccuracy = ref<number | null>(null)
 const navigationMessage = ref('')
 let navigationWatchId: number | null = null
@@ -2969,6 +2984,7 @@ function plannedNavigationMode(): 'walking' | 'transit' | 'auto' | 'driving' {
 function setNavigationTravelMode(mode: 'walking' | 'transit' | 'auto' | 'driving') {
   if (navigationTravelMode.value === mode) return
   navigationTravelMode.value = mode
+  if (navigationIsDirect.value) clearNavigationRouteV3()
   navigationLastRouteAt = 0
   if (navigationState.value === 'active') void updateNavigationRouteV3(true)
 }
@@ -3251,6 +3267,7 @@ function distanceBetween(a: RoutePoint, b: RoutePoint): number {
 }
 function clearNavigationRouteV3() {
   navigationOffline.value = false
+  navigationRouteUsesTransit = false
   navigationRouteRequest++
   navigationLines.forEach(line => line.setMap(null))
   navigationLines = []
@@ -3280,6 +3297,12 @@ function clearNavigationRouteV3() {
 async function updateNavigationRouteV3(force = false) {
   if (navigationState.value !== 'active' || !userLocation.value || !navigationTarget.value) return
   if (!navigator.onLine) {
+    if (navigationIsDirect.value) {
+      if (!navigationOffline.value || force) clearNavigationRouteV3()
+      navigationOffline.value = true
+      navigationMessage.value = 'Offline: Eine neue Route vom aktuellen Standort benötigt Internet.'
+      return
+    }
     if (!navigationOffline.value || force) {
       clearNavigationRouteV3()
       navigationOffline.value = true
@@ -3448,22 +3471,27 @@ async function updateNavigationRouteV3(force = false) {
 }
 
 const todayHotels = computed(() => hotelPlaces.value.filter(p => stayDayLabel(p, selectedDay.value)))
-function hotelNavigationStop(hotel: TripPlace): DayStop {
-  return { id: 'place:' + hotel.id, name: hotel.name, start_time: null, end_time: null, planned_order: null, kind: 'place', place: hotel }
+function directPlaceNavigationStop(place: TripPlace): DayStop {
+  return { id: 'place:' + place.id, name: place.name, start_time: null, end_time: null, planned_order: null, kind: 'place', place }
 }
 const navigationStops = computed<DayStop[]>(() => {
-  if (!navigationHotelId.value) return dayStops.value.filter(stop => !stop.activity?.completed)
-  const hotel = [...todayHotels.value, ...places.value.filter(p => p.category === 'parking')].find(p => p.id === navigationHotelId.value)
-  return hotel && validCoordinates(hotel.latitude,hotel.longitude) ? [hotelNavigationStop(hotel)] : []
+  const poi = navigationDirectPoi.value
+  if (poi) return [{ id: 'poi:' + poi.id, name: poi.name, start_time: null, end_time: null, planned_order: null, kind: 'place', directCoordinates: poi.position }]
+  if (!navigationDirectPlaceId.value) return dayStops.value.filter(stop => !stop.activity?.completed)
+  const place = places.value.find(p => p.id === navigationDirectPlaceId.value)
+  return place && validCoordinates(place.latitude,place.longitude) ? [directPlaceNavigationStop(place)] : []
 })
 const navigationTarget = computed(() => navigationStops.value[navigationTargetIndex.value] || null)
-function startHotelNavigation(hotel: TripPlace) {
-  if (navigationState.value !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)) return
-  startDayNavigationV3('place:' + hotel.id, hotel.id)
+function startDirectPlaceNavigation(place: TripPlace, initialMode?: 'walking') {
+  if (!directNavigationAvailable.value || !validCoordinates(place.latitude,place.longitude)) return
+  startDayNavigationV3('place:' + place.id, place.id, initialMode)
 }
-function startParkingNavigation(parking: TripPlace) {
-  if (navigationState.value !== 'idle' || !validCoordinates(parking.latitude,parking.longitude)) return
-  startDayNavigationV3('place:' + parking.id, parking.id, 'walking')
+function startHotelNavigation(hotel: TripPlace) { startDirectPlaceNavigation(hotel) }
+function startParkingNavigation(parking: TripPlace) { startDirectPlaceNavigation(parking, 'walking') }
+function startDirectPoiNavigation(poi: { id: string; name: string; position: RoutePoint }) {
+  if (!directNavigationAvailable.value || !validCoordinates(poi.position.lat,poi.position.lng)) return
+  navigationDirectPoi.value = poi
+  startDayNavigationV3('poi:' + poi.id)
 }
 function stopNavigationTracking() {
   if (navigationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(navigationWatchId)
@@ -3500,23 +3528,37 @@ function startNavigationTracking(fresh = false) {
   )
   return true
 }
-function startDayNavigationV3(targetId?: string, hotelId: string | null = null, initialMode?: 'walking') {
+function startDayNavigationV3(targetId?: string, directPlaceId: string | null = null, initialMode?: 'walking') {
   if (navigationState.value !== 'idle') return
-  navigationHotelId.value = hotelId
-  if (!navigationStops.value.length) { navigationHotelId.value = null; navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
+  navigationDirectPlaceId.value = directPlaceId
+  const direct = navigationIsDirect.value
+  if (!navigationStops.value.length) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; navigationMessage.value = 'Für diesen Tag sind keine Stopps geplant.'; return }
   const index = navigationStops.value.findIndex(stop => targetId ? stop.id === targetId : !stopCompleted(stop))
-  if (index < 0) { navigationHotelId.value = null; navigationMessage.value = 'Kein passendes Navigationsziel verfügbar.'; return }
+  if (index < 0) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; navigationMessage.value = 'Kein passendes Navigationsziel verfügbar.'; return }
   discardSavedNavigation()
   navigationTargetIndex.value = index
   navigationArrived.value = false
   navigationArrivalSamples = 0
-  if (!startNavigationTracking()) { navigationHotelId.value = null; return }
+  if (direct) {
+    // A direct route always starts from a newly obtained GPS fix, not a stale preview position.
+    ++locationRequestId
+    locationLoading.value = false
+    userLocation.value = null
+    navigationAccuracy.value = null
+    navigationLastRouteOrigin = null
+    clearNavigationPositionMarker()
+    closePlacePopup()
+    mapAllMenuOpen.value = false
+    navigationMessage.value = 'Aktueller Standort wird ermittelt …'
+  }
+  if (!startNavigationTracking(direct)) { navigationDirectPlaceId.value = null; navigationDirectPoi.value = null; return }
   navigationState.value = 'active'
+  if (direct) suspendDayRouteForDirectNavigation()
   startNavigationOrientationTracking()
   if (userLocation.value) void updateNavigationPositionMarker(userLocation.value)
-  navigationMapMode.value = 'follow'
-  navigationInitialZoomPending = true
-  if (userLocation.value) { showNavigationMapMode('follow'); navigationInitialZoomPending = false }
+  navigationMapMode.value = direct ? 'overview' : 'follow'
+  navigationInitialZoomPending = !direct
+  if (!direct && userLocation.value) { showNavigationMapMode('follow'); navigationInitialZoomPending = false }
   navigationTravelMode.value = initialMode || plannedNavigationMode()
   navigationHeadingUp.value = true
   navigationPreviousPosition = null
@@ -3543,10 +3585,12 @@ function resumeDayNavigationV3() {
   }
 }
 function stopDayNavigationV3() {
+  const wasDirect = navigationIsDirect.value
   discardSavedNavigation()
   stopNavigationTracking()
   navigationState.value = 'idle'
-  navigationHotelId.value = null
+  navigationDirectPlaceId.value = null
+  navigationDirectPoi.value = null
   navigationInitialZoomPending = false
   resetNavigationOrientation()
   mobilePlacesOpen.value = false
@@ -3555,6 +3599,7 @@ function stopDayNavigationV3() {
   navigationArrived.value = false
   navigationArrivalSamples = 0
   navigationMessage.value = ''
+  if (wasDirect && routeVisible.value && !realtimeDisposed) void nextTick(() => showWalkingRoute())
 }
 function nextNavigationStopV3() {
   if (navigationTargetIndex.value < navigationStops.value.length - 1) { navigationTargetIndex.value++; navigationTravelMode.value = plannedNavigationMode(); navigationArrived.value = false; navigationArrivalSamples = 0; navigationMessage.value = ''; navigationLastRouteAt = 0; clearNavigationRouteV3(); if (navigationState.value === 'active') void updateNavigationRouteV3(true) }
@@ -3576,10 +3621,10 @@ function discardSavedNavigation() {
 }
 function persistNavigationSession() {
   const userId = auth.user?.id, tripId = trips.currentTrip?.id, target = navigationTarget.value
-  if (!userId || !tripId || !target || restoringNavigation.value || navigationState.value === 'idle') return
+  if (!userId || !tripId || !target || navigationDirectPoi.value || restoringNavigation.value || navigationState.value === 'idle') return
   const saved = writeNavigationSession(localStorage, userId, {
-    version: 1, tripId, day: selectedDay.value, targetId: target.id,
-    ...(navigationHotelId.value ? { directPlaceId: navigationHotelId.value } : {}),
+    version: 1, tripId, day: navigationIsDirect.value && !todayIsTripDay.value ? firstTripDay() : selectedDay.value, targetId: target.id,
+    ...(navigationDirectPlaceId.value ? { directPlaceId: navigationDirectPlaceId.value } : {}),
     mode: navigationTravelMode.value, state: navigationState.value,
     headingUp: navigationHeadingUp.value, savedAt: Date.now(),
   })
@@ -3596,8 +3641,8 @@ function loadSavedNavigation() {
     ...activities.value.filter(activity => !activity.completed && activity.latitude != null && activity.longitude != null).map(activity => ({ id: 'activity:' + activity.id, day: tripDays.value.find(day => day.id === activity.trip_day_id)?.day_date || '' })),
     ...places.value.filter(p => p.category === 'hotel' && validCoordinates(p.latitude,p.longitude) && p.stay_from && p.stay_until).flatMap(p => days.filter(day => p.stay_from! <= day && day <= p.stay_until!).map(day => ({ id: 'place:' + p.id, day }))),
   ]
-  const directParking = saved.directPlaceId && places.value.some(p => p.id === saved.directPlaceId && p.category === 'parking' && validCoordinates(p.latitude,p.longitude))
-  if (resolveNavigationSession(saved, days, targets) || (directParking && days.includes(saved.day))) savedNavigation.value = saved
+  const directPlace = saved.directPlaceId && places.value.some(p => p.id === saved.directPlaceId && validCoordinates(p.latitude,p.longitude))
+  if (saved.directPlaceId ? directPlace && days.includes(saved.day) : resolveNavigationSession(saved, days, targets)) savedNavigation.value = saved
   else clearNavigationSession(localStorage, userId, tripId)
 }
 async function restoreSavedNavigation(resume: boolean) {
@@ -3610,9 +3655,9 @@ async function restoreSavedNavigation(resume: boolean) {
     if (activeTab.value !== 'today') openWorkspaceTab('today')
     selectedDay.value = saved.day
     await nextTick()
-    navigationHotelId.value = todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || places.value.find(p => p.category === 'parking' && p.id === saved.directPlaceId)?.id || null
-    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (navigationHotelId.value === stop.place?.id || !stopCompleted(stop)) && !!stopCoordinates(stop))
-    if (index < 0 || trips.currentTrip?.id !== saved.tripId) { navigationHotelId.value = null; discardSavedNavigation(); return }
+    navigationDirectPlaceId.value = saved.directPlaceId || todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || null
+    const index = navigationStops.value.findIndex(stop => stop.id === saved.targetId && (navigationDirectPlaceId.value === stop.place?.id || !stopCompleted(stop)) && !!stopCoordinates(stop))
+    if (index < 0 || trips.currentTrip?.id !== saved.tripId) { navigationDirectPlaceId.value = null; discardSavedNavigation(); return }
     // Never use a location, manoeuvre or transit prediction retained from a previous session.
     ++locationRequestId
     locationLoading.value = false
@@ -3625,16 +3670,17 @@ async function restoreSavedNavigation(resume: boolean) {
     navigationTargetIndex.value = index
     navigationTravelMode.value = saved.mode
     navigationHeadingUp.value = saved.headingUp
-    navigationMapMode.value = 'follow'
+    navigationMapMode.value = navigationIsDirect.value ? 'overview' : 'follow'
     navigationArrived.value = false
     navigationArrivalSamples = 0
     navigationState.value = 'paused'
+    if (navigationIsDirect.value) suspendDayRouteForDirectNavigation()
     mobilePlacesOpen.value = false
     navigationMessage.value = 'Gespeicherte Navigation wiederhergestellt.'
     savedNavigation.value = null
     if (resume && startNavigationTracking(true)) {
       navigationState.value = 'active'
-      navigationInitialZoomPending = true
+      navigationInitialZoomPending = !navigationIsDirect.value
       startNavigationOrientationTracking()
       navigationMessage.value = 'Aktueller Standort wird für die Navigation ermittelt …'
     }
@@ -3644,15 +3690,15 @@ async function restoreSavedNavigation(resume: boolean) {
   }
 }
 watch(selectedDay, () => {
-  if (!restoringNavigation.value && navigationState.value !== 'idle') stopDayNavigationV3()
+  if (!restoringNavigation.value && navigationState.value !== 'idle' && !navigationIsDirect.value) stopDayNavigationV3()
 })
 // Retain the current target by ID when Realtime or drag/drop changes the order.
 watch(navigationStops, (next, previous) => {
   if (restoringNavigation.value || navigationState.value === 'idle') return
-  // The initial switch from the day agenda to an explicit hotel is intentional.
-  // Keep the hotel as a single target, but stop if it is removed or no longer valid.
-  if (navigationHotelId.value) {
-    if (next.length !== 1 || next[0]?.id !== 'place:' + navigationHotelId.value) stopDayNavigationV3()
+  // Explicit single destinations remain independent from the itinerary.
+  if (navigationDirectPoi.value) return
+  if (navigationDirectPlaceId.value) {
+    if (next.length !== 1 || next[0]?.id !== 'place:' + navigationDirectPlaceId.value) stopDayNavigationV3()
     return
   }
   const id = previous[navigationTargetIndex.value]?.id
@@ -3809,7 +3855,7 @@ const visiblePlaces = computed(() => {
 })
 const mapVisiblePlaces = computed(() => nearbyMapActive.value
   ? nearbySuggestions.value.map(item => item.place)
-  : places.value.filter(p => isSeparatePlaceMarker(p.category) || (activeTab.value === 'today' && p.id === selectedPlaceId.value) || visiblePlaces.value.some(v => v.id === p.id)))
+  : places.value.filter(p => p.id === navigationDirectPlaceId.value || isSeparatePlaceMarker(p.category) || (activeTab.value === 'today' && p.id === selectedPlaceId.value) || visiblePlaces.value.some(v => v.id === p.id)))
 const todayParking = computed(() => places.value.filter(p => p.category === 'parking' && (p.planned_day === selectedDay.value || (parkingSessions.value[p.id] && parkingSessions.value[p.id].endedAt === null))).sort((a,b) => (a.planned_order || 0) - (b.planned_order || 0)))
 const placeCategories = ['food','cafe','bar','sight','culture','leisure','thermal','viewpoint','transport','area','hotel','parking','other']
 const categories = computed(() => [...new Set(places.value.map(place => place.category || 'other'))].sort())
@@ -4886,7 +4932,18 @@ async function renderMap() {
           addPlaceCategory.value = googlePlaceCategory(place)
           addPlaceMessage.value = 'Google-Kartenort ausgewählt.'
         }
-        content.append(name, address)
+        const directButton = document.createElement('button')
+        directButton.type = 'button'
+        directButton.textContent = 'Route hierhin'
+        directButton.style.cssText = 'background:#2f625d;color:white;border:0;border-radius:8px;padding:10px;font:inherit;cursor:pointer;display:block;margin-bottom:8px;width:100%'
+        directButton.disabled = !directNavigationAvailable.value
+        const destination = { lat: place.location.lat(), lng: place.location.lng() }
+        directButton.onclick = () => {
+          if (request !== poiRequest || trips.currentTrip?.id !== tripId) return
+          if (duplicate && validCoordinates(duplicate.latitude,duplicate.longitude)) startDirectPlaceNavigation(duplicate)
+          else startDirectPoiNavigation({ id, name: place.displayName || 'Ort', position: destination })
+        }
+        content.append(name, address, directButton)
         if (duplicate || trips.canEditContent) content.append(button)
         poiWindow.setContent(content)
         poiWindow.setPosition({ lat: place.location.lat(), lng: place.location.lng() })
@@ -4927,6 +4984,7 @@ async function renderMap() {
 }
 
 function fitMapToSelectedDay() {
+  if (directNavigationActive.value) return
   if (nearbyMapActive.value) { fitAllPlaces(); return }
   if (offlineVisible.value && offlineMapInstance) { fitAllPlaces(); return }
   if (!map) return
@@ -5477,7 +5535,7 @@ onUnmounted(() => {
                 <small v-if="parkingDeadline(parking.id)">Parkende: {{ parkingDeadline(parking.id) }}</small>
                 <small v-if="parkingSessions[parking.id].cost !== null">Gebühren: {{ parkingSessions[parking.id].cost?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ parkingSessions[parking.id].currency }}</small>
               </template>
-              <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(parking.latitude,parking.longitude)" @click="startParkingNavigation(parking)">Zum Parkplatz</button>
+              <button type="button" :disabled="!directNavigationAvailable || !validCoordinates(parking.latitude,parking.longitude)" @click="startParkingNavigation(parking)">Zum Parkplatz</button>
               <button
                 v-if="trips.canEditContent"
                 type="button"
@@ -5510,7 +5568,7 @@ onUnmounted(() => {
               <button type="button" class="today-nearby__item" @click="openPlace(hotel, true); mobilePlacesOpen = false">
                 <span><strong>{{ hotel.name }}</strong><small>{{ stayDayTimes(hotel, selectedDay) }}<template v-if="hotel.address"> · {{ hotel.address }}</template></small></span><span aria-hidden="true">›</span>
               </button>
-              <button type="button" :disabled="navigationState !== 'idle' || !validCoordinates(hotel.latitude,hotel.longitude)" @click="startHotelNavigation(hotel)">Zum Hotel</button>
+              <button type="button" :disabled="!directNavigationAvailable || !validCoordinates(hotel.latitude,hotel.longitude)" @click="startHotelNavigation(hotel)">Zum Hotel</button>
             </div>
             <small v-if="!offlineNetworkOnline" class="muted">Eine neue Route vom aktuellen Standort benötigt eine Online-Verbindung, sofern keine passende Offline-Route vorliegt.</small>
           </section>
@@ -5522,10 +5580,10 @@ onUnmounted(() => {
               type="button"
               class="place-add-button"
               :aria-pressed="routeVisible"
-              :disabled="routeBusy || (!routeVisible && !remainingDayStops.length)"
+              :disabled="directNavigationActive || routeBusy || (!routeVisible && !remainingDayStops.length)"
               @click="toggleWalkingRoute"
             >
-              {{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}
+              {{ directNavigationActive ? 'Tagesroute ausgeblendet · Direktnavigation' : routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Tagesroute ausblenden' : 'Tagesroute anzeigen' }}
             </button>
             <small class="muted">Verkehrsmittel: {{ routeMode === 'auto' ? '✨ Kombi' : routeMode === 'walking' ? '🚶 Fuß' : '🚇 ÖPNV' }} · Auswahl aus Plan</small>
             <p
@@ -5554,7 +5612,7 @@ onUnmounted(() => {
             class="today-navigation-v3"
             aria-label="Tagesnavigation"
           >
-            <strong>🧭 Tagesnavigation</strong>
+            <strong>🧭 {{ navigationIsDirect ? 'Direktnavigation' : 'Tagesnavigation' }}</strong>
             <p><strong>{{ navigationState === 'paused' ? 'Pausiert' : 'GPS aktiv' }}</strong><span v-if="navigationAccuracy !== null"> · Genauigkeit ca. {{ navigationAccuracy }} m</span><span v-if="navigationScreenAwake"> · Bildschirm bleibt aktiv</span></p>
             <p v-if="navigationTarget">
               Nächstes Ziel: <strong>{{ navigationTarget.name }}</strong> ({{ navigationTargetIndex + 1 }} von {{ navigationStops.length }})
@@ -5999,10 +6057,10 @@ onUnmounted(() => {
             </p><button
               type="button"
               class="place-add-button"
-              :disabled="routeBusy || anchorSaving"
+              :disabled="directNavigationActive || routeBusy || anchorSaving"
               @click="toggleWalkingRoute"
             >
-              {{ routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Route ausblenden' : routeMode === 'auto' ? 'Automatische Route anzeigen' : routeMode === 'transit' ? 'ÖPNV-Route anzeigen' : 'Fußroute anzeigen' }}
+              {{ directNavigationActive ? 'Tagesroute ausgeblendet · Direktnavigation' : routeBusy ? 'Route wird berechnet …' : routeVisible ? 'Route ausblenden' : routeMode === 'auto' ? 'Automatische Route anzeigen' : routeMode === 'transit' ? 'ÖPNV-Route anzeigen' : 'Fußroute anzeigen' }}
             </button><p
               v-if="offlineVisible && offlineRouteNotice"
               class="muted"
@@ -6540,7 +6598,7 @@ onUnmounted(() => {
           role="region"
         >
           <div class="navigation-map-overlay__topline">
-            <div><small>Navigation · Stopp {{ navigationTargetIndex + 1 }}/{{ navigationStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
+            <div><small>{{ navigationIsDirect ? 'Direktnavigation' : 'Navigation' }} · Stopp {{ navigationTargetIndex + 1 }}/{{ navigationStops.length }}</small><strong>{{ navigationTarget?.name || 'Nächster Stopp' }}</strong></div>
             <div class="navigation-map-overlay__topbuttons">
               <button
                 v-if="navigationState === 'active'"
@@ -6563,6 +6621,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 :aria-expanded="navigationDetailsOpen"
+                v-if="!navigationIsDirect"
                 aria-label="Navigationsdetails anzeigen"
                 @click="navigationDetailsOpen = !navigationDetailsOpen"
               >
@@ -6651,9 +6710,15 @@ onUnmounted(() => {
               ↻ Verbindung aktualisieren
             </button>
           </div>
+          <button v-if="navigationIsDirect" type="button" class="direct-directions-button"
+            :aria-expanded="navigationDetailsOpen" @click="navigationDetailsOpen = !navigationDetailsOpen">
+            {{ navigationDetailsOpen ? 'Wegbeschreibung schließen' : 'Wegbeschreibung öffnen' }}
+          </button>
           <div
             v-if="navigationDetailsOpen"
             class="navigation-map-overlay__details"
+            aria-label="Wegbeschreibung"
+            role="region"
           >
             <div
               v-if="navigationTransitItinerary.length"
@@ -6684,6 +6749,13 @@ onUnmounted(() => {
                 <strong>🚉 {{ step.line }} {{ step.direction ? 'Richtung ' + step.direction : '' }}</strong><small>{{ step.time }}</small><span>{{ step.from }} → {{ step.to }}</span>
               </article>
             </div>
+            <ol v-else-if="navigationInstructions.length">
+              <li v-for="(step, index) in navigationInstructions" :key="index"
+                :class="{ 'navigation-direction-current': index === navigationInstructionIndex }">
+                {{ step.text }} <small v-if="step.distance">· {{ legDistance(step.distance) }}</small>
+              </li>
+            </ol>
+            <p v-else>{{ navigationRouting ? 'Wegbeschreibung wird geladen …' : 'Noch keine Wegbeschreibung verfügbar.' }}</p>
           </div>
           <div
             class="navigation-map-overlay__mode"
@@ -6758,10 +6830,10 @@ onUnmounted(() => {
               type="button"
               @click="confirmNavigationArrivalV3"
             >
-              ✓ Weiter
+              {{ navigationIsDirect ? '✓ Beenden' : '✓ Weiter' }}
             </button>
             <button
-              v-else
+              v-else-if="!navigationIsDirect"
               type="button"
               :disabled="navigationTargetIndex >= navigationStops.length - 1"
               @click="nextNavigationStopV3"
@@ -6966,6 +7038,10 @@ onUnmounted(() => {
               target="_blank"
               rel="noopener"
             >Google Maps öffnen</a>
+            <button type="button" class="popup-button direct-route-button"
+              :disabled="!directNavigationAvailable || !validCoordinates(activePlace.latitude,activePlace.longitude)"
+              @click="startDirectPlaceNavigation(activePlace)">↗ Route hierhin</button>
+            <small v-if="!offlineNetworkOnline || offlineVisible" class="muted">Eine neue Route vom aktuellen Standort benötigt Internet.</small>
             <template v-if="activePlace.category === 'hotel'">
               <div class="place-popup__stay-summary">
                 <strong>Aufenthalt</strong>
@@ -7541,6 +7617,10 @@ onUnmounted(() => {
 .navigation-map-overlay__details { max-height:180px; overflow:auto; text-align:left; }
 .navigation-map-overlay__details ol { padding-left:22px; margin:7px 0 0; font-size:.82rem; }
 .navigation-map-overlay__details li { margin:5px 0; }
+.direct-route-button { width:100%; background:#2f625d; color:#fff; border-color:#2f625d; margin:4px 0; }
+.direct-route-button:disabled { opacity:.5; cursor:not-allowed; }
+.direct-directions-button { width:100%; border:1px solid #b8cdc6; border-radius:8px; background:#fff; color:#245b53; padding:7px; margin-top:6px; font:inherit; font-size:.84rem; cursor:pointer; }
+.navigation-direction-current { font-weight:700; color:#245b53; }
 .navigation-map-overlay__actions { margin-top:8px; }
 </style>
 

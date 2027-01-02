@@ -171,8 +171,18 @@ export async function installFixtures(context, rows = initialTrips(), workspace 
             path: [request.origin, request.destination],
             distanceMeters: request.travelMode === 'WALKING' ? 1200 : 1800,
             durationMillis: minutes * 60000,
-            legs: [],
-            createPolylines() { return [{ setMap() {} }] },
+            legs: window.__qaDirections ? [{ steps: [
+              { distanceMeters: 500, navigationInstruction: { instructions: 'QA Geradeaus gehen' } },
+              { distanceMeters: 700, navigationInstruction: { instructions: 'QA Rechts abbiegen' } },
+            ] }] : [],
+            createPolylines(options = {}) {
+              const line = { color: options.polylineOptions?.strokeColor, origin: request.origin, destination: request.destination, mode: request.travelMode }
+              window.__qaActiveRouteLines ||= []
+              return [{ setMap(map) {
+                window.__qaActiveRouteLines = window.__qaActiveRouteLines.filter(item => item !== line)
+                if (map) window.__qaActiveRouteLines.push(line)
+              } }]
+            },
           }] }
         },
       } }
