@@ -1775,3 +1775,49 @@ test('M23: GPS stops in background and resumes once without starting navigation'
   await expect(page.getByLabel('GPS-Status',{exact:true})).toContainText('± 9 m')
   await expect(page.getByRole('region',{name:'Aktive Navigation',exact:true})).toHaveCount(0)
 })
+
+function julyTripDays() {
+  Object.assign(fixture.rows.find(row => row.id === 'owner-trip'), { start_date: '2026-07-01', end_date: '2026-07-02' })
+  fixture.days[0].day_date = '2026-07-01'
+  fixture.days[1].day_date = '2026-07-02'
+}
+test('M24: Today defaults to destination date and resets manual preview when reentered', async ({page}) => {
+  julyTripDays()
+  // London is already on July 2, UTC is still July 1.
+  await page.clock.setFixedTime(new Date('2026-07-01T23:15:00Z'))
+  await workspace(page)
+  await tab(page, 'Heute')
+  const day = page.getByLabel('Reisetag wechseln',{exact:true})
+  await expect(day).toContainText('Tag 2 von 2')
+  await expect(day).toContainText('02.07.2026')
+  await expect(page.getByLabel('Tagesbegleiter')).toContainText('QA Tower')
+  await day.getByRole('button',{name:'Vorheriger Reisetag'}).click()
+  await expect(day).toContainText('Tag 1 von 2')
+  await expect(page.getByLabel('Tagesbegleiter')).toContainText('QA Museum')
+  await tab(page, 'Plan')
+  await page.getByLabel('Orte nach Reisetag filtern').selectOption('2026-07-01')
+  await tab(page, 'Heute')
+  await expect(day).toContainText('Tag 2 von 2')
+  await tab(page, 'Plan')
+  await expect(page.getByLabel('Orte nach Reisetag filtern')).toHaveValue('2026-07-01')
+})
+test('M25: Today advances after destination midnight on foreground resume', async ({page}) => {
+  julyTripDays()
+  await page.clock.setFixedTime(new Date('2026-07-01T22:58:00Z'))
+  await workspace(page)
+  await tab(page, 'Heute')
+  const day = page.getByLabel('Reisetag wechseln',{exact:true})
+  await expect(day).toContainText('Tag 1 von 2')
+  await page.evaluate(() => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.clock.setFixedTime(new Date('2026-07-01T23:02:00Z'))
+  await page.evaluate(() => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(day).toContainText('Tag 2 von 2')
+  await expect(day).toContainText('02.07.2026')
+  await expect(page.getByLabel('Tagesbegleiter')).toContainText('QA Tower')
+})

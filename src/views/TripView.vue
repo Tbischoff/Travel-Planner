@@ -37,6 +37,7 @@ import { normalizeManualTime } from '../utils/manualTime'
 import { freeTimeSuggestion } from '../utils/freeTime'
 import { NavigationWakeLock } from '../utils/navigationWakeLock'
 import { gpsFix, gpsAgeSeconds, describeGps, gpsFixFresh } from '../utils/gpsLocation'
+import { localTripDate, defaultTodayTripDay } from '../utils/todayTripDay'
 import { parkingPosition, nextParkingOrder, isSeparatePlaceMarker, readParkingSessions, writeParkingSessions, validParkingSession, parkingRemainingMinutes, parkingReminder, type ParkingSession } from '../utils/parking'
 import { readNavigationSession, writeNavigationSession, clearNavigationSession, resolveNavigationSession, type NavigationSession } from '../utils/navigationSession'
 import { useAuthStore } from '../stores/auth'
@@ -1318,7 +1319,8 @@ function selectOverviewDay(date: string) {
   lastPlanDay = date
 }
 const openingClockTick = ref(0)
-const todayPreview = computed(() => { void openingClockTick.value; return selectedDay.value !== new Date().toLocaleDateString('sv-SE', { timeZone: transitTimeZone() }) })
+const localToday = computed(() => { void openingClockTick.value; return localTripDate(new Date(), transitTimeZone()) })
+const todayPreview = computed(() => selectedDay.value !== localToday.value)
 const todayRecommendation = computed(() => {
   void openingClockTick.value
   const stops = remainingDayStops.value
@@ -2822,17 +2824,19 @@ const searchQuery = ref('')
 const mobilePlacesOpen = ref(initialMore)
 
 let lastPlanDay = 'unplanned'
-let lastTodayDay: string | null = null
+let todaySelectionDate: string | null = null
 let restoreTodayRoute = false
 function firstTripDay() {
   return [...tripDays.value].sort((a, b) => a.day_date.localeCompare(b.day_date))[0]?.day_date || 'unplanned'
 }
 const orderedTripDays = computed(() => [...tripDays.value].sort((a, b) => a.day_date.localeCompare(b.day_date)))
-// Today may be opened before the asynchronous trip-day query completes.
-watch(tripDays, days => {
-  if (activeTab.value !== 'today' || !days.length || days.some(day => day.day_date === selectedDay.value)) return
-  selectedDay.value = lastTodayDay && days.some(day => day.day_date === lastTodayDay) ? lastTodayDay : firstTripDay()
-})
+function selectDefaultTodayDay() {
+  todaySelectionDate = localToday.value
+  selectedDay.value = defaultTodayTripDay(tripDays.value.map(day => day.day_date), localToday.value)
+}
+function refreshTodayClock() {
+  if (document.visibilityState !== 'hidden') openingClockTick.value++
+}
 const todayDayIndex = computed(() => orderedTripDays.value.findIndex(day => day.day_date === selectedDay.value))
 function moveTodayDay(direction: -1 | 1) {
   if (activeTab.value !== 'today') return
@@ -2860,11 +2864,11 @@ function openWorkspaceTab(tab: WorkspaceTab) {
     hideRouteDisplay()
   }
   if (activeTab.value === 'plan') lastPlanDay = selectedDay.value
-  if (activeTab.value === 'today' && tripDays.value.some(day => day.day_date === selectedDay.value)) lastTodayDay = selectedDay.value
   activeTab.value = tab
   mobilePlacesOpen.value = true
   if (tab === 'today') {
-    selectedDay.value = lastTodayDay && tripDays.value.some(day => day.day_date === lastTodayDay) ? lastTodayDay : firstTripDay()
+    refreshTodayClock()
+    if (navigationState.value === 'idle' || !selectedDayRecord.value) selectDefaultTodayDay()
     if (restoreTodayRoute) {
       restoreTodayRoute = false
       routeVisible.value = true
@@ -3960,8 +3964,8 @@ async function restoreSavedNavigation(resume: boolean) {
   restoringNavigation.value = true
   try {
     if (!tripDays.value.some(day => day.day_date === saved.day)) { discardSavedNavigation(); return }
-    lastTodayDay = saved.day
     if (activeTab.value !== 'today') openWorkspaceTab('today')
+    todaySelectionDate = localToday.value
     selectedDay.value = saved.day
     await nextTick()
     navigationDirectPlaceId.value = saved.directPlaceId || todayHotels.value.find(p => 'place:' + p.id === saved.targetId)?.id || null
@@ -3996,6 +4000,13 @@ async function restoreSavedNavigation(resume: boolean) {
     persistNavigationSession()
   }
 }
+// Reevaluate at destination midnight (including a tab resumed after sleep),
+// or if Today was opened before its trip days arrived. A manual preview stays
+// selected until reopening Today or the local date changes. Never interrupt navigation.
+watch([localToday, tripDays, navigationState, restoringNavigation], ([date, days, state, restoring]) => {
+  if (activeTab.value !== 'today' || state !== 'idle' || restoring) return
+  if (date !== todaySelectionDate || !days.some(day => day.day_date === selectedDay.value)) selectDefaultTodayDay()
+})
 watch(selectedDay, () => {
   if (!restoringNavigation.value && navigationState.value !== 'idle' && !navigationIsDirect.value) stopDayNavigationV3()
 })
@@ -5359,14 +5370,17 @@ onMounted(async () => {
   window.addEventListener('online', handleOfflineConnectivity)
   window.addEventListener('offline', handleOfflineConnectivity)
   document.addEventListener('visibilitychange', handleRealtimeResume)
+  document.addEventListener('visibilitychange', refreshTodayClock)
   document.addEventListener('visibilitychange', syncNavigationWakeLock)
   document.addEventListener('visibilitychange', syncForegroundLocation)
   window.addEventListener('pagehide', suspendForegroundLocation)
   window.addEventListener('pageshow', syncForegroundLocation)
+  window.addEventListener('pageshow', refreshTodayClock)
   window.addEventListener('pagehide', releaseNavigationWakeLock)
   window.addEventListener('pagehide', persistNavigationSession)
   window.addEventListener('pageshow', syncNavigationWakeLock)
   window.addEventListener('focus', handleRealtimeResume)
+  window.addEventListener('focus', refreshTodayClock)
   openingClockTimer = setInterval(() => { openingClockTick.value++; refreshMarkerAppearances() }, 60_000)
   try {
     if (!navigator.onLine) {
@@ -5427,15 +5441,18 @@ onUnmounted(() => {
   window.removeEventListener('offline', handleOfflineConnectivity)
   realtimeDisposed = true
   document.removeEventListener('visibilitychange', handleRealtimeResume)
+  document.removeEventListener('visibilitychange', refreshTodayClock)
   document.removeEventListener('visibilitychange', syncNavigationWakeLock)
   document.removeEventListener('visibilitychange', syncForegroundLocation)
   window.removeEventListener('pagehide', suspendForegroundLocation)
   window.removeEventListener('pageshow', syncForegroundLocation)
+  window.removeEventListener('pageshow', refreshTodayClock)
   window.removeEventListener('pagehide', releaseNavigationWakeLock)
   window.removeEventListener('pagehide', persistNavigationSession)
   window.removeEventListener('pageshow', syncNavigationWakeLock)
   void navigationWakeLock.dispose()
   window.removeEventListener('focus', handleRealtimeResume)
+  window.removeEventListener('focus', refreshTodayClock)
   hideOfflineMap()
   if (offlineToastTimer) clearTimeout(offlineToastTimer)
   if (offlineRefreshTimer) clearTimeout(offlineRefreshTimer)
