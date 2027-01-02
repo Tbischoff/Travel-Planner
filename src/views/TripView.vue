@@ -2972,7 +2972,14 @@ let locationWatchRevision = 0
 let locationTrackingEnabled = false
 let navigationAwaitingFreshFix = false
 let previewInterrupted = false
-let gpsAutoRefreshBusy = false
+type PendingGpsMeasurement = {
+  current: () => boolean
+  success: (point: RoutePoint, fix: GeolocationPosition) => void
+  failure: (message: string) => void
+  timer: ReturnType<typeof setTimeout>
+}
+let pendingGpsMeasurement: PendingGpsMeasurement | null = null
+let lastGpsFix: GeolocationPosition | null = null
 let gpsLastRefreshAttempt = 0
 let gpsPermissionDenied = false
 let gpsClockTimer: ReturnType<typeof setInterval> | null = null
@@ -3639,7 +3646,6 @@ function refreshDirectPreviewLocation() {
   navigationPreviewLoading.value = true
   navigationMessage.value = 'Aktueller Standort wird ermittelt …'
   const current = () => revision === navigationPreviewRevision && isRoutePreview.value && tripId === trips.currentTrip?.id && !realtimeDisposed
-  startForegroundLocation(Boolean(gpsError.value))
   requestFreshLocation(current, position => {
     navigationPreviewLoading.value = false
     navigationPreviewOrigin.value = position
@@ -3682,6 +3688,7 @@ function applyLocationFix(fix: GeolocationPosition) {
   const sample = gpsFix(fix)
   if (!sample || sample.timestamp > Date.now() + 5000 || (gpsLastFixAt.value !== null && sample.timestamp < gpsLastFixAt.value)) return
   const isNew = gpsLastFixAt.value !== sample.timestamp || userLocation.value?.lat !== sample.position.lat || userLocation.value?.lng !== sample.position.lng
+  lastGpsFix = fix
   gpsLastFixAt.value = sample.timestamp
   gpsClock.value = Date.now()
   gpsError.value = ''
@@ -3692,6 +3699,7 @@ function applyLocationFix(fix: GeolocationPosition) {
   void updateNavigationPositionMarker(position)
   updateOfflineLocationMarker(position)
   if (navigationState.value === 'idle' && initialLocationPending) centerInitialGps()
+  if (gpsFixFresh(sample.timestamp, Date.now())) completeGpsMeasurement(fix)
   if (navigationState.value !== 'active' || !gpsFixFresh(sample.timestamp, Date.now()) || (!isNew && !navigationAwaitingFreshFix)) return
   navigationAwaitingFreshFix = false
   updateNavigationHeading(position, fix.coords.heading, fix.coords.speed)
@@ -3710,13 +3718,21 @@ function applyLocationFix(fix: GeolocationPosition) {
   checkNavigationArrivalV3(position, sample.accuracy)
   if (!navigationArrived.value) void updateNavigationRouteV3()
 }
+function completeGpsMeasurement(fix: GeolocationPosition | null, message = '') {
+  const request = pendingGpsMeasurement
+  if (!request) return
+  pendingGpsMeasurement = null
+  clearTimeout(request.timer)
+  if (!request.current()) return
+  if (fix && userLocation.value) request.success({ ...userLocation.value }, fix)
+  else request.failure(message || 'Keine aktuelle GPS-Position verfügbar.')
+}
 function stopForegroundLocation() {
   ++locationWatchRevision
   if (locationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatchId)
   locationWatchId = null
   gpsTracking.value = false
-  gpsAutoRefreshBusy = false
-  locationLoading.value = false
+  completeGpsMeasurement(null, 'Standortabfrage unterbrochen.')
 }
 function startForegroundLocation(restart = false) {
   if (!locationTrackingEnabled || gpsSuspended.value || realtimeDisposed || document.visibilityState === 'hidden') return false
@@ -3735,6 +3751,7 @@ function startForegroundLocation(restart = false) {
       if (!current()) return
       gpsError.value = gpsErrorMessage(error)
       gpsPermissionDenied = error.code === 1
+      completeGpsMeasurement(null, gpsError.value)
       if (navigationState.value === 'active') navigationMessage.value = 'Standort konnte nicht aktualisiert werden: ' + gpsError.value
     }, freshLocationOptions)
     gpsTracking.value = true
@@ -3744,27 +3761,27 @@ function startForegroundLocation(restart = false) {
     return false
   }
 }
-// Explicit refreshes demand a fresh measurement, but never start a second watch.
-function requestFreshLocation(current: () => boolean, success: (point: RoutePoint) => void, failure: (message: string) => void) {
-  if (!navigator.geolocation || gpsSuspended.value) { failure('Standortbestimmung ist derzeit nicht verfügbar.'); return }
-  gpsLastRefreshAttempt = Date.now()
-  const revision = locationWatchRevision
-  const isCurrent = () => revision === locationWatchRevision && current() && !gpsSuspended.value && !realtimeDisposed
-  navigator.geolocation.getCurrentPosition(fix => {
-    if (!isCurrent()) return
-    applyLocationFix(fix)
-    if (!userLocation.value || !gpsFixFresh(gpsLastFixAt.value, Date.now())) { failure('Keine aktuelle GPS-Position verfügbar. Bitte erneut versuchen.'); return }
-    success({ ...userLocation.value })
-  }, error => {
-    if (!isCurrent()) return
-    gpsError.value = gpsErrorMessage(error)
-    gpsPermissionDenied = error.code === 1
-    failure(gpsError.value)
-  }, freshLocationOptions)
+// Refresh through the same watch. Concurrent getCurrentPosition calls may stall while
+// a watch is active, so replace the watch and resolve from its next fresh measurement.
+function requestFreshLocation(current: () => boolean, success: (point: RoutePoint, fix: GeolocationPosition) => void, failure: (message: string) => void) {
+  // A measurement delivered by the shared max-age-zero watch less than two seconds
+  // ago is already fresh; otherwise ask the same watch for a new measurement.
+  if (!gpsSuspended.value && gpsTracking.value && !gpsError.value && lastGpsFix && userLocation.value &&
+      gpsFixFresh(lastGpsFix.timestamp, Date.now()) && Date.now() - lastGpsFix.timestamp <= 2000) {
+    if (current()) success({ ...userLocation.value }, lastGpsFix)
+    return
+  }
+  if (!startForegroundLocation(true)) { failure(gpsError.value || 'Standortbestimmung ist derzeit nicht verfügbar.'); return }
+  pendingGpsMeasurement = {
+    current, success, failure,
+    timer: setTimeout(() => completeGpsMeasurement(null, 'Keine aktuelle GPS-Position verfügbar. Bitte erneut versuchen.'), 15000),
+  }
 }
 function startNavigationTracking() {
   // A new watch starts from a fresh device fix, not the previously plotted route origin.
   navigationAwaitingFreshFix = true
+  ++locationRequestId
+  locationLoading.value = false
   const started = startForegroundLocation(true)
   if (!started) { navigationAwaitingFreshFix = false; navigationMessage.value = gpsError.value || 'GPS ist derzeit nicht verfügbar.' }
   return started
@@ -3775,11 +3792,9 @@ function startGpsClock() {
     gpsClock.value = Date.now()
     // Some mobile browsers deliver very few watch callbacks while stationary.
     // Probe for a fresh fix only after silence, without restarting the watch or refreshing a preview route.
-    if (!gpsTracking.value || gpsPermissionDenied || gpsAutoRefreshBusy || locationLoading.value || navigationPreviewLoading.value ||
+    if (!gpsTracking.value || gpsPermissionDenied || pendingGpsMeasurement || locationLoading.value || navigationPreviewLoading.value ||
         gpsFixFresh(gpsLastFixAt.value, gpsClock.value) || gpsClock.value - gpsLastRefreshAttempt < 20000) return
-    gpsAutoRefreshBusy = true
-    requestFreshLocation(() => gpsAutoRefreshBusy, () => { gpsAutoRefreshBusy = false }, message => {
-      gpsAutoRefreshBusy = false
+    requestFreshLocation(() => true, () => {}, message => {
       gpsError.value = message
     })
   }, 1000)
@@ -3789,15 +3804,16 @@ function suspendForegroundLocation() {
   if (gpsClockTimer !== null) clearInterval(gpsClockTimer)
   gpsClockTimer = null
   gpsClock.value = Date.now()
-  stopForegroundLocation()
   stopNavigationOrientationTracking()
   ++locationRequestId
+  locationLoading.value = false
   if (isRoutePreview.value && navigationPreviewLoading.value) {
     previewInterrupted = true
     navigationPreviewRevision++
     navigationPreviewLoading.value = false
     navigationMessage.value = 'Standortabfrage pausiert.'
   }
+  stopForegroundLocation()
   if (navigationState.value === 'active') navigationAwaitingFreshFix = true
 }
 function syncForegroundLocation() {
@@ -4021,6 +4037,7 @@ watch(() => auth.user?.id, (id, previous) => {
     suspendForegroundLocation()
     userLocation.value = null
     gpsLastFixAt.value = null
+    lastGpsFix = null
     navigationAccuracy.value = null
     clearNavigationPositionMarker()
     offlineLocationMarker?.remove()
@@ -4205,7 +4222,6 @@ function centerInitialGps() {
 }
 function requestUserLocation(center = false) {
   if (!navigator.geolocation) { gpsError.value = 'Standortbestimmung wird von diesem Browser nicht unterstützt.'; return }
-  startForegroundLocation(Boolean(gpsError.value))
   const id = ++locationRequestId
   const focusSequence = placeFocusSequence
   locationLoading.value = true
@@ -4236,7 +4252,7 @@ async function saveParkingAtLocation() {
   parkingMessage.value = 'Aktueller GPS-Standort wird ermittelt …'
   const userId = auth.user?.id
   try {
-    const fix = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }))
+    const fix = await new Promise<GeolocationPosition>((resolve, reject) => requestFreshLocation(() => true, (_position, fix) => resolve(fix), message => reject(new Error(message))))
     const position = parkingPosition(fix.coords, fix.timestamp, Date.now())
     if (!position) { parkingMessage.value = 'GPS-Position ist zu ungenau oder veraltet. Bitte erneut versuchen.'; return }
     if (realtimeDisposed || trips.currentTrip?.id !== trip.id || auth.user?.id !== userId || !trips.canEditContent || selectedDayRecord.value?.id !== day.id || todayPreview.value || !navigator.onLine) { parkingMessage.value = 'Reise, Reisetag oder Verbindung hat sich geändert. Bitte erneut versuchen.'; return }
